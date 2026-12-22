@@ -77,35 +77,35 @@ export default function ProcesoCreacionEmpresa({ personaId, sessionId, yaTiene, 
       {!abierto ? (
         <button type="button" onClick={() => setAbierto(true)} className="flex w-full items-center justify-between gap-2 text-left">
           <span>
-            <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-500"><Building size={14} /> Iniciar un proceso</span>
-            <span className="mt-1 block text-[11px] text-slate-500">¿Contrató crear su empresa u otro trámite? Arma todos los pasos de la plantilla, ligados a esta ficha.</span>
+            <span className="flex items-center gap-2 text-xs font-medium text-slate-500"><Building size={14} /> Iniciar un proceso</span>
+            <span className="mt-1 block text-xs text-slate-500">¿Contrató crear su empresa u otro trámite? Arma todos los pasos de la plantilla, ligados a esta ficha.</span>
           </span>
-          <span className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">Iniciar</span>
+          <span className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white">Iniciar</span>
         </button>
       ) : plantillas === null ? (
         <Loader2 size={14} className="animate-spin text-slate-300" />
       ) : plantillas.length === 0 ? (
-        <p className="text-[11px] text-slate-500">No hay plantillas con pasos. Créalas en Tareas → Plantillas.</p>
+        <p className="text-xs text-slate-500">No hay plantillas con pasos. Créalas en Tareas → Plantillas.</p>
       ) : (
         <div className="space-y-2">
-          <label className="block text-[11px] text-slate-600">Plantilla
+          <label className="block text-xs text-slate-600">Plantilla
             <select value={plantillaId} onChange={(e) => elegir(e.target.value)} className={inp}>
               {plantillas.map((p) => <option key={p.id} value={p.id}>{p.nombre} · {p.pasos.length} pasos</option>)}
             </select>
           </label>
-          <label className="block text-[11px] text-slate-600">Nombre (así se llamará la tarea)
+          <label className="block text-xs text-slate-600">Nombre (así se llamará la tarea)
             <input value={titulo} onChange={(e) => setTitulo(e.target.value.slice(0, 200))} placeholder="Ej: SERVICIOS PÉREZ SPA" className={inp} autoFocus />
           </label>
-          <label className="block text-[11px] text-slate-600">Proyecto
+          <label className="block text-xs text-slate-600">Proyecto
             <select value={proyectoId} onChange={(e) => setProyectoId(e.target.value)} className={inp}>
               <option value="">Sin proyecto</option>
               {proyectos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
             </select>
           </label>
-          {elegida && <p className="text-[10px] text-slate-400">Primeros pasos: {elegida.pasos.slice(0, 3).map((x) => x.titulo).join(' → ')}…</p>}
+          {elegida && <p className="text-xs text-slate-400">Primeros pasos: {elegida.pasos.slice(0, 3).map((x) => x.titulo).join(' → ')}…</p>}
           <div className="flex justify-end gap-1.5">
-            <button type="button" onClick={() => setAbierto(false)} className="rounded-lg border border-[#efe8dd] px-2.5 py-1.5 text-[11px] text-slate-600">Cancelar</button>
-            <button type="button" disabled={ocupado || !plantillaId} onClick={crear} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-40">
+            <button type="button" onClick={() => setAbierto(false)} className="rounded-lg border border-[#efe8dd] px-2.5 py-1.5 text-xs text-slate-600">Cancelar</button>
+            <button type="button" disabled={ocupado || !plantillaId} onClick={crear} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
               {ocupado ? <Loader2 size={12} className="animate-spin" /> : `Crear ${elegida?.pasos?.length || ''} pasos`}
             </button>
           </div>

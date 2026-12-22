@@ -54,7 +54,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
 
     return (
         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-1 flex items-center gap-2">
+            <h3 className="text-xs font-medium text-slate-500 mb-1 flex items-center gap-2">
                 <Layers size={14} /> Planes contratados ({planes.length})
             </h3>
             <p className="text-[12px] text-slate-400 mb-3">
@@ -73,7 +73,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                     return (
                         <div key={p.id} className="border border-[#efe8dd] rounded-lg px-3 py-2">
                             <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-medium text-amber-500 w-3" title={p.principal ? 'Plan principal' : ''}>{p.principal ? '★' : ''}</span>
+                                <span className="text-xs font-medium text-amber-500 w-3" title={p.principal ? 'Plan principal' : ''}>{p.principal ? '★' : ''}</span>
                                 <span className="text-xs font-bold text-slate-700 flex-1 truncate">
                                     {p.nombre}
                                     {anual && <span className="ml-1.5 text-[12px] font-medium text-slate-500">{etiquetaPeriodicidad(p.periodicidad)}</span>}
@@ -98,7 +98,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                                 ) : (
                                     <button
                                         onClick={() => setEditando({ id: p.id, precio: String(Math.round(Number(p.precio) || 0)) })}
-                                        className="text-[13px] font-semibold text-slate-900 tabular-nums hover:text-[#199b4d]"
+                                        className="text-[13px] font-semibold text-slate-900 tabular-nums hover:text-[#15803f]"
                                         title="Cambiar el precio pactado"
                                     >
                                         {fmt(p.precio)}{anual ? <span className="text-[12px] font-medium text-slate-400"> /{etiquetaPeriodicidad(p.periodicidad).toLowerCase()}</span> : ''}
@@ -113,7 +113,7 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                             </div>
                             {bajando?.id === p.id && (
                                 <div className="mt-2 bg-rose-500/5 border border-rose-500/20 rounded-lg p-2">
-                                    <p className="text-[11px] text-rose-700 font-bold mb-1.5">
+                                    <p className="text-xs text-rose-700 font-bold mb-1.5">
                                         ¿Dar de baja {p.nombre}? Deja de cobrarse desde este mes
                                         {planes.length === 1 ? ' y, como es su único plan, el cliente pasa a «De baja».' : '. Sus otros planes siguen igual.'}
                                     </p>
@@ -168,14 +168,14 @@ export default function PlanesContratados({ empresaId, planes = [], catalogo = [
                     <Button
                         onClick={() => ejecutar('nuevo', () => llamar(agregarPlanApi(getSessionId(), empresaId, nuevo.planId, nuevo.precio === '' ? null : Number(nuevo.precio))), 'Plan agregado')}
                         disabled={!nuevo.planId || ocupado === 'nuevo'}
-                        className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3 h-9 text-[12.5px] font-medium"
+                        className="bg-emerald-600 hover:bg-[#126535] text-white rounded-lg px-3 h-9 text-[12.5px] font-medium"
                     >{ocupado === 'nuevo' ? <Loader2 size={12} className="animate-spin" /> : 'Agregar'}</Button>
                     <button onClick={() => setNuevo(null)} className="text-[12px] font-medium text-slate-500 hover:text-slate-800">Cancelar</button>
                 </div>
             ) : (
                 <button
                     onClick={() => setNuevo({ planId: '', precio: '' })}
-                    className="mt-3 flex items-center gap-1 text-[12.5px] font-medium text-[#199b4d] hover:text-[#147f3f]"
+                    className="mt-3 flex items-center gap-1 text-[12.5px] font-medium text-emerald-600 hover:text-[#147f3f]"
                 ><Plus size={12} /> Agregar plan</button>
             )}
         </div>

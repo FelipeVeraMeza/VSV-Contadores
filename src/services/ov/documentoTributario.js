@@ -339,7 +339,7 @@ export async function ligarFacturaAlCrm(c, s, folio) {
       WHERE TRIM(folio) = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid
       ORDER BY created_at DESC LIMIT 1`, [folio, s.organizacion_id]);
   if (!cobro) {
-    await anotar(c, s, `La factura N° ${folio} no quedó con su cobro en el CRM: revisar en Cobro del Mes.`);
+    await anotar(c, s, `La factura N° ${folio} no quedó con su cobro en el CRM: revisar en Cobranza.`);
     return s;
   }
   await c.query(
@@ -368,7 +368,7 @@ export async function ligarFacturaAlCrm(c, s, folio) {
   if (emp && emp.plan !== planDeSolicitud(s).plan) {
     await anotar(c, x, `La empresa ya tenía el plan «${emp.plan}»: no se cambió. Revisar al darla de alta (la oficina virtual se cobra aparte).`);
   } else if (emp && emp.precio_mensual !== null) {
-    await anotar(c, x, 'La empresa tiene honorario propio: el Cobro del Mes le cobraría todos los meses. Revisar al darla de alta.');
+    await anotar(c, x, 'La empresa tiene honorario propio: Cobranza le cobraría todos los meses. Revisar al darla de alta.');
   } else {
     await anotar(c, x, `Empresa ligada en el CRM con el plan «${planDeSolicitud(s).plan}»; el pago de Flow quedó ligado a la factura N° ${folio} para aprobarlo en «Pagos por aprobar».`);
   }

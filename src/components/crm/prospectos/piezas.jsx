@@ -8,8 +8,8 @@ import { iniciales, colorDe, formatearTelefono, TEMPERATURAS } from '@/lib/embud
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 
 export const BTN = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap transition-colors';
-export const BTN_VERDE = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium bg-[#199b4d] text-white hover:bg-[#147a3d] disabled:opacity-40 whitespace-nowrap transition-colors';
-export const BTN_CHICO = 'inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap';
+export const BTN_VERDE = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12px] font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 whitespace-nowrap transition-colors';
+export const BTN_CHICO = 'inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md text-xs font-medium border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap';
 export const INPUT = 'w-full bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-1.5 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] placeholder:text-slate-400';
 
 // Para los filtros: sin w-full (con INPUT + w-auto ganaba el ancho completo).
@@ -46,13 +46,13 @@ export function Avatar({ nombre, clave, tam = 32 }) {
 const ESTILO_ETAPA = {
   Nuevo: 'bg-slate-100 text-slate-700 border-slate-200',
   Contactado: 'bg-sky-50 text-sky-800 border-sky-200',
-  'Propuesta enviada': 'bg-violet-50 text-violet-800 border-violet-200',
+  'Propuesta enviada': 'bg-sky-50 text-sky-800 border-sky-200',
   Negociando: 'bg-amber-50 text-amber-800 border-amber-200',
   Ganado: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Perdido: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 export const EtapaChip = ({ etapa }) => (
-  <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${ESTILO_ETAPA[etapa] || ESTILO_ETAPA.Nuevo}`}>{etapa}</span>
+  <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${ESTILO_ETAPA[etapa] || ESTILO_ETAPA.Nuevo}`}>{etapa}</span>
 );
 
 // Temperatura: siempre con ícono y palabra, nunca solo color.
@@ -65,7 +65,7 @@ export function TempChip({ t, conTexto = true }) {
   if (!t) return null;
   const { icono: I, clase } = TEMP[t];
   return (
-    <span title={`Temperatura: ${TEMPERATURAS[t]}`} className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${clase}`}>
+    <span title={`Temperatura: ${TEMPERATURAS[t]}`} className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium ${clase}`}>
       <I size={11} />{conTexto && TEMPERATURAS[t]}
     </span>
   );
@@ -81,7 +81,7 @@ export function Contacto({ persona, onWhatsapp }) {
       <span className="text-[12px] text-slate-700 tabular-nums whitespace-nowrap">{formatearTelefono(tel)}</span>
       {wa && (
         <button type="button" onClick={() => onWhatsapp?.(persona)} title={`Escribir por WhatsApp a ${formatearTelefono(tel)}`}
-          aria-label="WhatsApp" className="h-7 w-7 inline-flex items-center justify-center rounded-md text-[#199b4d] hover:bg-emerald-50">
+          aria-label="WhatsApp" className="h-7 w-7 inline-flex items-center justify-center rounded-md text-emerald-600 hover:bg-emerald-50">
           <MessageCircle size={15} />
         </button>
       )}
@@ -103,7 +103,7 @@ export function Ventana({ titulo, subtitulo, onCerrar, children, pie, ancho = 'm
   return createPortal(
     <div className="fixed inset-0 z-[170] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onMouseDown={() => !ocupado && onCerrar?.()}>
       <div role="dialog" aria-modal="true" aria-label={titulo}
-        className={`w-full ${ancho} bg-white sm:rounded-xl rounded-t-xl border border-[#efe8dd] shadow-2xl max-h-[92vh] flex flex-col`}
+        className={`w-full ${ancho} bg-white sm:rounded-xl rounded-t-xl border border-[#efe8dd] shadow-2xl max-h-[92dvh] flex flex-col`}
         onMouseDown={(e) => e.stopPropagation()}>
         <div className="px-4 py-3 border-b border-[#efe8dd] flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -125,8 +125,8 @@ export function Opciones({ opciones, valor, onCambio, chico = false }) {
     <div className="flex flex-wrap gap-1.5">
       {opciones.map(([k, t]) => (
         <button key={k} type="button" onClick={() => onCambio(k)} aria-pressed={valor === k}
-          className={`${chico ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-[12px]'} rounded-lg border font-medium transition-colors ${valor === k
-            ? 'bg-[#199b4d] text-white border-[#199b4d]' : 'bg-white text-slate-700 border-[#e5ddd0] hover:bg-slate-50'}`}>
+          className={`${chico ? 'h-7 px-2 text-xs' : 'h-8 px-2.5 text-[12px]'} rounded-lg border font-medium transition-colors ${valor === k
+            ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-[#e5ddd0] hover:bg-slate-50'}`}>
           {t}
         </button>
       ))}

@@ -68,7 +68,7 @@ export const Cargando = () => (
 
 /** «Externa» o «Sin contrato de renta» junto al nombre; las internas no llevan nada. */
 const MarcaGrupo = ({ grupo }) => (grupo && grupo !== 'interna' ? (
-    <span className={`ml-2 inline-block rounded px-1.5 py-px text-[11px] font-medium align-middle ${
+    <span className={`ml-2 inline-block rounded px-1.5 py-px text-xs font-medium align-middle ${
         grupo === 'externa' ? 'bg-slate-100 text-slate-600' : 'bg-amber-50 text-amber-800'}`}>{GRUPO_RENTA[grupo].corto}</span>
 ) : null);
 
@@ -372,7 +372,7 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                 <ModalLinksBloque sid={sid} anio={anio} empresaIds={[...sel]} onCerrar={() => setModalLinks(false)} onTerminado={() => setSel(new Set())} />
             )}
             <div className="overflow-x-auto rounded-xl border border-[#efe8dd] bg-white">
-                <table className="w-full min-w-[980px] text-left text-[13px]">
+                <table className="tarjetas w-full min-w-[980px] text-left text-[13px]">
                     <thead className="bg-slate-50 text-[12px] text-slate-500">
                         <tr>
                             <th className="w-8 py-2 pl-4 pr-0">
@@ -550,12 +550,12 @@ const Respuestas = ({ datos: d, empresa }) => {
     const cambio = (c) => (d.cambios.includes(c) ? <span className="text-amber-700"> · distinto a la ficha</span> : null);
     return (
         <>
-            <p className="pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Empresa</p>
+            <p className="pb-1 pt-1 text-xs font-medium text-slate-400">Empresa</p>
             <Dato label="Correo">{d.correo}{cambio('correo')}</Dato>
             <Dato label="Clave SII empresa">{clave('empresa', empresa.tieneClaveEmpresa)}</Dato>
             <Dato label="RUT representante legal">{formatRut(d.rutRepresentante)}{cambio('rutRepresentante')}</Dato>
             <Dato label="Clave SII representante">{clave('representante', empresa.tieneClaveRep)}</Dato>
-            <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
+            <p className="pb-1 pt-4 text-xs font-medium text-slate-400">Socios</p>
             <Dato label="Cantidad de socios">{d.cantidadSocios}</Dato>
             <Dato label="Representante legal es socio">{d.repEsSocio === false ? <span className="text-amber-700">No: el socio 1 es otra persona</span> : 'Sí (socio 1)'}</Dato>
             {d.socios.map((s, i) => (
@@ -567,7 +567,7 @@ const Respuestas = ({ datos: d, empresa }) => {
             ))}
             <Dato label="Participación en otras empresas">{d.participaOtras ? 'Sí' : 'No'}</Dato>
             <Dato label="Otros ingresos de los socios">{d.otrosIngresos ? d.detalleOtrosIngresos : 'No'}</Dato>
-            <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
+            <p className="pb-1 pt-4 text-xs font-medium text-slate-400">Gastos del año</p>
             <Dato label="Trabajadores">{d.trabajadores}</Dato>
             <Dato label="Remuneraciones">{clp(d.remuneraciones)}</Dato>
             {d.pagaHonorarios != null && <Dato label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</Dato>}
@@ -673,7 +673,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                         {claves && (
                             <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">
                                 {Object.entries(claves).map(([k, v]) => <Dato key={k} label={`Clave SII ${nombreClave(k)}`}><code>{v}</code></Dato>)}
-                                <p className="py-1.5 text-[11px] text-slate-500">Quedó registrado que las viste.</p>
+                                <p className="py-1.5 text-xs text-slate-500">Quedó registrado que las viste.</p>
                             </div>
                         )}
                         <Respuestas datos={f.datos} empresa={data.empresa} />
@@ -692,7 +692,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                             <input value={novedad} onChange={(e) => setNovedad(e.target.value)} maxLength={1000}
                                 aria-label="Novedad" placeholder="Agregar una novedad (ej.: falta el certificado del banco)" className={inputCls} />
                             <button type="submit" disabled={!novedad.trim() || ocupado === 'novedad'}
-                                className="shrink-0 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white disabled:opacity-50">Agregar</button>
+                                className="shrink-0 rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white disabled:opacity-50">Agregar</button>
                         </form>
                         {!data.eventos.length && <p className="text-[13px] text-slate-500">Todavía no empieza el formulario.</p>}
                         <ol>

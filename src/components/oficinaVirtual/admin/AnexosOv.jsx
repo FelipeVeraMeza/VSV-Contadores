@@ -64,7 +64,7 @@ export default function AnexosOv() {
                   </div>
                   <div className="min-w-[160px] flex-1">
                     <p className="truncate text-[13px] font-medium text-slate-800">{a.nombre}</p>
-                    <p className="text-[11px] text-slate-400">{kb(a.tamano)} · {fechaHora(a.createdAt)}{a.subidoPor ? ` · ${a.subidoPor}` : ''}</p>
+                    <p className="text-xs text-slate-400">{kb(a.tamano)} · {fechaHora(a.createdAt)}{a.subidoPor ? ` · ${a.subidoPor}` : ''}</p>
                   </div>
                   <Interruptor checked={a.activo} onChange={(v) => editar(a, { activo: v })} etiqueta={a.activo ? 'Va en el correo' : 'No va'} />
                   <button className={BTN.secundario} onClick={() => ovAdmin.anexoPdf(sid, a.id).then(abrirBlob)}><Eye size={13} /> Ver</button>

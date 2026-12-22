@@ -11,6 +11,8 @@ import { BASE_APP, rutaSinBase } from '@/lib/rutaApp';
 // de la app es el CRM, como en Vercel.
 const landingEnLaRaiz = () => esDominioOficinaVirtual() && !BASE_APP;
 import ErrorDePantalla from '@/components/ui/ErrorDePantalla';
+import { SECCIONES } from './secciones';
+import { PulpoOctopus } from '@/components/armazon/MarcaOctopus';
 // La factura que se está emitiendo, visible en cualquier página (11-12-2026).
 import BarraEmisionEnCurso from '@/components/facturacion/BarraEmisionEnCurso';
 
@@ -28,28 +30,28 @@ const RecuperarClave = lazy(() => import('../components/autenticacion/RecuperarC
 const RestablecerClave = lazy(() => import('../components/autenticacion/RecuperarClave.jsx').then(m => ({ default: m.RestablecerClave })));
 // Eliminamos la importación de CompanyGuard y SelectionPage
 const MainPage = lazy(() => import('../components/MainPage'));
-const Dashboard = lazy(() => import('../components/Dashboard'));
-const CRM = lazy(() => import('../components/CRM'));
-const Documentacion = lazy(() => import('../components/Documentacion'));
-const Comunicaciones = lazy(() => import('../components/Comunicaciones'));
-const Facturacion = lazy(() => import('../components/Facturacion'));
-const Contabilidad = lazy(() => import('../components/Contabilidad'));
-const RecursosHumanos = lazy(() => import('../components/RecursosHumanos'));
-const OperacionRenta = lazy(() => import('../components/OperacionRenta'));
-const Bancos = lazy(() => import('../components/Bancos'));
+const Dashboard = lazy(SECCIONES.dashboard);
+const CRM = lazy(SECCIONES.CRM);
+const Documentacion = lazy(SECCIONES.documentacion);
+const Comunicaciones = lazy(SECCIONES.comunicaciones);
+const Facturacion = lazy(SECCIONES.facturacion);
+const Contabilidad = lazy(SECCIONES.contabilidad);
+const RecursosHumanos = lazy(SECCIONES.rrhh);
+const OperacionRenta = lazy(SECCIONES.operacionRenta);
+const Bancos = lazy(SECCIONES.bancos);
 const GestionUsuarios = lazy(() => import('../components/admin/GestionUsuarios.jsx'));
 const GestionEmpresas = lazy(() => import('../components/admin/GestionEmpresas.jsx'));
-const Administracion = lazy(() => import('../components/admin/Administracion.jsx'));
-const ProfileEditor = lazy(() => import('../components/ProfileEditor.jsx'));
-const Tareas = lazy(() => import('../components/Tareas.jsx'));
+const Administracion = lazy(SECCIONES.admin);
+const ProfileEditor = lazy(SECCIONES.perfil);
+const Tareas = lazy(SECCIONES.tareas);
 // IVA (F29) y Previred · 20-10-2026
-const Declaraciones = lazy(() => import('../components/Declaraciones.jsx'));
+const Declaraciones = lazy(SECCIONES.declaraciones);
 // Oficina virtual · venta online · 20-10-2026. Las públicas van en su propio
 // pedazo del bundle: la landing no carga el CRM.
 const LandingOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/LandingOficinaVirtual.jsx'));
 const ContratarOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/ContratarOficinaVirtual.jsx'));
 const SolicitudOficinaVirtual = lazy(() => import('../components/oficinaVirtual/publico/SolicitudOficinaVirtual.jsx'));
-const OficinaVirtual = lazy(() => import('../components/OficinaVirtual.jsx'));
+const OficinaVirtual = lazy(SECCIONES.oficinaVirtual);
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -85,7 +87,7 @@ const SoloEquipo = ({ children }) => {
 };
 
 function App() {
-  const { isAuthenticated, login, register } = useAuth();
+  const { isAuthenticated, login, register, user } = useAuth();
   const inicio = '/dashboard';
 
   return (
@@ -94,15 +96,16 @@ function App() {
       {/* La de afuera cubre el login, las públicas y el propio MainPage; cada
           sección tiene además la suya dentro de MainPage, con el menú a salvo. */}
       <ErrorDePantalla>
-      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || (['/formulario-renta', '/formulario-contrato', '/agendar'].includes(rutaSinBase(window.location.pathname)) || rutaSinBase(window.location.pathname).startsWith('/reunion/')) || landingEnLaRaiz() ? (
+      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || (['/formulario-renta', '/formulario-contrato', '/agendar', '/pago', '/baja'].includes(rutaSinBase(window.location.pathname)) || /^\/(reunion|pagar)\//.test(rutaSinBase(window.location.pathname))) || landingEnLaRaiz() || user?.rol === 'Cliente' ? (
         // Quien llega desde un anuncio no ve la pantalla negra del CRM.
-        <div className="h-screen w-full flex items-center justify-center bg-[#f6f7f5]">
+        <div className="alto-pantalla w-full flex items-center justify-center bg-[#f6f7f5]">
           <Loader2 className="h-8 w-8 text-[#1fa34a] animate-spin" />
         </div>
       ) : (
-        <div className="h-screen w-full flex flex-col items-center justify-center bg-[#0a0a0c] gap-4">
-          <Loader2 className="h-10 w-10 text-blue-500 animate-spin" />
-          <span className="text-[10px] text-gray-500 uppercase font-black tracking-[0.3em]">Cargando Sistemas...</span>
+        // El mismo fondo claro de la app (22-12-2026): antes era una pantalla negra
+        // que parpadeaba entre el ingreso y el inicio.
+        <div className="alto-pantalla w-full flex items-center justify-center bg-[#f7f5f0]" role="status" aria-label="Cargando">
+          <PulpoOctopus alto={64} className="animate-pulse" />
         </div>
       )}>
         <Routes>

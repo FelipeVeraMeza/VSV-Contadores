@@ -38,7 +38,7 @@ const inp = 'bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs te
 const ROL_COLOR = {
     pagador:        'text-emerald-700 bg-emerald-50 border-emerald-200',
     contador:       'text-blue-700 bg-blue-50 border-blue-200',
-    representante:  'text-violet-700 bg-violet-50 border-violet-200',
+    representante:  'text-sky-700 bg-sky-50 border-sky-200',
     contacto:       'text-slate-600 bg-slate-100 border-slate-200',
     otro:           'text-slate-600 bg-slate-100 border-slate-200',
 };
@@ -123,12 +123,12 @@ const ContactosEmpresa = ({ empresaId }) => {
     };
 
     if (cargando) return (
-        <div className="flex items-center gap-2 text-[11px] text-slate-400 py-2">
+        <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
             <Loader2 size={12} className="animate-spin" /> Cargando personas…
         </div>
     );
     if (error) return (
-        <p className="text-[11px] text-amber-700 flex items-center gap-1.5 py-2">
+        <p className="text-xs text-amber-700 flex items-center gap-1.5 py-2">
             <AlertTriangle size={12} /> {error}
         </p>
     );
@@ -136,7 +136,7 @@ const ContactosEmpresa = ({ empresaId }) => {
     return (
         <div className="flex flex-col gap-1.5">
             {contactos.length === 0 && !nuevo && (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                     Sin personas cargadas. Agrega a quien paga, al contador o a quien contactas.
                 </p>
             )}
@@ -147,20 +147,20 @@ const ContactosEmpresa = ({ empresaId }) => {
                         c.activo ? '' : 'opacity-55'}`}>
                     <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[11px] font-bold text-slate-800 truncate">{c.nombre}</span>
+                            <span className="text-xs font-bold text-slate-800 truncate">{c.nombre}</span>
                             {c.externo && (
-                                <span className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.5 rounded"
+                                <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.5 rounded"
                                       title="No trabaja en la empresa cliente, pero participa">
                                     Externo
                                 </span>
                             )}
                             {!c.activo && (
-                                <span className="text-[11px] font-medium text-slate-500">
+                                <span className="text-xs font-medium text-slate-500">
                                     Inactivo
                                 </span>
                             )}
                         </span>
-                        <span className="flex items-center gap-2 mt-0.5 flex-wrap text-[11.5px] text-slate-400">
+                        <span className="flex items-center gap-2 mt-0.5 flex-wrap text-xs text-slate-400">
                             {c.rut && <span className="font-mono">{c.rut}</span>}
                             {c.email && <span className="truncate max-w-[150px]">{c.email}</span>}
                             {c.telefono && <span>{c.telefono}</span>}
@@ -205,7 +205,7 @@ const ContactosEmpresa = ({ empresaId }) => {
                         </label>
                         <span className="flex-1" />
                         <button onClick={agregar} disabled={guardando || !nuevo.nombre.trim()}
-                            className="flex items-center gap-1 bg-[#199b4d] hover:bg-[#147f3f] disabled:opacity-50 text-white rounded-lg px-2.5 py-1 text-[12.5px] font-medium">
+                            className="flex items-center gap-1 bg-emerald-600 hover:bg-[#126535] disabled:opacity-50 text-white rounded-lg px-2.5 py-1 text-[12.5px] font-medium">
                             {guardando ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Guardar
                         </button>
                         <button onClick={() => setNuevo(null)}
@@ -214,7 +214,7 @@ const ContactosEmpresa = ({ empresaId }) => {
                 </div>
             ) : (
                 <button onClick={() => setNuevo({ ...VACIO })}
-                    className="flex items-center gap-1 text-[12.5px] font-medium text-[#199b4d] hover:text-[#147f3f] px-1 py-1 self-start">
+                    className="flex items-center gap-1 text-[12.5px] font-medium text-emerald-600 hover:text-[#147f3f] px-1 py-1 self-start">
                     <Plus size={11} /> Agregar persona
                 </button>
             )}

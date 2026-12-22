@@ -64,16 +64,16 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
     <div className="mt-3 rounded-xl border border-emerald-200 bg-white px-3 py-3 space-y-2">
       <div>
         <p className="text-[12px] font-medium text-slate-800">¿Con qué abono de la cartola pagó? (opcional)</p>
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Elige la transferencia en la cartola de la oficina: la factura queda pagada y conciliada con ese abono apenas se emita.
-          Si todavía no aparece, emítela igual sin elegir abono y lígalo después en Cobro del Mes.
+          Si todavía no aparece, emítela igual sin elegir abono y lígalo después en Cobranza.
         </p>
       </div>
 
       {!(neto > 0) ? (
-        <p className="text-[11px] text-slate-500">Escribe el valor neto para buscar el abono que calza.</p>
+        <p className="text-xs text-slate-500">Escribe el valor neto para buscar el abono que calza.</p>
       ) : (
-        <p className="text-[11px] text-slate-600">Total de la factura con IVA: <span className="font-medium tabular-nums">{clp(total)}</span></p>
+        <p className="text-xs text-slate-600">Total de la factura con IVA: <span className="font-medium tabular-nums">{clp(total)}</span></p>
       )}
 
       {elegido ? (
@@ -83,7 +83,7 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
               Abono elegido: <span className="font-medium tabular-nums">{clp(elegido.monto)}</span> del {fechaCorta(elegido.fecha)} · {elegido.detalle || elegido.pagadorNombre || 'sin glosa'}
             </p>
             <button type="button" onClick={() => onElegir(null)}
-              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900">
+              className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900">
               <X size={12} /> Quitar
             </button>
           </div>
@@ -91,7 +91,7 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
             <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
               <input type="checkbox" checked={aceptarDiferencia} onChange={(e) => onAceptarDiferencia(e.target.checked)}
                 className="mt-0.5 h-4 w-4 accent-amber-600" />
-              <span className="text-[11px] text-amber-800">
+              <span className="text-xs text-amber-800">
                 El abono es de {clp(elegido.monto)} y la factura suma {clp(total)} con IVA: {diferencia < 0
                   ? `queda como pago parcial y la factura sigue pendiente por ${clp(-diferencia)}`
                   : `sobran ${clp(diferencia)}, que quedan como saldo a favor del cliente`}. Confirmo que es este abono.
@@ -102,18 +102,18 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
       ) : neto > 0 && (
         <>
           {cargando && (
-            <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Loader2 size={12} className="animate-spin" /> Buscando abonos sin conciliar…</p>
+            <p className="flex items-center gap-1.5 text-xs text-slate-500"><Loader2 size={12} className="animate-spin" /> Buscando abonos sin conciliar…</p>
           )}
-          {error && !cargando && <p className="text-[11px] text-red-600">{error}</p>}
+          {error && !cargando && <p className="text-xs text-red-600">{error}</p>}
           {datos && !cargando && !datos.cartola && (
-            <p className="flex items-start gap-1.5 text-[11px] text-amber-700">
+            <p className="flex items-start gap-1.5 text-xs text-amber-700">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" /> No hay cartola de la oficina cargada: la factura quedará pagada sin conciliar.
             </p>
           )}
           {datos && !cargando && datos.cartola && (
             <>
               {cartolaAtrasada && (
-                <p className="flex items-start gap-1.5 text-[11px] text-amber-700">
+                <p className="flex items-start gap-1.5 text-xs text-amber-700">
                   <AlertTriangle size={12} className="mt-0.5 shrink-0" />
                   <span>
                     La cartola de la oficina llega solo hasta el {fechaCorta(datos.cartolaHasta)}: los depósitos posteriores todavía no aparecen.
@@ -123,7 +123,7 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
               )}
               {datos.sugerido && (
                 <div className="rounded-lg border border-emerald-200">
-                  <p className="px-3 py-1.5 text-[11px] font-medium text-emerald-700 border-b border-emerald-100">¿Es este abono de la cartola?</p>
+                  <p className="px-3 py-1.5 text-xs font-medium text-emerald-700 border-b border-emerald-100">¿Es este abono de la cartola?</p>
                   <FilaPago c={datos.sugerido} elegido={false} onElegir={onElegir} />
                 </div>
               )}
@@ -136,7 +136,7 @@ const AbonoDeLaCartola = ({ sessionId, empresaId, neto, razonSocial, elegido, on
                 {lista.length ? lista.map((c) => (
                   <FilaPago key={c.id} c={c} elegido={false} onElegir={onElegir} />
                 )) : (
-                  <p className="px-3 py-2 text-[11px] text-slate-500">No hay abonos sin conciliar de los últimos 180 días con esa búsqueda.</p>
+                  <p className="px-3 py-2 text-xs text-slate-500">No hay abonos sin conciliar de los últimos 180 días con esa búsqueda.</p>
                 )}
               </div>
             </>

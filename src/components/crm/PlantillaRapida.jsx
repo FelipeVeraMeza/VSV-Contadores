@@ -161,14 +161,14 @@ const PlantillaRapida = ({ via, persona, destino, titulo }) => {
                 <div className="absolute left-0 top-7 z-30 w-64 bg-white border border-[#efe8dd] rounded-xl shadow-xl overflow-hidden">
                     <div className="px-3 py-2 border-b border-[#efe8dd] flex items-center gap-1.5">
                         <Icono size={12} className={esWhatsapp ? 'text-emerald-600' : 'text-slate-500'} />
-                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
+                        <span className="text-xs font-medium text-slate-500">
                             {esWhatsapp ? 'WhatsApp' : 'Correo'}
                         </span>
-                        <span className="text-[10px] text-slate-400 truncate ml-auto">{destino.replace('https://wa.me/', '')}</span>
+                        <span className="text-xs text-slate-400 truncate ml-auto">{destino.replace('https://wa.me/', '')}</span>
                     </div>
 
                     <button type="button" onClick={() => usar(null)}
-                        className="w-full text-left px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 border-b border-[#f5f0e8]">
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 border-b border-[#f5f0e8]">
                         <ExternalLink size={12} className="text-slate-400 shrink-0" />
                         Abrir en blanco
                     </button>
@@ -177,20 +177,20 @@ const PlantillaRapida = ({ via, persona, destino, titulo }) => {
                         {plantillas === null ? (
                             <div className="flex items-center justify-center py-4 text-slate-400"><Loader2 size={14} className="animate-spin" /></div>
                         ) : error ? (
-                            <p className="px-3 py-3 text-[11px] text-slate-400">No se pudieron traer las plantillas.</p>
+                            <p className="px-3 py-3 text-xs text-slate-400">No se pudieron traer las plantillas.</p>
                         ) : plantillas.length === 0 ? (
-                            <p className="px-3 py-3 text-[11px] text-slate-400 leading-snug">
+                            <p className="px-3 py-3 text-xs text-slate-400 leading-snug">
                                 No hay plantillas guardadas. Se escriben en <b>Comunicaciones → Plantillas</b> y aparecen acá.
                             </p>
                         ) : plantillas.map((pl) => (
                             <button key={pl.id} type="button" onClick={() => usar(pl)}
                                 className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-[#f5f0e8] last:border-0">
-                                <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                                     <FileText size={11} className="text-slate-400 shrink-0" />
                                     <span className="truncate">{pl.nombre || pl.asunto || 'Sin nombre'}</span>
                                 </span>
                                 {(pl.asunto || pl.descripcion) && (
-                                    <span className="block text-[10px] text-slate-400 truncate pl-[18px]">
+                                    <span className="block text-xs text-slate-400 truncate pl-[18px]">
                                         {pl.descripcion || pl.asunto}
                                     </span>
                                 )}

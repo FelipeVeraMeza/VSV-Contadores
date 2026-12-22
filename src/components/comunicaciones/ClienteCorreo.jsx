@@ -86,7 +86,7 @@ const ClienteCorreo = () => {
                 <div className="p-3">
                     <button
                         onClick={() => { setRedactando(true); }}
-                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl h-11 text-[11px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-colors">
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl h-11 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-lg transition-colors">
                         <PenSquare size={15} /> Redactar
                     </button>
                 </div>
@@ -102,13 +102,13 @@ const ClienteCorreo = () => {
                                     puesta ? 'bg-emerald-500/10 text-emerald-700'
                                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
                                 <Icono size={14} className="shrink-0" />
-                                <span className={`text-[11px] flex-1 truncate ${puesta ? 'font-black' : 'font-bold'}`}>
+                                <span className={`text-xs flex-1 truncate ${puesta ? 'font-semibold' : 'font-bold'}`}>
                                     {c.nombre}
                                 </span>
                                 {/* Solo en Recibidos y solo si hay: un «0» permanente
                                     al lado de cada carpeta es ruido. */}
                                 {c.id === 'recibidos' && sinLeer > 0 && (
-                                    <span className="text-[9px] font-black tabular-nums text-emerald-700">{sinLeer}</span>
+                                    <span className="text-xs font-semibold tabular-nums text-emerald-700">{sinLeer}</span>
                                 )}
                             </button>
                         );
@@ -123,18 +123,18 @@ const ClienteCorreo = () => {
                         <Loader2 size={12} className="animate-spin text-slate-300" />
                     ) : (
                         <>
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{cuota.periodo === 'mes' ? 'Envíos del mes' : 'Envíos de hoy'}</p>
+                            <p className="text-xs font-medium text-slate-400">{cuota.periodo === 'mes' ? 'Envíos del mes' : 'Envíos de hoy'}</p>
                             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden my-1.5">
                                 <div className={`h-full transition-all ${
                                     cuota.quedan === 0 ? 'bg-red-500'
                                     : cuota.quedan < 20 ? 'bg-amber-500' : 'bg-emerald-500'}`}
                                     style={{ width: `${usado}%` }} />
                             </div>
-                            <p className="text-[9px] text-slate-500 tabular-nums">
+                            <p className="text-xs text-slate-500 tabular-nums">
                                 {cuota.enviados} de {cuota.limite} · quedan <b>{cuota.quedan}</b>
                             </p>
                             {cuota.pruebas > 0 && (
-                                <p className="text-[9px] text-slate-400 mt-0.5">
+                                <p className="text-xs text-slate-400 mt-0.5">
                                     Incluye {cuota.pruebas} {cuota.pruebas === 1 ? 'prueba' : 'pruebas'}
                                 </p>
                             )}
@@ -150,14 +150,14 @@ const ClienteCorreo = () => {
                     encima del correo que se está leyendo. */}
                 <div className="md:hidden flex gap-1.5 mb-2 overflow-x-auto pb-1">
                     <button onClick={() => setRedactando(true)}
-                        className="shrink-0 bg-emerald-600 text-white rounded-lg px-3 py-1.5 text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
+                        className="shrink-0 bg-emerald-600 text-white rounded-lg px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
                         <PenSquare size={12} /> Redactar
                     </button>
                     {CARPETAS.map(c => (
                         <button key={c.id} onClick={() => { setCarpeta(c.id); setRedactando(false); }}
-                            className={`shrink-0 text-[10px] font-black uppercase tracking-widest px-2.5 py-1.5 rounded-lg border transition-colors ${
+                            className={`shrink-0 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
                                 !redactando && carpeta === c.id
-                                    ? 'bg-emerald-600 border-emerald-500 text-white'
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                     : 'bg-white border-[#efe8dd] text-slate-500'}`}>
                             {c.nombre}
                         </button>

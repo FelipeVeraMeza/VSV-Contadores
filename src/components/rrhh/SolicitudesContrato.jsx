@@ -24,7 +24,7 @@ const FILTROS = [
   ['realizadas', 'Realizadas'], ['anuladas', 'Anuladas'], ['todas', 'Todas'],
 ];
 const BTN = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white px-3 h-9 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
-const BTN_PRIMARIO = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-500 to-violet-600 px-3 h-9 text-sm font-medium text-white shadow hover:opacity-95 disabled:opacity-50';
+const BTN_PRIMARIO = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 h-9 text-sm font-medium text-white shadow hover:opacity-95 disabled:opacity-50';
 const fecha = (v) => (v ? new Date(v).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Santiago' }) : '—');
 const fechaDia = (f) => (f ? f.split('-').reverse().join('-') : '—');
 
@@ -97,7 +97,7 @@ function Detalle({ id, onCerrar, onCambio, esAdmin }) {
   const honorarios = d.tipoContrato === 'honorarios';
   return (
     <Dialog open={Boolean(id)} onOpenChange={(v) => !v && onCerrar()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
         {isLoading || !s ? <div className="flex justify-center py-16"><Loader2 className="animate-spin text-slate-400" /></div> : (
           <>
             <DialogHeader>
@@ -259,7 +259,7 @@ function Importar({ abierto, onCerrar, onListo }) {
   const r = vista?.resumen;
   return (
     <Dialog open={abierto} onOpenChange={(v) => !v && onCerrar()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Importar la planilla del Google Form</DialogTitle>
           <DialogDescription>En Google Sheets selecciona todo (con la fila de títulos), copia y pega acá. Primero verás lo que se va a importar; nada se guarda hasta que confirmes. Importar dos veces no duplica.</DialogDescription>
@@ -278,8 +278,8 @@ function Importar({ abierto, onCerrar, onListo }) {
               <div className="rounded-lg bg-slate-50 p-3"><p className="text-slate-500">Claves Únicas</p><p className="text-sm">{r.claves.guardar} a la ficha · {r.claves.iguales} iguales · {r.claves.porConfirmar} por confirmar</p></div>
             </div>
             {r.conAvisos > 0 && <p className="text-sm text-amber-800">{r.conAvisos} fila(s) con avisos (RUT inválido, sueldo en miles, sin fecha): se importan igual y quedan marcadas.</p>}
-            <div className="max-h-[45vh] overflow-auto rounded-lg border border-[#efe8dd]">
-              <table className="w-full text-xs">
+            <div className="max-h-[45dvh] overflow-auto rounded-lg border border-[#efe8dd]">
+              <table className="tarjetas w-full text-xs">
                 <thead className="sticky top-0 bg-slate-50 text-left text-slate-500"><tr><th className="p-2">Fila</th><th className="p-2">Fecha</th><th className="p-2">Empresa</th><th className="p-2">Trabajador</th><th className="p-2">Pagado</th><th className="p-2">Realizado</th><th className="p-2">Clave</th><th className="p-2">Avisos</th></tr></thead>
                 <tbody>
                   {vista.filas.map((f) => (
@@ -354,7 +354,7 @@ export default function SolicitudesContrato() {
             ['nuevas', 'Empresas nuevas', r.nuevas, 'por dar de alta'],
             ['clave', 'Clave por confirmar', r.clave, null],
           ].map(([f, l, n, sub]) => (
-            <button key={f} onClick={() => setFiltro(f)} className={`rounded-xl border p-4 text-left ${filtro === f ? 'border-purple-400 bg-purple-50' : 'border-[#efe8dd] bg-white hover:bg-slate-50'}`}>
+            <button key={f} onClick={() => setFiltro(f)} className={`rounded-xl border p-4 text-left ${filtro === f ? 'border-emerald-400 bg-emerald-50' : 'border-[#efe8dd] bg-white hover:bg-slate-50'}`}>
               <p className="text-xs text-slate-500">{l}</p><p className="text-2xl font-semibold text-slate-900">{n}</p>{sub && <p className="text-xs text-slate-500">{sub}</p>}
             </button>
           ))}
@@ -363,11 +363,11 @@ export default function SolicitudesContrato() {
 
       {selectedCompany?.id && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#efe8dd] bg-white px-4 py-2.5 text-sm">
-          <Building2 size={16} className="text-purple-600" />
+          <Building2 size={16} className="text-emerald-600" />
           {todasLasEmpresas
             ? <span className="text-slate-700">Mostrando <b>todas las empresas</b>.</span>
             : <span className="text-slate-700">Mostrando solo <b>{nombreEmpresa}</b> (la empresa elegida arriba).</span>}
-          <button className="ml-auto text-purple-700 hover:underline" onClick={() => setTodasLasEmpresas((v) => !v)}>
+          <button className="ml-auto text-emerald-700 hover:underline" onClick={() => setTodasLasEmpresas((v) => !v)}>
             {todasLasEmpresas ? `Ver solo ${nombreEmpresa}` : 'Ver todas las empresas'}
           </button>
         </div>
@@ -392,21 +392,21 @@ export default function SolicitudesContrato() {
           <div className="flex flex-col items-center py-16 text-slate-400">
             <FileSpreadsheet className="mb-3 h-12 w-12 opacity-30" />
             <p className="text-sm">{empresaFiltro ? `${nombreEmpresa} no tiene solicitudes en esta vista.` : "No hay solicitudes en esta vista."}</p>
-            {empresaFiltro && <button className="mt-2 text-sm text-purple-700 hover:underline" onClick={() => setTodasLasEmpresas(true)}>Ver todas las empresas</button>}
+            {empresaFiltro && <button className="mt-2 text-sm text-emerald-700 hover:underline" onClick={() => setTodasLasEmpresas(true)}>Ver todas las empresas</button>}
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+          <table className="tarjetas w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr><th className="p-3">Enviada</th><th className="p-3">Empresa</th><th className="p-3">Trabajador</th><th className="p-3">Cargo · contrato</th><th className="p-3">Inicio</th><th className="p-3">Pago</th><th className="p-3">Estado</th></tr>
             </thead>
             <tbody>
               {data.solicitudes.map((s) => (
-                <tr key={s.id} onClick={() => setAbierta(s.id)} className="cursor-pointer border-t border-slate-100 hover:bg-purple-50/40">
+                <tr key={s.id} onClick={() => setAbierta(s.id)} className="cursor-pointer border-t border-slate-100 hover:bg-emerald-50/40">
                   <td className="p-3 whitespace-nowrap text-slate-600">{fecha(s.enviadoAt)}</td>
                   <td className="p-3">
                     <span className="text-slate-900">{s.empresa}</span>
-                    {s.empresaNueva && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">nueva</span>}
-                    {s.claveUnica === 'por_confirmar' && <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 text-[11px] text-violet-800">clave</span>}
+                    {s.empresaNueva && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">nueva</span>}
+                    {s.claveUnica === 'por_confirmar' && <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">clave</span>}
                   </td>
                   <td className="p-3 font-medium text-slate-900">{s.trabajador}{s.avisos.length > 0 && <span title={s.avisos.join('\n')} className="ml-1 text-amber-600">⚠</span>}</td>
                   <td className="p-3 text-slate-600">{[s.cargo, s.tipoContrato ? nombreTipoContrato(s.tipoContrato) : null].filter(Boolean).join(' · ') || '—'}</td>

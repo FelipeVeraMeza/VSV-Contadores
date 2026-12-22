@@ -49,7 +49,7 @@ export default function VistaKanban({ personas, hoy, onMover, onGanar, onPerder,
                   <TempChip t={temperatura({ ultimaRespuestaAt: p.ultimaRespuestaAt, etapa: p.etapa, creadoAt: p.createdAt }, hoy)} conTexto={false} />
                 </div>
                 <p className="text-[12px] text-slate-600 mt-1 line-clamp-2">{necesidadVisible(p) || (p.servicios || []).join(', ') || <span className="text-amber-700">Falta qué necesita</span>}</p>
-                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
                   {p.proximoContacto && <span>Contactar {fechaCorta(p.proximoContacto)}</span>}
                   {p.valorEstimado ? <span className="ml-auto tabular-nums text-slate-700">{pesos(p.valorEstimado)}</span> : null}
                 </div>
@@ -62,7 +62,7 @@ export default function VistaKanban({ personas, hoy, onMover, onGanar, onPerder,
       <div className="w-44 shrink-0 flex flex-col gap-3 self-start sticky top-0">
         {[['Ganado', Trophy, 'border-emerald-300 bg-emerald-50 text-emerald-800', 'Crea su empresa'], ['Perdido', XCircle, 'border-rose-200 bg-rose-50 text-rose-700', 'Pide el motivo']].map(([k, I, c, ayuda]) => (
           <div key={k} {...zona(k)} className={`h-36 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 text-center px-2 ${c} ${sobre === k ? 'ring-2 ring-offset-1' : ''}`}>
-            <I size={18} /><span className="text-[13px] font-semibold">{k}</span><span className="text-[11px] opacity-80">{ayuda}</span>
+            <I size={18} /><span className="text-[13px] font-semibold">{k}</span><span className="text-xs opacity-80">{ayuda}</span>
           </div>
         ))}
       </div>

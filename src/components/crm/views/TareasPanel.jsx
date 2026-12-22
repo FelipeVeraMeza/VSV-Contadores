@@ -79,7 +79,7 @@ const SEL = 'bg-[#f6f3ee] border border-transparent rounded-md px-2 py-1 text-[1
 const ESTADO_META = {
     pendiente: { label: 'Activa', icon: Circle, c: 'text-blue-600' },
     en_proceso: { label: 'En proceso', icon: CircleDot, c: 'text-amber-600' },
-    en_revision: { label: 'En revisión', icon: Eye, c: 'text-violet-600' },
+    en_revision: { label: 'En revisión', icon: Eye, c: 'text-sky-600' },
     completada: { label: 'Finalizada', icon: CheckCircle2, c: 'text-emerald-600' },
     cancelada: { label: 'Cancelada', icon: X, c: 'text-slate-400' },
 };
@@ -315,10 +315,10 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
         // Ahora son tres piezas: encabezado fijo, campos con scroll propio, y el
         // botón en un pie que no se mueve. Crezca lo que crezca el formulario, el
         // botón está siempre a la vista.
-        <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="ventana fixed inset-0 z-[120] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Nueva tarea</h3>
+                    <h3 className="text-sm font-semibold text-slate-900">Nueva tarea</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
                 </div>
                 <div className="space-y-3 px-5 pb-1 flex-1 min-h-0 overflow-y-auto">
@@ -343,13 +343,13 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         style={{ minHeight: 44 }}
                     />
                     <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Responsable</span>
+                        <label className="block"><span className="text-xs font-medium text-slate-400">Responsable</span>
                             <select className={`${inp} cursor-pointer`} value={form.responsableId} onChange={set('responsableId')}>
                                 <option value="">— Sin asignar —</option>
                                 {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
                             </select>
                         </label>
-                        <label className="block"><span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Prioridad</span>
+                        <label className="block"><span className="text-xs font-medium text-slate-400">Prioridad</span>
                             <select className={`${inp} cursor-pointer`} value={form.prioridad} onChange={set('prioridad')}>
                                 <option value="critica">Crítica</option>
                                 <option value="alta">Alta</option>
@@ -357,10 +357,10 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                                 <option value="baja">Baja</option>
                             </select>
                         </label>
-                        <label className="block"><span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Fecha de entrega</span>
+                        <label className="block"><span className="text-xs font-medium text-slate-400">Fecha de entrega</span>
                             <input type="datetime-local" className={inp} value={form.venceAt} onChange={set('venceAt')} />
                         </label>
-                        <label className="block"><span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Proyecto</span>
+                        <label className="block"><span className="text-xs font-medium text-slate-400">Proyecto</span>
                             <select className={`${inp} cursor-pointer`} value={form.proyectoId} onChange={set('proyectoId')}>
                                 <option value="">— Sin proyecto —</option>
                                 {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
@@ -374,7 +374,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         que es una persona del CRM (un prospecto): una empresa es un
                         cliente ya dado de alta, con su ficha y su cobranza. */}
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Empresa (opcional)</span>
+                        <span className="text-xs font-medium text-slate-400">Empresa (opcional)</span>
                         {form.empresaId ? (
                             <div className="flex items-center gap-2 mt-1 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                                 <Building2 size={12} className="text-emerald-600 shrink-0" />
@@ -399,7 +399,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                                                 }}
                                                 className="block w-full text-left px-3 py-1.5 hover:bg-slate-50 transition-colors">
                                                 <span className="block text-xs text-slate-700 truncate">{e.razonSocial}</span>
-                                                <span className="block text-[9px] text-slate-400 font-mono">
+                                                <span className="block text-xs text-slate-400 font-mono">
                                                     {e.rut || 'sin RUT'}{!e.activo && ' · de baja'}
                                                 </span>
                                             </button>
@@ -414,7 +414,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         no tiene cliente. Al elegirlo, la tarea queda colgada de su
                         ficha y se puede ver desde el CRM. */}
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cliente (opcional)</span>
+                        <span className="text-xs font-medium text-slate-400">Cliente (opcional)</span>
                         {form.personaId ? (
                             <div className="flex items-center gap-2 mt-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5">
                                 <User size={12} className="text-slate-400 shrink-0" />
@@ -461,25 +461,25 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         className={`rounded-lg border border-dashed p-2 transition-colors ${
                             arrastrando > 0 ? 'border-emerald-400 bg-emerald-50' : 'border-[#efe8dd] bg-slate-50'}`}>
                         <div className="flex items-center gap-2">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex-1">
+                            <span className="text-xs font-medium text-slate-400 flex-1">
                                 Archivos {archivos.length > 0 && `(${archivos.length})`}
                             </span>
                             <button type="button" onClick={() => fileRef.current?.click()}
-                                className="flex items-center gap-1 text-[10px] font-bold text-slate-500 hover:text-emerald-700 transition-colors">
+                                className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-emerald-700 transition-colors">
                                 <Paperclip size={11} /> Adjuntar
                             </button>
                             <input ref={fileRef} type="file" multiple className="hidden"
                                 onChange={(e) => { sumarArchivos(e.target.files); e.target.value = ''; }} />
                         </div>
                         {archivos.length === 0 ? (
-                            <p className="text-[10px] text-slate-400 mt-0.5">
+                            <p className="text-xs text-slate-400 mt-0.5">
                                 {arrastrando > 0 ? 'Suelta los archivos acá' : 'Arrastra archivos o usa Adjuntar · máx. 7 MB c/u'}
                             </p>
                         ) : (
                             <div className="flex flex-wrap gap-1 mt-1.5">
                                 {archivos.map((f, i) => (
                                     <span key={`${f.name}-${i}`}
-                                        className="flex items-center gap-1 bg-white border border-[#efe8dd] rounded-md pl-2 pr-1 py-0.5 text-[10px] text-slate-600 max-w-full">
+                                        className="flex items-center gap-1 bg-white border border-[#efe8dd] rounded-md pl-2 pr-1 py-0.5 text-xs text-slate-600 max-w-full">
                                         <span className="truncate max-w-[150px]" title={f.name}>{f.name}</span>
                                         <button type="button" title="Quitar"
                                             onClick={() => setArchivos(prev => prev.filter((_, j) => j !== i))}
@@ -496,7 +496,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         una tarea suelta ya es privada por naturaleza. */}
                     {form.proyectoId && (
                         <div>
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">¿Quién la ve?</span>
+                            <span className="text-xs font-medium text-slate-400">¿Quién la ve?</span>
                             <div className="flex gap-1.5 mt-1">
                                 {[
                                     ['proyecto', 'Todo el proyecto', 'La ven todos los integrantes del proyecto'],
@@ -504,7 +504,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                                 ].map(([v, label, ayuda]) => (
                                     <button type="button" key={v} title={ayuda}
                                         onClick={() => setForm(p => ({ ...p, visibilidad: v }))}
-                                        className={`flex-1 text-[10px] font-bold px-2 py-1.5 rounded-lg border transition-colors ${form.visibilidad === v ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
+                                        className={`flex-1 text-xs font-bold px-2 py-1.5 rounded-lg border transition-colors ${form.visibilidad === v ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
                                         {label}
                                     </button>
                                 ))}
@@ -518,7 +518,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         Se escriben acá y se crean enseguida, colgando de la
                         recién nacida (ver `guardar`). */}
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Subtareas</span>
+                        <span className="text-xs font-medium text-slate-400">Subtareas</span>
                         <div className="mt-1 space-y-1">
                             {subtareas.map((t, i) => (
                                 <div key={i} className="flex items-center gap-1.5">
@@ -539,7 +539,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                                 </div>
                             ))}
                             <button type="button" onClick={agregarSubtarea}
-                                className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 px-1 py-1">
+                                className="flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700 px-1 py-1">
                                 <Plus size={11} /> Añadir subtarea
                             </button>
                         </div>
@@ -547,7 +547,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
 
                     {usuarios.length > 0 && (
                         <div>
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Colaboradores</span>
+                            <span className="text-xs font-medium text-slate-400">Colaboradores</span>
                             <div className="mt-1">
                                 {/* Desplegable, no una parrilla de botones: con
                                     veinte personas la parrilla obliga a leer una
@@ -565,7 +565,7 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                 </div>
                 {/* El pie: fuera del scroll, siempre visible. */}
                 <div className="px-5 py-4 shrink-0 border-t border-[#efe8dd] rounded-b-2xl">
-                    <button onClick={guardar} disabled={saving} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                    <button onClick={guardar} disabled={saving} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-10 text-xs font-semibold flex items-center justify-center gap-2">
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                         {plantilla && plantilla.pasos.length > 0
                             ? `Crear tarea + ${plantilla.pasos.length} subtareas`
@@ -638,9 +638,9 @@ const tieneImagenes = (texto) => /\[img:[0-9a-fA-F-]{36}\]/.test(texto || '');
 
 const ImagenEnTexto = ({ id, onVer }) => {
     const { url, error } = useUrlAdjunto(id);
-    if (error) return <span className="text-[10px] text-slate-400 italic">[imagen no disponible]</span>;
+    if (error) return <span className="text-xs text-slate-400 italic">[imagen no disponible]</span>;
     if (!url) return (
-        <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+        <span className="inline-flex items-center gap-1 text-xs text-slate-400">
             <Loader2 size={10} className="animate-spin" /> cargando imagen…
         </span>
     );
@@ -1164,7 +1164,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 <div className="absolute inset-0 z-30 bg-emerald-50/90 flex flex-col items-center justify-center gap-2 pointer-events-none">
                     <Paperclip size={22} className="text-emerald-600" />
                     <span className="text-[12px] font-bold text-emerald-700">Suelta para adjuntar</span>
-                    <span className="text-[10px] text-emerald-600">Máximo {kb(limites.porArchivo)} por archivo</span>
+                    <span className="text-xs text-emerald-600">Máximo {kb(limites.porArchivo)} por archivo</span>
                 </div>
             )}
             <div className="p-4 border-b border-[#efe8dd] flex items-start gap-2">
@@ -1172,7 +1172,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                     {data.parentId && (
                         <button
                             onClick={() => onAbrir?.(data.parentId)}
-                            className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-600 flex items-center gap-1 mb-1"
+                            className="text-xs font-semibold text-slate-400 hover:text-emerald-600 flex items-center gap-1 mb-1"
                         >
                             ← Volver a la tarea principal
                         </button>
@@ -1196,10 +1196,10 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                             if (!v) { e.target.value = data.titulo || ''; return; }
                             if (v !== (data.titulo || '')) guardarCampo('titulo', v);
                         }}
-                        className="w-full text-sm font-black text-slate-900 bg-transparent rounded px-1 -mx-1 outline-none
+                        className="w-full text-sm font-semibold text-slate-900 bg-transparent rounded px-1 -mx-1 outline-none
                                    border border-transparent hover:border-[#efe8dd] focus:border-emerald-500 focus:bg-white"
                     />
-                    {data.proyectoNombre && <span className="text-[10px] font-bold" style={{ color: data.proyectoColor || '#199b4d' }}>● {data.proyectoNombre}</span>}
+                    {data.proyectoNombre && <span className="text-xs font-bold" style={{ color: data.proyectoColor || '#199b4d' }}>● {data.proyectoNombre}</span>}
                 </div>
                 {/* Guardar como plantilla se ofrece acá y no al crear, porque
                     recién cuando la tarea está armada se ve que va a repetirse.
@@ -1217,12 +1217,12 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin">
                 {/* Estado */}
-                <div className="flex gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 md:flex">
                     {ESTADOS_ORDEN.map(e => {
                         const meta = ESTADO_META[e]; const Icon = meta.icon; const on = data.estado === e;
                         return (
                             <button key={e} onClick={() => cambiarEstado(e)}
-                                className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-widest transition-colors ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
+                                className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                                 <Icon size={12} className={on ? 'text-white' : meta.c} /> {meta.label}
                             </button>
                         );
@@ -1231,7 +1231,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
 
                 {/* Cuándo se la asignaron y cuándo se creó (21-12-2026). */}
                 {(data.asignadaAt || data.createdAt) && (
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500">
                         {data.responsableNombre ? `Asignada a ${data.responsableNombre} el ${fechaTarea(data.asignadaAt || data.createdAt)}` : `Sin responsable`}
                         {data.createdAt && data.asignadaAt && fechaTarea(data.createdAt) !== fechaTarea(data.asignadaAt) ? ` · creada el ${fechaTarea(data.createdAt)}` : ''}
                     </p>
@@ -1240,7 +1240,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 {/* Meta */}
                 <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                        <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Responsable</span>
+                        <span className="text-xs text-slate-400 block mb-0.5">Responsable</span>
                         <select
                             value={data.responsableId || ''}
                             onChange={(e) => cambiarResponsable(e.target.value || null)}
@@ -1251,7 +1251,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         </select>
                     </div>
                     <div>
-                        <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Prioridad</span>
+                        <span className="text-xs text-slate-400 block mb-0.5">Prioridad</span>
                         <select
                             value={data.prioridad || 'media'}
                             onChange={(e) => guardarCampo('prioridad', e.target.value)}
@@ -1261,7 +1261,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         </select>
                     </div>
                     <div>
-                        <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Entrega</span>
+                        <span className="text-xs text-slate-400 block mb-0.5">Entrega</span>
                         <input
                             type="datetime-local"
                             // Hora LOCAL, no `toISOString()`: eso es UTC, y una
@@ -1283,7 +1283,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         no había ninguna pantalla donde cambiarlos. Si te olvidabas
                         de alguien, la única salida era rehacer la tarea. */}
                     <div className="col-span-2">
-                        <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Colaboradores</span>
+                        <span className="text-xs text-slate-400 block mb-0.5">Colaboradores</span>
                         <SelectorPersonas
                             usuarios={usuarios}
                             valor={(data.colaboradores || []).map(c => c.id)}
@@ -1297,7 +1297,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                     Antes solo se mostraba si ya tenía texto, así que una subtarea
                     nacida solo con título no había forma de describirla nunca. */}
                 <div>
-                    <span className="text-[9px] text-slate-400 uppercase block mb-1">Descripción</span>
+                    <span className="text-xs text-slate-400 block mb-1">Descripción</span>
                     {/* Crece con lo escrito hasta un tope, y las imágenes se
                         dibujan DENTRO del texto y no en un bloque aparte más
                         abajo. Ver CampoDescripcion. */}
@@ -1320,7 +1320,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                     Al cambiarlo, las subtareas se van con ella: una subtarea en
                     otro proyecto que su madre no significa nada. */}
                 <div>
-                    <span className="text-[9px] text-slate-400 uppercase block mb-1">Proyecto</span>
+                    <span className="text-xs text-slate-400 block mb-1">Proyecto</span>
                     <select
                         value={data.proyectoId || ''}
                         onChange={(e) => {
@@ -1360,14 +1360,14 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 {/* QUIÉN LA VE · solo aplica si está dentro de un proyecto. */}
                 {data.proyectoId && (
                     <div>
-                        <span className="text-[9px] text-slate-400 uppercase block mb-1">¿Quién la ve?</span>
+                        <span className="text-xs text-slate-400 block mb-1">¿Quién la ve?</span>
                         <div className="flex gap-1.5">
                             {[
                                 ['proyecto', 'Todo el proyecto'],
                                 ['privada', 'Solo los involucrados'],
                             ].map(([v, label]) => (
                                 <button key={v} onClick={() => guardarCampo('visibilidad', v)}
-                                    className={`flex-1 text-[10px] font-bold px-2 py-1.5 rounded-lg border transition-colors ${(data.visibilidad || 'proyecto') === v ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
+                                    className={`flex-1 text-xs font-bold px-2 py-1.5 rounded-lg border transition-colors ${(data.visibilidad || 'proyecto') === v ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                                     {label}
                                 </button>
                             ))}
@@ -1389,13 +1389,13 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         se reportó. Ahora se ocultan y se dice cuántas hay, con un
                         interruptor para verlas cuando se quiera. */}
                     <div className="flex items-center justify-between mb-2">
-                        <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
+                        <span className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
                             <ListChecks size={13} /> Subtareas ({subsHechas}/{subs.length})
                         </span>
                         {subsHechas > 0 && (
                             <button type="button" onClick={() => setVerSubsHechas(v => !v)}
                                 title={verSubsHechas ? 'Ocultar las finalizadas' : 'Mostrar las finalizadas'}
-                                className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-700">
+                                className="text-xs font-semibold text-slate-400 hover:text-slate-700">
                                 {verSubsHechas
                                     ? 'Ocultar finalizadas'
                                     : `Ver ${subsHechas} finalizada${subsHechas > 1 ? 's' : ''}`}
@@ -1487,24 +1487,24 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                     {(s.responsableNombre || s.venceAt || s.subtareasTotal > 0 || s.comentarios > 0 || s.adjuntos > 0 || s.descripcion) && (
                                         <div className="flex items-center gap-2 flex-wrap mt-0.5">
                                             {s.responsableNombre && (
-                                                <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><User size={9} /> {s.responsableNombre}</span>
+                                                <span className="text-xs text-slate-500 flex items-center gap-0.5"><User size={9} /> {s.responsableNombre}</span>
                                             )}
                                             {s.venceAt && (
-                                                <span className={`text-[9px] font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
+                                                <span className={`text-xs font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
                                                     <Calendar size={9} /> {fechaCorta(s.venceAt)}
                                                 </span>
                                             )}
                                             {s.subtareasTotal > 0 && (
-                                                <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><ListChecks size={9} /> {s.subtareasHechas}/{s.subtareasTotal}</span>
+                                                <span className="text-xs text-slate-500 flex items-center gap-0.5"><ListChecks size={9} /> {s.subtareasHechas}/{s.subtareasTotal}</span>
                                             )}
                                             {s.comentarios > 0 && (
-                                                <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><MessageSquare size={9} /> {s.comentarios}</span>
+                                                <span className="text-xs text-slate-500 flex items-center gap-0.5"><MessageSquare size={9} /> {s.comentarios}</span>
                                             )}
                                             {s.adjuntos > 0 && (
-                                                <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><Paperclip size={9} /> {s.adjuntos}</span>
+                                                <span className="text-xs text-slate-500 flex items-center gap-0.5"><Paperclip size={9} /> {s.adjuntos}</span>
                                             )}
                                             {s.descripcion && (
-                                                <span className="text-[9px] text-slate-400 italic truncate max-w-[9rem]" title={s.descripcion}>{s.descripcion}</span>
+                                                <span className="text-xs text-slate-400 italic truncate max-w-[9rem]" title={s.descripcion}>{s.descripcion}</span>
                                             )}
                                         </div>
                                     )}
@@ -1528,12 +1528,12 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 {/* Archivos (binario en la base) */}
                 <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5"><Paperclip size={13} /> Archivos ({adjs.length})</span>
+                        <span className="text-xs font-medium text-slate-500 flex items-center gap-1.5"><Paperclip size={13} /> Archivos ({adjs.length})</span>
                         {/* Cuánto lleva ocupado de su cupo. Se avisa en amarillo
                             cuando queda poco, para que nadie se entere recién al
                             intentar subir. */}
                         {adjs.length > 0 && (
-                            <span className={`text-[9px] font-bold ${limites.usado > limites.porTarea * 0.8 ? 'text-amber-600' : 'text-slate-400'}`}>
+                            <span className={`text-xs font-bold ${limites.usado > limites.porTarea * 0.8 ? 'text-amber-600' : 'text-slate-400'}`}>
                                 {kb(limites.usado)} de {kb(limites.porTarea)}
                             </span>
                         )}
@@ -1549,18 +1549,18 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                     13 píxeles es más puntería de la que corresponde. */}
                                 <button type="button" onClick={() => abrirPrevia(a)}
                                     className="min-w-0 flex-1 text-left" title="Vista previa">
-                                    <p className="text-[11px] font-bold text-slate-700 truncate hover:text-emerald-700">{a.nombre}</p>
-                                    <p className="text-[9px] text-slate-400">{kb(a.tamano)} · {a.autor}</p>
+                                    <p className="text-xs font-bold text-slate-700 truncate hover:text-emerald-700">{a.nombre}</p>
+                                    <p className="text-xs text-slate-400">{kb(a.tamano)} · {a.autor}</p>
                                 </button>
                                 <button onClick={() => descargar(a)} title="Descargar" className="text-slate-400 hover:text-emerald-600 shrink-0"><Download size={13} /></button>
                                 <button onClick={() => delAdj(a)} title="Eliminar" className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 shrink-0"><Trash2 size={12} /></button>
                             </div>
                         ))}
-                        {adjs.length === 0 && <p className="text-[10px] text-slate-400 italic">Sin archivos adjuntos.</p>}
+                        {adjs.length === 0 && <p className="text-xs text-slate-400 italic">Sin archivos adjuntos.</p>}
                     </div>
                     <input ref={fileRef} type="file" className="hidden" onChange={subirArchivo} />
                     <button onClick={() => fileRef.current?.click()} disabled={subiendo}
-                        className="w-full flex items-center justify-center gap-1.5 border border-dashed border-[#e5ddd0] hover:border-emerald-500/50 rounded-lg py-2 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-700">
+                        className="w-full flex items-center justify-center gap-1.5 border border-dashed border-[#e5ddd0] hover:border-emerald-500/50 rounded-lg py-2 text-xs font-semibold text-slate-500 hover:text-emerald-700">
                         {subiendo ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />} Adjuntar archivo (máx. {kb(limites.porArchivo)})
                     </button>
                 </div>
@@ -1571,20 +1571,20 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
 
                 {/* Comentarios */}
                 <div>
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5 mb-2"><MessageSquare size={13} /> Comentarios ({coms.length})</span>
+                    <span className="text-xs font-medium text-slate-500 flex items-center gap-1.5 mb-2"><MessageSquare size={13} /> Comentarios ({coms.length})</span>
                     <div className="space-y-2 mb-2">
                         {coms.map(c => (
                             <div key={c.id} className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 group">
                                 <div className="flex items-center gap-1.5 mb-0.5">
-                                    <span className="text-[9px] font-black text-slate-600">{c.autor}</span>
-                                    <span className="text-[9px] text-slate-400">· {c.fecha}</span>
+                                    <span className="text-xs font-semibold text-slate-600">{c.autor}</span>
+                                    <span className="text-xs text-slate-400">· {c.fecha}</span>
                                     <button onClick={() => delCom(c)} className="ml-auto text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100"><Trash2 size={11} /></button>
                                 </div>
                                 <TextoConImagenes texto={c.texto} onVer={setVerArchivo}
                                     className="text-xs text-slate-700" />
                             </div>
                         ))}
-                        {coms.length === 0 && <p className="text-[10px] text-slate-400 italic">Aún no hay comentarios.</p>}
+                        {coms.length === 0 && <p className="text-xs text-slate-400 italic">Aún no hay comentarios.</p>}
                     </div>
                     <div className="flex gap-2">
                         <input value={nuevoCom} onChange={(e) => setNuevoCom(e.target.value)} disabled={enviandoCom}
@@ -1592,7 +1592,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCom(); } }}
                             placeholder="Escribe un comentario…  (Ctrl+V pega una imagen)"
                             className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500 disabled:opacity-60" />
-                        <button onClick={addCom} disabled={enviandoCom || !nuevoCom.trim()} className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg px-2.5">
+                        <button onClick={addCom} disabled={enviandoCom || !nuevoCom.trim()} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg px-2.5">
                             {enviandoCom ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                         </button>
                     </div>
@@ -1605,13 +1605,13 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
             {verArchivo && (
                 <div className="fixed inset-0 z-[130] bg-black/80 flex items-center justify-center p-6"
                      onClick={() => cerrarVisor()}>
-                    <div className="w-full max-w-4xl max-h-[90vh] flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                    <div className="w-full max-w-4xl max-h-[90dvh] flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
                         {/^image\//i.test(verArchivo.mime || '') || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(verArchivo.nombre || '') ? (
                             <img src={verArchivo.url} alt={verArchivo.nombre}
-                                 className="max-w-full max-h-[80vh] rounded-lg object-contain shadow-2xl" />
+                                 className="max-w-full max-h-[80dvh] rounded-lg object-contain shadow-2xl" />
                         ) : /pdf/i.test(verArchivo.mime || '') || /\.pdf$/i.test(verArchivo.nombre || '') ? (
                             <iframe src={verArchivo.url} title={verArchivo.nombre}
-                                    className="w-full h-[80vh] rounded-lg bg-white shadow-2xl" />
+                                    className="w-full h-[80dvh] rounded-lg bg-white shadow-2xl" />
                         ) : (
                             // Word, Excel y demás no los dibuja el navegador. Se
                             // dice claro en vez de mostrar un recuadro en blanco.
@@ -1621,7 +1621,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                     Este tipo de archivo no se puede previsualizar en el navegador.
                                 </p>
                                 <a href={verArchivo.url} download={verArchivo.nombre}
-                                   className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-4 py-2 text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
+                                   className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
                                     <Download size={13} /> Descargar
                                 </a>
                             </div>
@@ -1629,7 +1629,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         <div className="flex items-center gap-4">
                             <span className="text-white/90 text-xs font-semibold truncate max-w-[60vw]">{verArchivo.nombre}</span>
                             <button onClick={() => cerrarVisor()}
-                                    className="text-white/70 hover:text-white text-[11px] font-black uppercase tracking-widest">
+                                    className="text-white/70 hover:text-white text-xs font-semibold">
                                 Cerrar ✕
                             </button>
                         </div>
@@ -1730,7 +1730,7 @@ const valorUnico = (lista, campo) => {
 };
 
 const EncabezadoLista = ({ verProy, verResp, angosta }) => {
-    const th = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400';
+    const th = 'text-xs font-semibold text-slate-400';
     // `angosta` = hay una tarea abierta y la lista quedó en un tercio de la
     // pantalla. Las clases `xl:`/`lg:`/`md:` miran el ancho de la VENTANA, no el
     // del contenedor: en un monitor grande Tailwind las mostraba todas aunque la
@@ -2197,7 +2197,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         panelFiltros || filtrosPuestos ? 'border-emerald-500/60 text-emerald-700 bg-emerald-50' : 'border-[#efe8dd] text-slate-600 bg-white hover:border-slate-300'}`}>
                     <SlidersHorizontal size={13} /> Filtros
                     {filtrosPuestos > 0 && (
-                        <span className="bg-emerald-600 text-white rounded-full text-[10px] font-bold px-1.5 leading-4">{filtrosPuestos}</span>
+                        <span className="bg-emerald-600 text-white rounded-full text-xs font-bold px-1.5 leading-4">{filtrosPuestos}</span>
                     )}
                 </button>
 
@@ -2210,7 +2210,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         className="w-44 lg:w-56 bg-white border border-[#efe8dd] rounded-lg pl-9 pr-3 py-1.5 text-[12px] outline-none focus:border-emerald-500" />
                 </div>
                 <button onClick={() => setCrear(true)}
-                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold">
+                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold">
                     <Plus size={14} /> Tarea
                 </button>
             </div>
@@ -2239,7 +2239,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                     ).map(([f, label]) => (
                         <button key={f} onClick={() => setFiltroEstado(f)}
                             className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                                filtroEstado === f ? 'bg-emerald-600 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
+                                filtroEstado === f ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
                             {label}
                         </button>
                     ))}
@@ -2248,7 +2248,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         no funciona: en estas vistas las finalizadas aparecen a
                         propósito. */}
                     {necesitaTodos(vista) && filtroEstado !== 'archivadas' && (
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-xs text-slate-400">
                             {vista === 'arbol'
                                 ? 'incluye finalizadas: si no, las subtareas abiertas quedarían sin su tarea madre'
                                 : 'incluye finalizadas: van en su propia columna'}
@@ -2286,7 +2286,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         <button onClick={() => setConSubtareas(v => !v)}
                             title="Mostrar también las subtareas sueltas, con el nombre de su tarea madre"
                             className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                                conSubtareas ? 'bg-emerald-600 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
+                                conSubtareas ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
                             Con subtareas
                         </button>
                     )}
@@ -2303,7 +2303,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
             {/* Cuántas calzan con el filtro. El total lo cuenta el servidor, así
                 que no miente cuando la lista está paginada. */}
             {!loading && (total > 0 || hayFiltros || empresaSel || (alcanceArriba.puedeFiltrar && alcanceArriba.verTodas)) && (
-                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 -mt-1 flex-shrink-0">
+                <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 -mt-1 flex-shrink-0">
                     <span className="font-bold">
                         {total === 0 ? 'Ninguna tarea calza con el filtro'
                             : `${lista.length} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`}
@@ -2316,7 +2316,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                             <span className="font-bold">{porEmpresaArriba ? `Solo ${nombreArriba}` : 'Solo las de un cliente'}</span>
                             <button onClick={quitarFiltroEmpresa}
                                     title="Ver las tareas de todas las empresas"
-                                    className="font-black hover:text-sky-900">✕</button>
+                                    className="font-semibold hover:text-sky-900">✕</button>
                         </span>
                     )}
                     {!empresaSel && alcanceArriba.puedeFiltrar && alcanceArriba.verTodas && (
@@ -2325,7 +2325,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         </button>
                     )}
                     {hayFiltros && (
-                        <button onClick={limpiarFiltros} className="text-emerald-600 hover:text-emerald-700 font-black uppercase tracking-widest text-[10px]">
+                        <button onClick={limpiarFiltros} className="text-emerald-600 hover:text-emerald-700 font-semibold text-xs">
                             Limpiar filtros
                         </button>
                     )}
@@ -2360,32 +2360,32 @@ const TareasPanel = ({ modo = 'todas' }) => {
                 ) : (
                 <div className={`w-44 xl:w-52 shrink-0 bg-white border border-[#efe8dd] rounded-2xl p-3 flex-col gap-2 overflow-y-auto ${verProyectos ? 'hidden md:flex' : 'hidden'}`}>
                     <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1"><Folder size={12} /> Proyectos</span>
+                        <span className="text-xs font-medium text-slate-400 flex items-center gap-1"><Folder size={12} /> Proyectos</span>
                         <button onClick={() => setNuevoProy(v => !v)} className="text-slate-400 hover:text-emerald-600"><FolderPlus size={14} /></button>
                     </div>
                     {nuevoProy && (
                         <div className="flex gap-1">
                             <input value={proyNombre} onChange={(e) => setProyNombre(e.target.value)} disabled={creandoProy}
                                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); crearProyecto(); } }}
-                                placeholder="Nombre..." className="flex-1 min-w-0 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-[11px] outline-none focus:border-emerald-500 disabled:opacity-60" autoFocus />
+                                placeholder="Nombre..." className="flex-1 min-w-0 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs outline-none focus:border-emerald-500 disabled:opacity-60" autoFocus />
                             <button onClick={crearProyecto} className="bg-emerald-600 text-white rounded-lg px-2"><Check size={12} /></button>
                         </div>
                     )}
-                    <button onClick={() => elegirProyecto('')} className={`text-left px-2 py-1.5 rounded-lg text-[11px] font-bold ${!proyectoSel ? 'bg-emerald-500/10 text-emerald-700' : 'text-slate-600 hover:bg-slate-50'}`}>Todas las tareas</button>
+                    <button onClick={() => elegirProyecto('')} className={`text-left px-2 py-1.5 rounded-lg text-xs font-bold ${!proyectoSel ? 'bg-emerald-500/10 text-emerald-700' : 'text-slate-600 hover:bg-slate-50'}`}>Todas las tareas</button>
                     {proyectos.map(p => (
                         <button key={p.id} onClick={() => elegirProyecto(p.id)} className={`text-left px-2 py-1.5 rounded-lg group ${proyectoSel === p.id ? 'bg-emerald-500/10' : 'hover:bg-slate-50'}`}>
                             <div className="flex items-center gap-1.5">
                                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: p.color || '#199b4d' }} />
-                                <span className="text-[11px] font-bold text-slate-700 truncate flex-1">{p.nombre}</span>
+                                <span className="text-xs font-bold text-slate-700 truncate flex-1">{p.nombre}</span>
                                 <span onClick={(e) => borrarProyecto(p, e)} className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 cursor-pointer"><Trash2 size={11} /></span>
                             </div>
                             <div className="flex items-center gap-1.5 mt-1">
                                 <div className="flex-1 h-1 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${p.avance}%` }} /></div>
-                                <span className="text-[8px] text-slate-400">{p.tareasHechas}/{p.tareasTotal}</span>
+                                <span className="text-xs text-slate-400">{p.tareasHechas}/{p.tareasTotal}</span>
                             </div>
                         </button>
                     ))}
-                    {proyectos.length === 0 && !nuevoProy && <p className="text-[10px] text-slate-400 italic">Sin proyectos aún.</p>}
+                    {proyectos.length === 0 && !nuevoProy && <p className="text-xs text-slate-400 italic">Sin proyectos aún.</p>}
                 </div>
                 )}
 
@@ -2412,7 +2412,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                 colapsar la columna escondería el dato y la
                                 pantalla parecería haber perdido información. */}
                             {(proyectoComun || responsableComun) && (
-                                <div className="flex items-center gap-3 flex-wrap px-4 py-1.5 border-b border-[#efe8dd] bg-white text-[11px] text-slate-500">
+                                <div className="flex items-center gap-3 flex-wrap px-4 py-1.5 border-b border-[#efe8dd] bg-white text-xs text-slate-500">
                                     <span className="text-slate-400">Todas:</span>
                                     {proyectoComun && (
                                         <span className="flex items-center gap-1.5">
@@ -2421,7 +2421,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     )}
                                     {responsableComun && (
                                         <span className="flex items-center gap-1.5">
-                                            <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-600 text-[8px] font-bold flex items-center justify-center">
+                                            <span className="w-4 h-4 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center">
                                                 {iniciales(responsableComun)}
                                             </span>{responsableComun}
                                         </span>
@@ -2456,8 +2456,8 @@ const TareasPanel = ({ modo = 'todas' }) => {
                             {g.label && (
                                 <div className="sticky top-0 z-10 bg-[#faf7f2]/95 backdrop-blur-sm border-b border-[#efe8dd] px-4 py-1.5 flex items-center gap-2">
                                     {g.color && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: g.color }} />}
-                                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{g.label}</span>
-                                    <span className="text-[10px] font-black text-slate-400 tabular-nums">{g.tareas.length}</span>
+                                    <span className="text-xs font-semibold text-slate-600">{g.label}</span>
+                                    <span className="text-xs font-medium text-slate-400 tabular-nums">{g.tareas.length}</span>
                                 </div>
                             )}
                             {g.tareas.map(t => {
@@ -2494,20 +2494,20 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); setSelId(t.parentId); }}
                                                 title={`Abrir la tarea madre: ${t.padreTitulo}`}
-                                                className="hidden sm:flex text-[11px] text-slate-400 hover:text-emerald-600 items-center gap-1 max-w-[8rem] shrink-0"
+                                                className="hidden sm:flex text-xs text-slate-400 hover:text-emerald-600 items-center gap-1 max-w-[8rem] shrink-0"
                                             >
                                                 <span className="truncate">{t.padreTitulo}</span>
                                                 <ChevronRight size={10} className="shrink-0" />
                                             </button>
                                         )}
-                                        <span className={`text-[13px] font-semibold truncate ${t.estado === 'completada' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.titulo}</span>
+                                        <span className={`text-[13px] font-semibold line-clamp-2 md:block md:truncate ${t.estado === 'completada' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.titulo}</span>
                                         {t.subtareasTotal > 0 && (
-                                            <span className="text-[10px] text-slate-400 flex items-center gap-0.5 shrink-0 tabular-nums" title="Subtareas">
+                                            <span className="text-xs text-slate-400 flex items-center gap-0.5 shrink-0 tabular-nums" title="Subtareas">
                                                 <ListChecks size={10} /> {t.subtareasHechas}/{t.subtareasTotal}
                                             </span>
                                         )}
                                         {t.comentarios > 0 && (
-                                            <span className="text-[10px] text-slate-400 flex items-center gap-0.5 shrink-0 tabular-nums" title="Comentarios">
+                                            <span className="text-xs text-slate-400 flex items-center gap-0.5 shrink-0 tabular-nums" title="Comentarios">
                                                 <MessageSquare size={10} /> {t.comentarios}
                                             </span>
                                         )}
@@ -2519,9 +2519,9 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                         {t.proyectoNombre ? (
                                             <>
                                                 <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: t.proyectoColor || '#199b4d' }} />
-                                                <span className="text-[11px] text-slate-600 truncate">{t.proyectoNombre}</span>
+                                                <span className="text-xs text-slate-600 truncate">{t.proyectoNombre}</span>
                                             </>
-                                        ) : <span className="text-slate-300 text-[11px]">—</span>}
+                                        ) : <span className="text-slate-300 text-xs">—</span>}
                                     </span>}
 
                                     {/* 4 · Responsable — solo si aporta.
@@ -2539,16 +2539,16 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                             aparece al posarse encima. */}
                                         {t.responsableNombre ? (
                                             <span className="relative group/resp flex items-center shrink-0">
-                                                <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-[9px] font-bold flex items-center justify-center shrink-0 cursor-default">
+                                                <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center shrink-0 cursor-default">
                                                     {iniciales(t.responsableNombre)}
                                                 </span>
                                                 {/* `pointer-events-none` para que la burbuja no se
                                                     coma el clic de la fila que tiene debajo. */}
-                                                <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 z-30 opacity-0 group-hover/resp:opacity-100 transition-opacity whitespace-nowrap bg-slate-900 text-white text-[10px] rounded-md px-2 py-1 shadow-lg">
+                                                <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 z-30 opacity-0 group-hover/resp:opacity-100 transition-opacity whitespace-nowrap bg-slate-900 text-white text-xs rounded-md px-2 py-1 shadow-lg">
                                                     {t.responsableNombre}
                                                 </span>
                                             </span>
-                                        ) : <span className="text-slate-300 text-[11px]">—</span>}
+                                        ) : <span className="text-slate-300 text-xs">—</span>}
                                         {/* Un punto y no la palabra: la columna mide 64px y
                                             «COLABORAS» junto al avatar se montaba sobre la
                                             fecha de vencimiento. */}
@@ -2563,14 +2563,14 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     {/* 5 · Vence — se oculta con la lista angosta. La
                                            fecha está en el detalle, que es lo que se
                                            está mirando al lado. */}
-                                    <span className={`${angosta ? 'hidden' : 'hidden md:block'} text-[11px] tabular-nums ${vencida ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
+                                    <span className={`${angosta ? 'hidden' : 'hidden md:block'} text-xs tabular-nums ${vencida ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
                                         {t.venceAt ? fechaCorta(t.venceAt) : <span className="text-slate-300">—</span>}
                                     </span>
 
                                     {/* 6 · Estado, punto + palabra en tono normal */}
                                     <span className={`${angosta ? 'flex' : 'hidden lg:flex'} items-center gap-1.5 min-w-0`}>
                                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${ESTADO_PUNTO[t.estado] || ESTADO_PUNTO.pendiente}`} />
-                                        <span className="text-[11px] text-slate-600 truncate">{meta.label}</span>
+                                        <span className="text-xs text-slate-600 truncate">{meta.label}</span>
                                     </span>
 
                                     {/* 7 · Acciones */}
@@ -2592,7 +2592,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         {/* Paginación: la lista no se trae completa nunca. */}
                         {!loading && hayMas && (
                             <button onClick={verMas} disabled={cargandoMas}
-                                className="w-full py-3 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-700 hover:bg-slate-50 flex items-center justify-center gap-2">
+                                className="w-full py-3 text-xs font-semibold text-slate-500 hover:text-emerald-700 hover:bg-slate-50 flex items-center justify-center gap-2">
                                 {cargandoMas ? <Loader2 size={13} className="animate-spin" /> : null}
                                 Ver más ({total - lista.length} restantes)
                             </button>

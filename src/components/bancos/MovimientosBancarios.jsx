@@ -59,10 +59,10 @@ const guardarPreferencia = (k, v) => { try { localStorage.setItem(k, v); } catch
 const Cifra = ({ titulo, valor, clase = 'text-slate-900', nota }) => (
     // Dos renglones en vez de tres (08-12-2026): la nota va al lado del valor.
     <div className="px-3 py-1.5 min-w-0">
-        <div className="text-[11px] text-slate-500 truncate">{titulo}</div>
+        <div className="text-xs text-slate-500 truncate">{titulo}</div>
         <div className="flex items-baseline gap-1.5 min-w-0" title={nota || undefined}>
             <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${clase}`}>{valor}</span>
-            {nota && <span className="text-[11px] text-slate-400 truncate">{nota}</span>}
+            {nota && <span className="text-xs text-slate-400 truncate">{nota}</span>}
         </div>
     </div>
 );
@@ -175,13 +175,13 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
         <div className="bg-white rounded-xl border border-[#efe8dd] flex flex-col flex-1 min-h-[420px] overflow-hidden">
             {/* Resumen del período */}
             {resumen && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-x divide-y lg:divide-y-0 divide-[#efe8dd] border-b border-[#efe8dd]">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 md:divide-x md:divide-y lg:divide-y-0 divide-[#efe8dd] border-b border-[#efe8dd]">
                     <Cifra titulo="Saldo inicial" valor={unaCuenta ? clp(resumen.saldoInicial) : '—'} nota={unaCuenta ? `al abrir ${nombreMes(mesActivo).toLowerCase()}` : 'elige una cuenta'} />
                     <Cifra titulo="Abonos" valor={clp(resumen.abonos)} clase="text-emerald-700" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.abono) > 0).length} movimientos`} />
                     <Cifra titulo="Cargos" valor={clp(resumen.cargos)} clase="text-rose-600" nota={`${delMes.filter((m) => !repetidos.has(m.id) && Number(m.cargo) > 0).length} movimientos`} />
                     <Cifra titulo="Saldo final" valor={unaCuenta ? clp(resumen.saldoFinal) : '—'} nota={unaCuenta ? 'según el banco' : 'elige una cuenta'} />
                     <div className="px-3 py-1.5 min-w-0" title={unaCuenta ? 'Saldo inicial + abonos − cargos = saldo final' : 'La cuadratura es por cuenta'}>
-                        <div className="text-[11px] text-slate-500">Cuadratura</div>
+                        <div className="text-xs text-slate-500">Cuadratura</div>
                         {!unaCuenta ? (
                             <div className="text-sm text-slate-400">—</div>
                         ) : resumen.cuadra ? (
@@ -190,7 +190,7 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                             // El mes cuadra por dentro; lo que falta son meses enteros de antes (30-11-2026).
                             <div className="min-w-0" title={`El mes cuadra solo. Pero la cartola anterior cierra en ${clp(resumen.cortes[0]?.esperado)} y este mes abre en ${clp(resumen.cortes[0]?.encontrado)}: faltan las cartolas de ${rangoMeses(resumen.faltan)}.`}>
                                 <div className="text-sm font-semibold text-emerald-700 flex items-center gap-1"><CheckCircle2 size={14} /> Cuadra el mes</div>
-                                <div className="text-[11px] text-amber-700 truncate flex items-center gap-1"><AlertTriangle size={11} /> faltan {rangoMeses(resumen.faltan)}</div>
+                                <div className="text-xs text-amber-700 truncate flex items-center gap-1"><AlertTriangle size={11} /> faltan {rangoMeses(resumen.faltan)}</div>
                             </div>
                         ) : (
                             <div className="text-sm font-semibold text-amber-700 flex items-center gap-1" title="Saldo inicial + abonos − cargos no da el saldo final, o la cadena de saldos se corta: falta al menos un movimiento en la cartola.">
@@ -214,8 +214,8 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                 )}
                 {/* Meses a la izquierda y, en la misma fila, el estado contable del
                     mes con el informe PDF (08-12-2026: antes era otra franja entera). */}
-                <div className="flex items-center gap-2">
-                <div className="flex gap-1.5 overflow-x-auto pb-1 min-w-0 flex-1">
+                <div className="flex flex-col md:flex-row md:items-center gap-2">
+                <div className="flex gap-1.5 overflow-x-auto max-w-full pb-1 min-w-0 flex-1">
                     {meses.length === 0 && (
                         <span className="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded">No hay movimientos cargados{cuenta ? ' en esta cuenta' : ''}</span>
                     )}
@@ -228,25 +228,28 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                     ? `Este mes cuadra. Faltan las cartolas de ${rangoMeses(m.faltan)}.`
                                     : 'Este mes no cuadra: falta al menos un movimiento')
                                 : undefined}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap border ${mesActivo === m.mes ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs whitespace-nowrap border ${mesActivo === m.mes ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
                             {nombreMes(m.mes)}
-                            {unaCuenta && !m.cuadra && !(m.cuadraMes && m.faltan?.length) && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-200' : 'text-amber-600'} />}
+                            {unaCuenta && !m.cuadra && !(m.cuadraMes && m.faltan?.length) && <AlertTriangle size={11} className={mesActivo === m.mes ? 'text-amber-700' : 'text-amber-600'} />}
                         </button>
                     ))}
                 </div>
                 {unaCuenta && mesActivo && <CierreMes cuentaId={cuenta.id} periodo={mesActivo} enLinea />}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-col md:flex-row md:flex-wrap md:items-center gap-1.5">
+                    <div className="fila-desliza flex items-center gap-1.5">
                     {FILTROS.map((f) => (
                         <button key={f.id} onClick={() => setFiltro(f.id)}
-                            className={`h-7 px-2.5 rounded-md text-xs border ${filtro === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+                            className={`h-7 px-2.5 whitespace-nowrap rounded-md text-xs border ${filtro === f.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
                             {f.texto}
                         </button>
                     ))}
-                    <span className="flex-1" />
+                    </div>
+                    <span className="hidden md:block flex-1" />
                     <Input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
                         placeholder="Buscar por glosa, documento o monto…"
                         className="w-full sm:w-64 h-7 bg-slate-50 border-[#efe8dd] text-slate-700 text-xs" />
+                    <div className="flex gap-1.5">
                     <button onClick={cambiarOrden} title="Cambiar el orden"
                         className="h-7 px-2.5 rounded-md text-xs border border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1">
                         <ArrowDownUp size={12} /> {orden === 'nuevos' ? 'Más nuevos primero' : 'Orden de libro'}
@@ -255,6 +258,7 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                         className="h-7 px-2.5 rounded-md text-xs border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 disabled:opacity-50">
                         <Download size={12} /> Excel
                     </button>
+                    </div>
                 </div>
             </div>
 
@@ -265,8 +269,8 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                         <p className="text-sm">No hay movimientos para mostrar{mesActivo ? ` en ${nombreMes(mesActivo).toLowerCase()}` : ''}</p>
                     </div>
                 ) : (
-                    <table className="w-full min-w-[860px] text-left text-xs">
-                        <thead className="sticky top-0 bg-slate-50 text-[11px] text-slate-500 z-10">
+                    <table className="tarjetas w-full min-w-[860px] text-left text-xs">
+                        <thead className="sticky top-0 bg-slate-50 text-xs text-slate-500 z-10">
                             <tr>
                                 <th className="px-3 py-2 font-medium">Fecha</th>
                                 {!unaCuenta && <th className="px-3 py-2 font-medium">Cuenta</th>}
@@ -297,16 +301,16 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                             {dia(mov.fecha)}
                                         </td>
                                         {!unaCuenta && <td className="px-3 py-1.5 text-slate-500 whitespace-nowrap">{nombreBanco(mov.banco)}{mov.numeroCuenta ? ` ${mov.numeroCuenta}` : ''}</td>}
-                                        <td className="px-3 py-1.5">
-                                            <div className={`flex items-center gap-1.5 text-slate-900 max-w-[420px] ${repetido ? 'line-through' : ''}`}
+                                        <td data-titulo className="px-3 py-1.5">
+                                            <div className={`flex items-center gap-1.5 text-slate-900 md:max-w-[420px] ${repetido ? 'line-through' : ''}`}
                                                 title={[mov.descripcion, mov.oficina].filter(Boolean).join(' · ')}>
                                                 {esDepositoFlow(mov) && (
-                                                    <span className="shrink-0 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-100 text-violet-700"
+                                                    <span className="shrink-0 rounded px-1.5 py-px text-xs font-semibold bg-sky-100 text-sky-800"
                                                         title="Depósito de Flow: junta varios pagos con tarjeta de clientes. Esos pagos se aprueban en «Pagos por aprobar» como pagos de Flow.">
                                                         Depósito de Flow
                                                     </span>
                                                 )}
-                                                <span className="truncate">{mov.descripcion || 'Sin detalle'}</span>
+                                                <span className="md:truncate">{mov.descripcion || 'Sin detalle'}</span>
                                             </div>
                                         </td>
                                         <td className="px-3 py-1.5 text-slate-500 font-mono">{mov.documento && mov.documento !== '0' ? mov.documento : '—'}</td>
@@ -315,9 +319,9 @@ const MovimientosBancarios = ({ movimientos = [], cuenta = null, nombreEmpresa =
                                         <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap text-slate-700">{clp(mov.saldo)}</td>
                                         <td className="px-3 py-1.5">
                                             {repetido ? (
-                                                <span className="inline-block rounded px-1.5 py-px text-[11px] bg-slate-100 text-slate-500">Repetido</span>
+                                                <span className="inline-block rounded px-1.5 py-px text-xs bg-slate-100 text-slate-500">Repetido</span>
                                             ) : (
-                                                <span className={`inline-block rounded px-1.5 py-px text-[11px] ${est.clase}`}
+                                                <span className={`inline-block rounded px-1.5 py-px text-xs ${est.clase}`}
                                                     title={[mov.notaConciliacion, mov.conciliadoNombre && `por ${mov.conciliadoNombre}`].filter(Boolean).join(' · ') || undefined}>
                                                     {est.texto}
                                                 </span>

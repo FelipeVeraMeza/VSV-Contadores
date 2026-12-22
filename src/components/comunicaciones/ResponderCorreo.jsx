@@ -57,15 +57,15 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
              onClick={cerrar}>
-            <div className="bg-white w-full max-w-2xl max-h-[88vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
+            <div className="bg-white w-full max-w-2xl max-h-[88dvh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
                  onClick={(e) => e.stopPropagation()}>
 
                 <div className="shrink-0 flex items-center gap-2 px-4 py-3 border-b border-[#efe8dd] bg-slate-50/60">
                     {reenviar ? <Forward size={14} className="text-emerald-600" />
                               : <CornerUpLeft size={14} className="text-emerald-600" />}
-                    <p className="text-sm font-black text-slate-900">
+                    <p className="text-sm font-semibold text-slate-900">
                         {reenviar ? 'Reenviar' : 'Responder'}
                     </p>
                     <button onClick={cerrar} className="ml-auto text-slate-400 hover:text-red-500"><X size={16} /></button>
@@ -73,7 +73,7 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
 
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Para</span>
+                        <span className="text-xs font-medium text-slate-400">Para</span>
                         {reenviar ? (
                             <input value={para} onChange={(e) => setPara(e.target.value)}
                                 placeholder="destinatario@ejemplo.cl" className={`${inp} mt-1 font-mono`} />
@@ -85,19 +85,19 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
                     </div>
 
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Asunto</span>
+                        <span className="text-xs font-medium text-slate-400">Asunto</span>
                         <div className="mt-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-600">
                             {(reenviar ? 'Rv: ' : 'Re: ')}{correo.asunto}
                         </div>
                     </div>
 
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Tu mensaje</span>
+                        <span className="text-xs font-medium text-slate-400">Tu mensaje</span>
                         <div className="mt-1">
                             <EditorRico value={cuerpo} onChange={setCuerpo} minAlto={180}
                                 placeholder={reenviar ? 'Te reenvío esto…' : 'Escribe tu respuesta…'} />
                         </div>
-                        <p className="text-[9px] text-slate-400 mt-1">
+                        <p className="text-xs text-slate-400 mt-1">
                             Tu firma se agrega sola, y debajo va citado el correo original.
                         </p>
                     </div>
@@ -105,24 +105,24 @@ const ResponderCorreo = ({ correo, modo = 'responder', onClose, onEnviado }) => 
                     {/* El original a la vista mientras se escribe: contestar sin
                         poder releer lo que preguntaron obliga a cerrar y abrir. */}
                     <details className="border border-[#efe8dd] rounded-xl">
-                        <summary className="cursor-pointer text-[10px] font-black text-slate-500 uppercase tracking-widest px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-medium text-slate-500 px-3 py-2">
                             Ver el correo original
                         </summary>
                         <div className="px-3 pb-3 border-t border-[#efe8dd] pt-2">
                             <CuerpoCorreo texto={correo.cuerpoHtml || correo.cuerpoTexto}
-                                className="text-[11px] text-slate-600 leading-relaxed" />
+                                className="text-xs text-slate-600 leading-relaxed" />
                         </div>
                     </details>
                 </div>
 
                 <div className="shrink-0 px-4 py-3 border-t border-[#efe8dd] flex gap-2">
                     <button onClick={enviar} disabled={enviando || (reenviar && !para.trim())}
-                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg h-10 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-2">
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg h-10 text-xs font-semibold inline-flex items-center justify-center gap-2">
                         {enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                         {enviando ? 'Enviando…' : reenviar ? 'Reenviar' : 'Enviar respuesta'}
                     </button>
                     <button onClick={cerrar}
-                        className="px-4 rounded-lg border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
+                        className="px-4 rounded-lg border border-[#efe8dd] text-xs font-semibold text-slate-500 hover:text-slate-900">
                         Cancelar
                     </button>
                 </div>

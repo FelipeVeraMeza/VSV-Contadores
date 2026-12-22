@@ -61,7 +61,7 @@ const TablaPreciosRenta = ({ base, anio }) => {
             <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-6">
                 {filas.map((f) => (
                     <div key={f.k} className={`px-2 py-1.5 ${f.k === hoy ? 'bg-amber-50' : 'bg-white'}`}>
-                        <span className={`block text-[11px] ${f.k === hoy ? 'font-medium text-amber-800' : 'text-slate-500'}`}>
+                        <span className={`block text-xs ${f.k === hoy ? 'font-medium text-amber-800' : 'text-slate-500'}`}>
                             {f.mes.replace(' en adelante', '+')}{f.k === hoy ? ' · hoy' : ''}
                         </span>
                         <span className={`block text-[13px] tabular-nums ${f.k < hoy ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{clp(f.neto)}</span>
@@ -200,14 +200,14 @@ const ModalCorreos = ({ sid, cliente, anio, onCerrar }) => {
             )}
             {correos.length > 0 && (
                 <div className="grid gap-3 md:grid-cols-[260px_1fr]">
-                    <div className="max-h-[60vh] space-y-1 overflow-y-auto">
+                    <div className="max-h-[60dvh] space-y-1 overflow-y-auto">
                         {correos.map((c) => {
                             const [txt, cls] = ESTADO_CORREO[c.estado] || [c.estado, 'bg-slate-100 text-slate-600'];
                             return (
                                 <button key={c.id} type="button" onClick={() => setElegido(c.id)}
                                     className={`w-full rounded-lg border px-3 py-2 text-left text-[12px] ${visto?.id === c.id ? 'border-[#199b4d] bg-emerald-50/40' : 'border-[#efe8dd] hover:bg-slate-50'}`}>
                                     <span className="flex items-center justify-between gap-2 text-slate-500">
-                                        {fechaHora(c.fecha)}<span className={`rounded px-1.5 py-0.5 text-[10px] ${cls}`}>{txt}</span>
+                                        {fechaHora(c.fecha)}<span className={`rounded px-1.5 py-0.5 text-xs ${cls}`}>{txt}</span>
                                     </span>
                                     <span className="mt-0.5 block font-medium text-slate-800">{c.asunto}</span>
                                     <span className="block truncate text-slate-500">{c.para}</span>
@@ -228,7 +228,7 @@ const ModalCorreos = ({ sid, cliente, anio, onCerrar }) => {
                                 )}
                             </div>
                             {visto.html
-                                ? <iframe title="Correo" sandbox="" srcDoc={visto.html} className="h-[55vh] w-full rounded-lg border border-[#efe8dd] bg-white" />
+                                ? <iframe title="Correo" sandbox="" srcDoc={visto.html} className="h-[55dvh] w-full rounded-lg border border-[#efe8dd] bg-white" />
                                 : <p className="text-[13px] text-slate-500">No quedó guardado el cuerpo de este correo.</p>}
                         </div>
                     )}
@@ -309,7 +309,7 @@ export const SeccionServicio = ({ sid, cliente, contrato, anio }) => {
                 )}
                 {contrato?.claveAcceso && (
                     <div className="flex flex-wrap items-center gap-2 text-slate-600">
-                        <span>Clave del cliente: <strong className="tracking-widest text-slate-800">{claveLegible(contrato.claveAcceso)}</strong></span>
+                        <span>Clave del cliente: <strong className="text-slate-800">{claveLegible(contrato.claveAcceso)}</strong></span>
                         <Boton onClick={() => copiar(contrato.linkCliente, 'Link del formulario copiado')}><Copy size={13} /> Copiar su link</Boton>
                     </div>
                 )}
@@ -675,20 +675,20 @@ export const ModalLinksBloque = ({ sid, anio, empresaIds, onCerrar, onTerminado 
             )}
             {data && !progreso && <>
                 <div className="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
-                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800"><span className="block text-[11px]">Le llega a</span><strong>{incluidos.length}</strong></div>
-                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-[11px]">No le llega a</span><strong>{excluidos.length}</strong></div>
-                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-[11px]">Si pagan todos (con IVA)</span><strong>{clp(total)}</strong></div>
+                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800"><span className="block text-xs">Le llega a</span><strong>{incluidos.length}</strong></div>
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-xs">No le llega a</span><strong>{excluidos.length}</strong></div>
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700"><span className="block text-xs">Si pagan todos (con IVA)</span><strong>{clp(total)}</strong></div>
                 </div>
                 {incluidos.length > 0 && (
                     <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200">
-                        <table className="w-full text-left text-[12px]">
+                        <table className="tarjetas w-full text-left text-[12px]">
                             <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>
                                 <th className="px-3 py-1.5 font-medium">Cliente</th><th className="px-3 py-1.5 font-medium">Correo</th>
                                 <th className="px-3 py-1.5 text-right font-medium">Neto</th><th className="px-3 py-1.5 text-right font-medium">Con IVA</th>
                             </tr></thead>
                             <tbody>{incluidos.map((i) => (
                                 <tr key={i.id} className="border-t border-slate-100">
-                                    <td className="px-3 py-1.5 text-slate-800">{i.razonSocial}{i.reenvio && <span className="ml-1.5 text-[11px] text-slate-500">· reenvío</span>}</td>
+                                    <td className="px-3 py-1.5 text-slate-800">{i.razonSocial}{i.reenvio && <span className="ml-1.5 text-xs text-slate-500">· reenvío</span>}</td>
                                     <td className="px-3 py-1.5 text-slate-500">{i.correo}</td>
                                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.neto)}</td>
                                     <td className="px-3 py-1.5 text-right tabular-nums">{clp(i.total)}</td>
@@ -804,7 +804,7 @@ const ModalRecordatorios = ({ sid, anio, onCerrar }) => {
                 )}
                 {data.ejemplo && (
                     <div className="overflow-hidden rounded-lg border border-[#efe8dd]">
-                        <div className="border-b border-[#efe8dd] bg-slate-50 px-3 py-2 text-[11px] text-slate-500">Vista previa · <span className="text-slate-800">{data.ejemplo.asunto}</span></div>
+                        <div className="border-b border-[#efe8dd] bg-slate-50 px-3 py-2 text-xs text-slate-500">Vista previa · <span className="text-slate-800">{data.ejemplo.asunto}</span></div>
                         {/* El HTML lo arma el servidor con los datos escapados (lib/rentaServicio.js · correoRecordatorio). */}
                         <div className="max-h-60 overflow-y-auto px-4 py-3 text-[13px] text-slate-700 [&_p]:mb-2" dangerouslySetInnerHTML={{ __html: data.ejemplo.cuerpo }} />
                     </div>
@@ -895,7 +895,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                 {error && <p className="text-[13px] text-red-600">{error.message}</p>}
                 {pendiente && (
                     <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
-                        <p className="text-[13px] text-slate-700">Al darla de alta queda en el CRM como cliente activo, <strong>sin plan mensual y sin F29</strong> (no entra al Cobro del Mes ni a la cartera del F29), con la renta por contratar. Su régimen y sus claves del SII de la empresa y del representante pasan a la ficha nueva (las claves salen del formulario). Si el RUT ya estaba en el CRM, esa ficha no se toca.</p>
+                        <p className="text-[13px] text-slate-700">Al darla de alta queda en el CRM como cliente activo, <strong>sin plan mensual y sin F29</strong> (no entra a Cobranza ni a la cartera del F29), con la renta por contratar. Su régimen y sus claves del SII de la empresa y del representante pasan a la ficha nueva (las claves salen del formulario). Si el RUT ya estaba en el CRM, esa ficha no se toca.</p>
                         <div className="mt-2 flex gap-2">
                             <Boton primario cargando={ocupado === 'alta'} onClick={() => hacer('alta', () => altaExternaApi(sid, externa.id), 'Dada de alta en el CRM')}><UserPlus size={13} /> Dar de alta en el CRM</Boton>
                             <Boton peligro onClick={() => setDescartar(true)}>Descartar</Boton>
@@ -911,8 +911,8 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         }}>{claves ? 'Ocultar claves' : 'Ver claves'}</Boton>
                     )}>
                         {data.formularios.length > 1 && <p className="mb-2 text-[13px] text-amber-800">Lo envió {data.formularios.length} veces; se muestra el último.</p>}
-                        {claves && <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">{Object.entries(claves).map(([k, v]) => <D key={k} label={`Clave SII ${k}`}><code>{v}</code></D>)}<p className="py-1.5 text-[11px] text-slate-500">Quedó registrado que las viste.</p></div>}
-                        <p className="pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">La empresa</p>
+                        {claves && <div className="mb-3 rounded-lg bg-slate-50 px-3 py-1">{Object.entries(claves).map(([k, v]) => <D key={k} label={`Clave SII ${k}`}><code>{v}</code></D>)}<p className="py-1.5 text-xs text-slate-500">Quedó registrado que las viste.</p></div>}
+                        <p className="pb-1 pt-1 text-xs font-medium text-slate-400">La empresa</p>
                         <D label="Correo">{d.correo}</D>
                         <D label="¿Contabilidad con Simple Pyme?">{siNo(d.contabilidadSimplePyme)}</D>
                         <D label="Inicio de actividades">{d.fechaInicioActividades && fechaCorta(d.fechaInicioActividades)}</D>
@@ -923,7 +923,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         <D label="Clave SII empresa">{clave('empresa')}</D>
                         <D label="RUT representante legal">{d.rutRepresentante && formatRut(d.rutRepresentante)}</D>
                         <D label="Clave SII representante">{clave('representante')}</D>
-                        <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Socios</p>
+                        <p className="pb-1 pt-4 text-xs font-medium text-slate-400">Socios</p>
                         <D label="Cantidad de socios">{d.cantidadSocios}</D>
                         <D label="Representante legal es socio">{d.repEsSocio === false ? <span className="text-amber-700">No: el socio 1 es otra persona</span> : 'Sí (socio 1)'}</D>
                         {(d.socios || []).map((s, i) => (
@@ -935,7 +935,7 @@ export const DetalleExterna = ({ sid, externa, onCerrar }) => {
                         ))}
                         <D label="Participación en otras empresas">{siNo(d.participaOtras)}</D>
                         <D label="Otros ingresos de los socios">{d.otrosIngresos ? d.detalleOtrosIngresos : 'No'}</D>
-                        <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Gastos del año</p>
+                        <p className="pb-1 pt-4 text-xs font-medium text-slate-400">Gastos del año</p>
                         <D label="Trabajadores">{d.trabajadores}</D>
                         <D label="Remuneraciones">{clp(d.remuneraciones)}</D>
                         {d.pagaHonorarios != null && <D label="Pagó boletas de honorarios">{d.pagaHonorarios ? 'Sí' : 'No'}</D>}

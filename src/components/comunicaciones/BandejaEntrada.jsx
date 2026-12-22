@@ -208,7 +208,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
         return (
             <div className="h-full min-h-0 flex flex-col items-center justify-center text-center gap-3 px-8">
                 <Settings2 size={34} className="text-amber-500" />
-                <p className="text-sm font-black text-slate-600 uppercase tracking-widest">Falta configurar la casilla</p>
+                <p className="text-sm font-semibold text-slate-600">Falta configurar la casilla</p>
                 <p className="text-xs text-slate-500 max-w-md leading-relaxed">
                     La bandeja lee por IMAP el buzón de <b>@vsvconsultores.com</b>, que es donde caen
                     las respuestas de los clientes. Para conectarla hay que poner en el <code>.env</code> del
@@ -228,17 +228,17 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
             <div className={`w-full lg:w-96 shrink-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden
                              ${abierto ? 'hidden lg:flex' : 'flex'}`}>
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center gap-2">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <Inbox size={13} className="text-emerald-600" /> {titulo}
                     </span>
                     {conPestanas && sinLeer > 0 && (
-                        <span className="text-[9px] font-black text-white bg-emerald-600 rounded-full px-1.5 py-0.5 tabular-nums">
+                        <span className="text-xs font-semibold text-white bg-emerald-600 rounded-full px-1.5 py-0.5 tabular-nums">
                             {sinLeer}
                         </span>
                     )}
                     <button onClick={sincronizar} disabled={sincronizando}
                         title="Buscar correos nuevos en el servidor"
-                        className="ml-auto text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 disabled:opacity-50 inline-flex items-center gap-1">
+                        className="ml-auto text-xs font-semibold text-slate-500 hover:text-emerald-600 disabled:opacity-50 inline-flex items-center gap-1">
                         {sincronizando
                             ? <><Loader2 size={11} className="animate-spin" /> Buscando…</>
                             : <><RefreshCw size={11} /> Actualizar</>}
@@ -260,7 +260,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                     <div className="flex border-b border-[#efe8dd] px-1">
                         {PESTANAS.map(([id, texto]) => (
                             <button key={id} onClick={() => { setPestana(id); setAbierto(null); }}
-                                className={`px-3 py-2 text-[10px] font-black uppercase tracking-wider border-b-2 -mb-px transition-colors ${
+                                className={`px-3 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors ${
                                     pestana === id ? 'border-emerald-500 text-emerald-700'
                                                    : 'border-transparent text-slate-400 hover:text-slate-700'}`}>
                                 {texto}
@@ -287,7 +287,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                                 <button key={c.id} onClick={() => abrir(c)}
                                     className={`w-full text-left px-3 py-2.5 border-b border-[#f5f0e8] flex items-start gap-2.5 transition-colors
                                         ${abierto?.id === c.id ? 'bg-emerald-500/5 border-l-2 border-l-emerald-500' : 'hover:bg-slate-50'}`}>
-                                    <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-[9px] font-black
+                                    <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-xs font-semibold
                                         ${c.visto ? 'bg-slate-100 text-slate-500' : 'bg-emerald-600 text-white'}`}>
                                         {iniciales(c.razonSocial || c.deNombre || c.deCorreo)}
                                     </span>
@@ -295,18 +295,18 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                                         <span className="flex items-center gap-1.5">
                                             {/* El CLIENTE primero. Si no está en la cartera,
                                                 el nombre de quien escribe. */}
-                                            <span className={`block text-[11px] truncate flex-1 ${c.visto ? 'font-medium text-slate-600' : 'font-black text-slate-900'}`}>
+                                            <span className={`block text-xs truncate flex-1 ${c.visto ? 'font-medium text-slate-600' : 'font-semibold text-slate-900'}`}>
                                                 {c.razonSocial || c.deNombre || c.deCorreo}
                                             </span>
-                                            <span className="text-[9px] text-slate-400 shrink-0">{fecha(c.fecha)}</span>
+                                            <span className="text-xs text-slate-400 shrink-0">{fecha(c.fecha)}</span>
                                         </span>
-                                        <span className={`block text-[10px] truncate ${c.visto ? 'text-slate-500' : 'font-bold text-slate-800'}`}>
+                                        <span className={`block text-xs truncate ${c.visto ? 'text-slate-500' : 'font-bold text-slate-800'}`}>
                                             {c.asunto}
                                         </span>
-                                        <span className="block text-[9px] text-slate-400 truncate">{c.resumen}</span>
+                                        <span className="block text-xs text-slate-400 truncate">{c.resumen}</span>
                                         <span className="flex items-center gap-1.5 mt-0.5">
                                             {c.empresaId && (
-                                                <span className="text-[8px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1">
+                                                <span className="text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1">
                                                     Cliente
                                                 </span>
                                             )}
@@ -318,7 +318,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                             ))}
                             {hayMas && (
                                 <button onClick={() => cargar(pagina + 1)} disabled={cargando}
-                                    className="w-full py-2.5 text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:bg-emerald-500/5">
+                                    className="w-full py-2.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-500/5">
                                     {cargando ? 'Cargando…' : 'Ver más'}
                                 </button>
                             )}
@@ -368,7 +368,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                                 // desde el 19-10; antes iba a la lista genérica.
                                 <button onClick={() => navigate(`/CRM?sub=list&empresa=${encodeURIComponent(abierto.empresaId)}`)}
                                     title={`Ver la ficha de ${abierto.razonSocial}`}
-                                    className="h-7 px-2 flex items-center gap-1 rounded-lg text-emerald-700 hover:bg-emerald-500/10 text-[9px] font-black uppercase tracking-widest">
+                                    className="h-7 px-2 flex items-center gap-1 rounded-lg text-emerald-700 hover:bg-emerald-500/10 text-xs font-semibold">
                                     <Building2 size={13} /> Ficha
                                 </button>
                             )}
@@ -376,32 +376,32 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
 
                         <div className="shrink-0 px-4 pt-3 pb-2 border-b border-[#efe8dd]">
                             <div className="flex items-start gap-2 flex-wrap">
-                                <p className="text-base font-black text-slate-900 min-w-0">{abierto.asunto}</p>
+                                <p className="text-base font-semibold text-slate-900 min-w-0">{abierto.asunto}</p>
                                 {abierto.razonSocial && (
-                                    <span className="text-[9px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1.5 py-0.5 mt-1">
+                                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1.5 py-0.5 mt-1">
                                         Cliente
                                     </span>
                                 )}
                             </div>
                             <div className="flex items-center gap-2.5 mt-2">
-                                <span className="w-8 h-8 rounded-full bg-emerald-600 text-white shrink-0 flex items-center justify-center text-[10px] font-black">
+                                <span className="w-8 h-8 rounded-full bg-emerald-600 text-white shrink-0 flex items-center justify-center text-xs font-semibold">
                                     {iniciales(abierto.razonSocial || abierto.deNombre || abierto.deCorreo)}
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-[11px] text-slate-800">
+                                    <p className="text-xs text-slate-800">
                                         <b>{abierto.razonSocial || abierto.deNombre || abierto.deCorreo}</b>
                                         <span className="text-slate-400"> &lt;{abierto.deCorreo}&gt;</span>
                                     </p>
-                                    <p className="text-[10px] text-slate-400">
+                                    <p className="text-xs text-slate-400">
                                         para {abierto.para || 'mí'}
                                     </p>
                                 </div>
-                                <span className="text-[10px] text-slate-400 shrink-0">
+                                <span className="text-xs text-slate-400 shrink-0">
                                     {abierto.fecha && new Date(abierto.fecha).toLocaleString('es-CL')}
                                 </span>
                             </div>
                             {!abierto.razonSocial && (
-                                <p className="text-[10px] text-slate-400 mt-1.5 flex items-center gap-1">
+                                <p className="text-xs text-slate-400 mt-1.5 flex items-center gap-1">
                                     <AlertTriangle size={10} /> Esta dirección no está en ninguna ficha del CRM.
                                 </p>
                             )}
@@ -423,15 +423,15 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
 
                             {abierto.adjuntos?.length > 0 && (
                                 <div className="mt-4 pt-3 border-t border-[#efe8dd]">
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                                    <p className="text-xs font-medium text-slate-400 mb-1.5">
                                         {abierto.adjuntos.length} {abierto.adjuntos.length === 1 ? 'adjunto' : 'adjuntos'}
                                     </p>
                                     <div className="space-y-1">
                                         {abierto.adjuntos.map((a, i) => (
                                             <div key={i} className="flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1">
                                                 <Paperclip size={11} className="text-slate-400 shrink-0" />
-                                                <span className="text-[10px] text-slate-700 flex-1 truncate">{a.nombre}</span>
-                                                <span className="text-[9px] text-slate-400 shrink-0">
+                                                <span className="text-xs text-slate-700 flex-1 truncate">{a.nombre}</span>
+                                                <span className="text-xs text-slate-400 shrink-0">
                                                     {a.bytes > 1048576 ? `${(a.bytes / 1048576).toFixed(1)} MB` : `${Math.round(a.bytes / 1024)} KB`}
                                                 </span>
                                             </div>
@@ -439,7 +439,7 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                                     </div>
                                     {/* Honestidad por delante: se ve que existen, pero el
                                         archivo se quedó en el servidor de correo. */}
-                                    <p className="text-[9px] text-slate-400 mt-1.5">
+                                    <p className="text-xs text-slate-400 mt-1.5">
                                         Los archivos se quedan en el servidor de correo; acá solo se guarda de qué se trata.
                                     </p>
                                 </div>
@@ -449,11 +449,11 @@ const BandejaEntrada = ({ filtro: carpeta = 'todos', titulo = 'Recibidos', onSin
                         {/* ── responder, sin salir a Gmail ── */}
                         <div className="shrink-0 px-4 py-3 border-t border-[#efe8dd] flex gap-2 flex-wrap">
                             <button onClick={() => setRespondiendo('responder')}
-                                className="inline-flex items-center gap-1.5 border border-[#efe8dd] hover:border-emerald-500/60 hover:text-emerald-700 text-slate-600 rounded-full px-4 h-9 text-[10px] font-black uppercase tracking-widest transition-colors">
+                                className="inline-flex items-center gap-1.5 border border-[#efe8dd] hover:border-emerald-500/60 hover:text-emerald-700 text-slate-600 rounded-full px-4 h-9 text-xs font-semibold transition-colors">
                                 <CornerUpLeft size={13} /> Responder
                             </button>
                             <button onClick={() => setRespondiendo('reenviar')}
-                                className="inline-flex items-center gap-1.5 border border-[#efe8dd] hover:border-emerald-500/60 hover:text-emerald-700 text-slate-600 rounded-full px-4 h-9 text-[10px] font-black uppercase tracking-widest transition-colors">
+                                className="inline-flex items-center gap-1.5 border border-[#efe8dd] hover:border-emerald-500/60 hover:text-emerald-700 text-slate-600 rounded-full px-4 h-9 text-xs font-semibold transition-colors">
                                 <Forward size={13} /> Reenviar
                             </button>
                         </div>

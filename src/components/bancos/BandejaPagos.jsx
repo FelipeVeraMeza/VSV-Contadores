@@ -17,8 +17,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Loader2, RefreshCw, CheckCheck, Link2, AlertTriangle, CreditCard, Landmark, X, Search,
-  Undo2, Check, HelpCircle, Inbox, ChevronDown, ChevronRight, MessageCircle,
+  Undo2, Check, HelpCircle, Inbox, ChevronDown, ChevronRight, MessageCircle, Zap, ShieldAlert,
 } from 'lucide-react';
+import PagosPorLink, { usePagosPorLink } from './PagosPorLink';
+import RevisionConciliacion, { useRevision } from './RevisionConciliacion';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/components/ui/use-toast';
 import {
@@ -111,8 +113,8 @@ function ElegirFactura({ item, pendientes, onCerrar, onAplicar }) {
     return n;
   });
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" onClick={onCerrar}>
-      <div className="bg-white rounded-xl border border-[#efe8dd] shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+    <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="bg-white rounded-xl border border-[#efe8dd] shadow-xl w-full max-w-2xl max-h-[85dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[#efe8dd]">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-900">¿Qué factura paga este {clp(item.monto)}?</p>
@@ -127,7 +129,7 @@ function ElegirFactura({ item, pendientes, onCerrar, onAplicar }) {
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por empresa, folio, mes o monto"
             className="w-full h-8 pl-8 pr-2 text-xs rounded-md border border-[#efe8dd] bg-slate-50 outline-none focus:border-emerald-400" />
         </div>
-        <div className="hidden sm:grid grid-cols-[1rem_minmax(0,1fr)_4.5rem_5rem_5.5rem_6rem] gap-x-3 px-4 py-1.5 text-[11px] text-slate-400 border-b border-slate-100">
+        <div className="hidden sm:grid grid-cols-[1rem_minmax(0,1fr)_4.5rem_5rem_5.5rem_6rem] gap-x-3 px-4 py-1.5 text-xs text-slate-400 border-b border-slate-100">
           <span /><span>Empresa</span><span>Factura</span><span>Servicio</span><span>Vence</span><span className="text-right">Debe</span>
         </div>
         <div className="flex-1 overflow-auto">
@@ -140,7 +142,7 @@ function ElegirFactura({ item, pendientes, onCerrar, onAplicar }) {
                 <span className="min-w-0">
                   <span className="text-slate-900 truncate block">{c.empresa}</span>
                   <span className="sm:hidden text-slate-500">N° {c.folio || 's/f'} · servicio {mesCorto(c.periodo)}{c.vence ? ` · vence ${diaCorto(c.vence)}` : ''}</span>
-                  {candidatasIds.has(c.id) && <span className="text-[11px] text-emerald-700">sugerida</span>}
+                  {candidatasIds.has(c.id) && <span className="text-xs text-emerald-700">sugerida</span>}
                 </span>
                 <span className="hidden sm:block tabular-nums text-slate-700">N° {c.folio || 's/f'}</span>
                 <span className="hidden sm:block text-slate-600">{mesCorto(c.periodo)}</span>
@@ -149,7 +151,7 @@ function ElegirFactura({ item, pendientes, onCerrar, onAplicar }) {
                   <span className="tabular-nums text-slate-700">{clp(c.saldo)}</span>
                 </span>
                 {marcada && (
-                  <span className="col-span-full flex items-center justify-end gap-2 pt-1 text-[11px] text-slate-500">
+                  <span className="col-span-full flex items-center justify-end gap-2 pt-1 text-xs text-slate-500">
                     Aplicar
                     <input type="number" min="1" value={elegidas.get(c.id)} onClick={(e) => e.preventDefault()}
                       onChange={(e) => { const v = e.target.value; setElegidas((p) => new Map(p).set(c.id, v)); }}
@@ -182,7 +184,7 @@ function Descartar({ item, onCerrar, onConfirmar }) {
   const [nota, setNota] = useState('');
   const texto = [motivo, nota.trim()].filter(Boolean).join(' · ');
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" onClick={onCerrar}>
+    <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4" onClick={onCerrar}>
       <div className="bg-white rounded-xl border border-[#efe8dd] shadow-xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>
         <div className="px-4 py-3 border-b border-[#efe8dd]">
           <p className="text-sm font-semibold text-slate-900">Descartar el pago de {clp(item.monto)}</p>
@@ -249,18 +251,18 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
     <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs">
       <div className="grid gap-4 md:grid-cols-3">
         <section>
-          <p className="mb-1 text-[11px] font-medium text-slate-500">1 · El pago</p>
+          <p className="mb-1 text-xs font-medium text-slate-500">1 · El pago</p>
           <dl>
             <Dato k="Monto"><span className="tabular-nums font-medium text-slate-900">{clp(it.monto)}</span></Dato>
             <Dato k="Fecha">{dia(it.fecha)}</Dato>
             <Dato k="Medio">{medioDe(it)}</Dato>
             <Dato k="Qué decía">{concepto.titulo}{concepto.detalle ? ` · ${concepto.detalle}` : ''}</Dato>
-            {esFlow && it.orden && <Dato k="Orden Flow"><span className="font-mono text-[11px] text-slate-500 break-all">{it.orden}</span></Dato>}
+            {esFlow && it.orden && <Dato k="Orden Flow"><span className="font-mono text-xs text-slate-500 break-all">{it.orden}</span></Dato>}
             {esFlow && it.neto != null && <Dato k="Llega al banco"><span className="tabular-nums">{clp(it.neto)}</span>{it.comision ? <span className="text-slate-400"> · comisión {clp(it.comision)}</span> : null}{it.deposito ? <span className="text-slate-400"> · el {dia(it.deposito)}</span> : null}</Dato>}
           </dl>
         </section>
         <section>
-          <p className="mb-1 text-[11px] font-medium text-slate-500">2 · Quién pagó</p>
+          <p className="mb-1 text-xs font-medium text-slate-500">2 · Quién pagó</p>
           <dl>
             {esFlow ? (
               <>
@@ -281,11 +283,17 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
           </dl>
         </section>
         <section>
-          <p className="mb-1 text-[11px] font-medium text-slate-500">3 · Por qué esta factura</p>
+          <p className="mb-1 text-xs font-medium text-slate-500">3 · Por qué esta factura</p>
           <p className="leading-relaxed text-slate-700">{p.motivo || (it.ventaNueva ? 'Pago de una venta nueva cerrada por WhatsApp: no tiene factura todavía.' : 'Sin propuesta.')}</p>
+          {/* Pago por link (21-12-2026): si se aprueba solo o por qué no. */}
+          {it.automatico?.texto && (
+            <p className={`mt-1.5 flex items-start gap-1 rounded px-2 py-1 text-xs ${it.automatico.accion === 'revisar' ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+              <Zap size={11} className="mt-0.5 shrink-0" /> {it.automatico.texto}
+            </p>
+          )}
           {avisos.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
-              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
+              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-xs ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
             </div>
           )}
         </section>
@@ -294,7 +302,7 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
       {/* Las facturas posibles, con todo lo que hace falta para elegir. */}
       {facturas.length > 0 && (
         <div className="mt-3 rounded-lg border border-[#efe8dd] bg-white">
-          <div className={`hidden sm:grid ${COLUMNAS_FACTURA} gap-x-3 px-3 py-1.5 text-[11px] text-slate-400 border-b border-slate-100`}>
+          <div className={`hidden sm:grid ${COLUMNAS_FACTURA} gap-x-3 px-3 py-1.5 text-xs text-slate-400 border-b border-slate-100`}>
             <span /><span>Empresa</span><span>Factura</span><span>Servicio</span><span>Emitida</span><span>Vence</span><span className="text-right">Debe</span><span>Estado</span>
           </div>
           {facturas.map((f) => {
@@ -305,9 +313,9 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
                 <span className={`h-3.5 w-3.5 rounded-full border ${sel ? 'border-[4px] border-emerald-600 bg-white' : 'border-slate-300 bg-white'}`} />
                 <span className="min-w-0">
                   <span className="block truncate text-slate-900">{f.empresa}</span>
-                  <span className="sm:hidden block text-[11px] text-slate-500">N° {f.folio || 's/f'} · servicio {mesCorto(f.periodo)}{f.vence ? ` · vence ${diaCorto(f.vence)}` : ''}</span>
-                  {f.propuesta && <span className="mr-2 text-[10px] text-emerald-700">propuesta</span>}
-                  {concepto.folio && String(f.folio) === concepto.folio && <span className="text-[10px] text-violet-700">la del enlace que pagó</span>}
+                  <span className="sm:hidden block text-xs text-slate-500">N° {f.folio || 's/f'} · servicio {mesCorto(f.periodo)}{f.vence ? ` · vence ${diaCorto(f.vence)}` : ''}</span>
+                  {f.propuesta && <span className="mr-2 text-xs text-emerald-700">propuesta</span>}
+                  {concepto.folio && String(f.folio) === concepto.folio && <span className="text-xs text-sky-700">la del enlace que pagó</span>}
                 </span>
                 <span className="hidden sm:block tabular-nums text-slate-700">N° {f.folio || 's/f'}</span>
                 <span className="hidden sm:block text-slate-700">{mesCorto(f.periodo)}</span>
@@ -355,7 +363,7 @@ function Detalle({ it, grupo, ocupado, elegidas, onElegir, onAprobar, onLigar, o
         </button>
       </div>
       {grupo === 'aprobar' && !esLaPropuesta && elegidasF.length > 0 && (
-        <p className="mt-1 text-[11px] text-amber-700">Cambiaste la factura propuesta: se aprueba con la que elegiste.</p>
+        <p className="mt-1 text-xs text-amber-700">Cambiaste la factura propuesta: se aprueba con la que elegiste.</p>
       )}
     </div>
   );
@@ -388,12 +396,12 @@ const quienPago = (it) => {
 function OrigenPago({ it }) {
   const esFlow = it.origen === 'flow';
   return esFlow ? (
-    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold bg-violet-100 text-violet-700"
+    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-xs font-semibold bg-sky-100 text-sky-700"
       title={`Pago con Flow${it.medio ? ` (${it.medio})` : ''}: tarjeta, Webpay, Khipu o Mach. Flow lo deposita después en el banco, junto con otros.`}>
       <CreditCard size={10} /> Flow{it.medio ? ` · ${medioCorto(it)}` : ''}
     </span>
   ) : (
-    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px] font-semibold bg-blue-100 text-blue-700"
+    <span className="shrink-0 inline-flex items-center gap-1 rounded px-1.5 py-px text-xs font-semibold bg-blue-100 text-blue-700"
       title="Transferencia directa a la cuenta BCI de la oficina (sale de la cartola).">
       <Landmark size={10} /> Banco · BCI
     </span>
@@ -448,14 +456,14 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
             <ChevronRight size={13} className={`shrink-0 text-slate-300 transition-transform ${abierto ? 'rotate-90' : ''}`} />
             <span className={`truncate ${quien.desconocido ? 'text-slate-500 font-normal' : ''}`} title={it.detalle || it.pagador}>{quien.nombre}</span>
           </p>
-          <p className="ml-[19px] mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0">
+          <p className="ml-[19px] mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 min-w-0">
             {/* DE DÓNDE VIENE, a la vista (30-11-2026): morado = Flow, azul = banco. */}
             <OrigenPago it={it} />
             <span className="truncate">{quien.sub}</span>
-            {quien.fueraCrm && <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500">no está en el CRM</span>}
+            {quien.fueraCrm && <span className="shrink-0 rounded bg-slate-100 px-1 text-xs text-slate-500">no está en el CRM</span>}
           </p>
-          {esFlow && concepto.folio && <p className="ml-[19px] text-[11px] text-emerald-700">{concepto.titulo}</p>}
-          <p className="ml-[19px] lg:hidden text-[11px] text-slate-400">{diaCorto(it.fecha)}</p>
+          {esFlow && concepto.folio && <p className="ml-[19px] text-xs text-emerald-700">{concepto.titulo}</p>}
+          <p className="ml-[19px] lg:hidden text-xs text-slate-400">{diaCorto(it.fecha)}</p>
         </div>
 
         {/* Monto (en celular va arriba a la derecha) */}
@@ -468,7 +476,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
           {(grupo === 'aprobar' || grupo === 'ligar') && propuestas.length > 0 && (
             <>
               <p className="truncate text-xs font-medium text-slate-800" title={propuestas[0].empresa}>{propuestas[0].empresa}</p>
-              <p className="text-[11px] text-slate-500 tabular-nums">
+              <p className="text-xs text-slate-500 tabular-nums">
                 {propuestas.length === 1 ? `Factura ${propuestas[0].folio || 's/f'}` : `Facturas ${propuestas.map((f) => f.folio || 's/f').join(', ')}`}
                 {' · servicio '}{[...new Set(propuestas.map((f) => mesCorto(f.periodo)))].join(', ')}
                 {grupo === 'ligar'
@@ -477,28 +485,28 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
               </p>
             </>
           )}
-          {grupo === 'aprobar' && !propuestas.length && it.ventaNueva && <p className="text-xs text-violet-700">Venta nueva: aún sin factura</p>}
+          {grupo === 'aprobar' && !propuestas.length && it.ventaNueva && <p className="text-xs text-sky-700">Venta nueva: aún sin factura</p>}
           {grupo === 'elegir' && !soloMonto && (
             <>
               <p className="truncate text-xs text-slate-800" title={empresasCand.join(' · ')}>{empresasCand.join(' · ')}</p>
-              <p className="text-[11px] text-slate-500">{facturas.length === 1 ? '1 factura posible' : `${facturas.length} facturas posibles`}</p>
+              <p className="text-xs text-slate-500">{facturas.length === 1 ? '1 factura posible' : `${facturas.length} facturas posibles`}</p>
             </>
           )}
           {soloMonto && (
             <>
               <p className="text-xs text-slate-500">Solo coincide el monto</p>
-              <p className="truncate text-[11px] text-slate-400" title={empresasCand.join(' · ')}>{facturas.length} facturas de {empresasCand.length} empresas por {clp(it.monto)}</p>
+              <p className="truncate text-xs text-slate-400" title={empresasCand.join(' · ')}>{facturas.length} facturas de {empresasCand.length} empresas por {clp(it.monto)}</p>
             </>
           )}
           {grupo === 'sinFactura' && (
             <>
               <p className="truncate text-xs text-slate-700" title={sinFactura.titulo}>{sinFactura.titulo}</p>
-              <p className="truncate text-[11px] text-slate-400" title={sinFactura.detalle}>{sinFactura.detalle}</p>
+              <p className="truncate text-xs text-slate-400" title={sinFactura.detalle}>{sinFactura.detalle}</p>
             </>
           )}
           {avisos.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
-              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
+              {avisos.map((a) => <span key={a.texto} title={a.titulo} className={`rounded px-1.5 py-px text-xs ring-1 ring-inset ${TONO_AVISO[a.tono]}`}>{a.texto}</span>)}
             </div>
           )}
         </div>
@@ -507,7 +515,7 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
         <div className="hidden lg:block text-right">
           <p className="text-sm font-semibold tabular-nums text-slate-900">{clp(it.monto)}</p>
           {grupo === 'aprobar' && propuestas.length > 0 && Math.abs(debePropuesta - it.monto) > 1 && (
-            <p className="text-[11px] tabular-nums text-amber-700">factura {clp(debePropuesta)}</p>
+            <p className="text-xs tabular-nums text-amber-700">factura {clp(debePropuesta)}</p>
           )}
         </div>
 
@@ -519,10 +527,10 @@ function Fila({ it, grupo, abierto, onAbrir, ocupado, ...acciones }) {
       {it.contratos && (
         // CONTRATOS DE TRABAJO (16-12-2026): la glosa es de una empresa con
         // contratos por pagar en RRHH y el monto calza peso a peso.
-        <div className="mx-4 mb-2.5 ml-[35px] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
+        <div className="mx-4 mb-2.5 ml-[35px] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs">
           <div className="min-w-0 flex-1">
-            <p className="font-medium text-violet-900">Contratos de trabajo · {it.contratos.razonSocial}</p>
-            <p className="text-violet-800/80">
+            <p className="font-medium text-sky-900">Contratos de trabajo · {it.contratos.razonSocial}</p>
+            <p className="text-sky-800/80">
               {it.contratos.trabajadores.length} contrato(s): {it.contratos.trabajadores.join(', ')} · {clp(it.contratos.total)}
               {it.contratos.dudosa && <span className="ml-1 text-amber-700">· hay otro abono de esta empresa que también calza: revisa cuál es</span>}
             </p>
@@ -567,7 +575,9 @@ export default function BandejaPagos() {
   const [abierto, setAbierto] = useState(null);         // id del pago con el detalle abierto
   const [elegidas, setElegidas] = useState({});        // id del pago → ids de las facturas elegidas
   const [ultimos, setUltimos] = useState([]);          // aprobados en esta sesión, para deshacer
-  const [panel, setPanel] = useState(null);            // 'depositos' | 'enlaces' | null
+  const [panel, setPanel] = useState(null);            // 'depositos' | 'enlaces' | 'link' | 'revision' | null
+  const porLink = usePagosPorLink();                   // lo aprobado solo (21-12-2026)
+  const revision = useRevision();                      // lo que no cuadra (21-12-2026)
 
   const setVista = (v) => { setVistaEstado(v); guardarLS(LS_VISTA, v); setAbierto(null); };
 
@@ -577,6 +587,8 @@ export default function BandejaPagos() {
     try { setDatos(await leer(await bandejaPagosApi(sid))); }
     catch (e) { setError(e.message); }
     finally { setCargando(false); }
+    porLink.cargar(); revision.cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sid]);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -677,7 +689,7 @@ export default function BandejaPagos() {
     const Tag = onClick ? 'button' : 'span';
     return (
       <Tag onClick={onClick} title={title}
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ring-1 ring-inset ${tonos[tono]} ${activo ? 'ring-slate-500' : ''}`}>
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ring-1 ring-inset ${tonos[tono]} ${activo ? 'ring-slate-500' : ''}`}>
         {children}
       </Tag>
     );
@@ -695,11 +707,11 @@ export default function BandejaPagos() {
               <span className="font-semibold tabular-nums">{clp(r.totalPorAprobar)}</span>
               <span className="text-slate-500"> esperan tu visto bueno</span>
             </p>
-            <p className={`mt-0.5 flex items-center gap-1 text-[11px] ${automatico.tono === 'amber' ? 'text-amber-700' : 'text-slate-400'}`}>
+            <p className={`mt-0.5 flex items-center gap-1 text-xs ${automatico.tono === 'amber' ? 'text-amber-700' : 'text-slate-400'}`}>
               <RefreshCw size={10} className="shrink-0" /> {automatico.texto}
             </p>
           </div>
-          <button disabled={!!ocupado} onClick={() => accion('sync', async () => leer(await sincronizarFlowApi(sid, sumarDias(hoyChile(), -30), hoyChile())), (x) => `Flow: ${x.leidos} pagos leídos, ${x.nuevos} nuevos`)}
+          <button disabled={!!ocupado} onClick={() => accion('sync', async () => leer(await sincronizarFlowApi(sid, sumarDias(hoyChile(), -30), hoyChile())), (x) => `Flow: ${x.leidos} pagos leídos, ${x.nuevos} nuevos${x.automaticos ? ` · ${x.automaticos} por link aprobados solos` : ''}`)}
             className={BTN.secundario}>
             {ocupado === 'sync' ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Traer pagos de Flow
           </button>
@@ -713,12 +725,12 @@ export default function BandejaPagos() {
               <button key={g.id} onClick={() => { setVista(g.id); setQ(''); setMes(''); setDesdeDias(''); }}
                 className={`relative shrink-0 px-3 pb-2.5 pt-1 text-left transition-colors ${activa ? 'text-slate-900' : 'text-slate-500 hover:text-slate-800'}`}>
                 <span className="flex items-center gap-1.5 text-xs font-medium">
-                  <span className="text-[10px] text-slate-400 tabular-nums">{i + 1}</span>
+                  <span className="text-xs text-slate-400 tabular-nums">{i + 1}</span>
                   <span className={`h-1.5 w-1.5 rounded-full ${g.punto}`} />
                   {g.titulo}
-                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${activa ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{n}</span>
+                  <span className={`rounded-full px-1.5 text-xs tabular-nums ${activa ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>{n}</span>
                 </span>
-                <span className="block pl-[22px] text-[10px] tabular-nums text-slate-400">{clp(totalDe(conteo[g.id]))}</span>
+                <span className="block pl-[22px] text-xs tabular-nums text-slate-400">{clp(totalDe(conteo[g.id]))}</span>
                 {activa && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-slate-900" />}
               </button>
             );
@@ -727,7 +739,7 @@ export default function BandejaPagos() {
 
         {/* 2 · Orden de la cuenta: lo que no es aprobar pagos */}
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5">
-          <span className="mr-1 text-[11px] text-slate-400">Orden de la cuenta:</span>
+          <span className="mr-1 text-xs text-slate-400">Orden de la cuenta:</span>
           <Chip tono={cartolaAtrasada ? 'amber' : 'emerald'}
             title="El robot trae los movimientos del BCI cada 3 horas, de 08:00 a 23:00. Para traerlos ya: «Cuentas y movimientos» → Actualizar.">
             <Landmark size={11} />
@@ -744,6 +756,20 @@ export default function BandejaPagos() {
               <AlertTriangle size={11} /> {nEnlaces} enlaces de Flow por anular <ChevronDown size={11} className={panel === 'enlaces' ? 'rotate-180' : ''} />
             </Chip>
           )}
+          {porLink.datos && (
+            <Chip tono={porLink.datos.activo ? 'emerald' : 'slate'} activo={panel === 'link'} onClick={() => alternarPanel('link')}
+              title="Los pagos por el link de una factura, por su saldo, quedan pagados solos.">
+              <Zap size={11} /> Pagos por link: {porLink.datos.activo ? `se aprueban solos${porLink.datos.hoy ? ` · ${porLink.datos.hoy} hoy` : ''}` : 'apagado'}
+              <ChevronDown size={11} className={panel === 'link' ? 'rotate-180' : ''} />
+            </Chip>
+          )}
+          {revision.datos && (
+            <Chip tono={revision.datos.problemas ? 'amber' : 'slate'} activo={panel === 'revision'} onClick={() => alternarPanel('revision')}
+              title="Lo que no cuadra entre facturas, pagos de Flow y banco.">
+              <ShieldAlert size={11} /> Revisión{revision.datos.problemas ? `: ${revision.datos.problemas} por mirar` : ': todo cuadra'}
+              <ChevronDown size={11} className={panel === 'revision' ? 'rotate-180' : ''} />
+            </Chip>
+          )}
           {r.abonosAnteriores > 0 && (
             <Chip onClick={() => { if (window.confirm(`Se archivan ${r.abonosAnteriores} abonos anteriores al ${dia(r.desde)} como históricos. No cambia ninguna factura. ¿Seguir?`)) accion('arc', async () => leer(await archivarAnterioresApi(sid, r.desde)), (x) => `${x.archivados} abonos archivados`); }}
               title="Abonos de la cartola anteriores a la ventana de conciliación. Archivarlos no cambia ninguna factura.">
@@ -754,7 +780,7 @@ export default function BandejaPagos() {
 
         {panel === 'depositos' && nDepositos > 0 && (
           <div className="border-t border-[#efe8dd] bg-slate-50/50">
-            <p className="px-4 pt-2 text-[11px] text-slate-500">Flow junta varios pagos en un solo depósito al banco: no son pagos nuevos, solo hay que marcarlos como explicados.
+            <p className="px-4 pt-2 text-xs text-slate-500">Flow junta varios pagos en un solo depósito al banco: no son pagos nuevos, solo hay que marcarlos como explicados.
               <button disabled={!!ocupado} onClick={() => accion('deps', () => ligarDepositosApi(sid), (x) => `${x.depositos} depósito(s) explicados`)} className="ml-2 font-medium text-emerald-700 underline">Explicar todos</button>
             </p>
             {datos.depositos.map((d) => (
@@ -768,10 +794,12 @@ export default function BandejaPagos() {
             ))}
           </div>
         )}
+        {panel === 'link' && <PagosPorLink datos={porLink.datos} onCambio={cargar} />}
+        {panel === 'revision' && <RevisionConciliacion datos={revision.datos} />}
         {/* Flow no anula órdenes por API: este enlace aún se puede pagar (04-11-2026) */}
         {panel === 'enlaces' && nEnlaces > 0 && (
           <div className="border-t border-amber-200 bg-amber-50/40">
-            <p className="px-4 pt-2 text-[11px] text-amber-900">
+            <p className="px-4 pt-2 text-xs text-amber-900">
               Sus facturas ya no se cobran, pero el cliente todavía puede pagar el enlace y pagaría dos veces. En Flow: «Tus ventas» → «Pendientes» → abre el cobro → «Anular». Después «Traer pagos de Flow» los saca de aquí.
             </p>
             {datos.enlacesPorAnular.map((e) => (
@@ -806,7 +834,7 @@ export default function BandejaPagos() {
         <div className="inline-flex shrink-0 rounded-md border border-[#efe8dd] bg-white p-0.5" role="group" aria-label="Origen del pago">
           {[
             { id: '', texto: 'Todo', n: items.length, activo: 'bg-slate-900 text-white' },
-            { id: 'flow', texto: 'Flow', n: items.filter((x) => x.origen === 'flow').length, icono: CreditCard, activo: 'bg-violet-600 text-white' },
+            { id: 'flow', texto: 'Flow', n: items.filter((x) => x.origen === 'flow').length, icono: CreditCard, activo: 'bg-sky-600 text-white' },
             { id: 'banco', texto: 'Banco', n: items.filter((x) => x.origen === 'banco').length, icono: Landmark, activo: 'bg-blue-600 text-white' },
           ].map((o) => {
             const Icono = o.icono;
@@ -815,7 +843,7 @@ export default function BandejaPagos() {
               <button key={o.id || 'todo'} onClick={() => setMedio(o.id)}
                 className={`inline-flex items-center gap-1.5 h-7 px-3 rounded text-xs font-medium transition-colors ${on ? o.activo : 'text-slate-600 hover:bg-slate-50'}`}>
                 {Icono && <Icono size={12} />} {o.texto}
-                <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${on ? 'bg-white/25' : 'bg-slate-100 text-slate-500'}`}>{o.n}</span>
+                <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? 'bg-white/25' : 'bg-slate-100 text-slate-500'}`}>{o.n}</span>
               </button>
             );
           })}
@@ -859,7 +887,7 @@ export default function BandejaPagos() {
                 <p className="text-[13px] font-semibold text-slate-900">
                   {g.titulo} <span className="font-normal text-slate-500 tabular-nums">· {lista.length} · {clp(totalDe(lista))}</span>
                 </p>
-                <p className="text-[11px] text-slate-500">{g.ayuda}</p>
+                <p className="text-xs text-slate-500">{g.ayuda}</p>
               </div>
               <span className="flex-1" />
               {g.id === 'aprobar' && r.enBloque > 0 && (
@@ -877,7 +905,7 @@ export default function BandejaPagos() {
                 </button>
               )}
             </header>
-            <div className={`hidden lg:grid ${COLUMNAS} gap-x-4 px-4 pt-2 pb-1 text-[11px] text-slate-400 border-b border-slate-100`}>
+            <div className={`hidden lg:grid ${COLUMNAS} gap-x-4 px-4 pt-2 pb-1 text-xs text-slate-400 border-b border-slate-100`}>
               <span>Fecha</span><span className="pl-[19px]">Quién pagó</span>
               <span>{g.id === 'elegir' ? 'Facturas posibles' : g.id === 'sinFactura' ? 'Por qué no calza' : 'Factura'}</span>
               <span className="text-right">Monto</span><span />

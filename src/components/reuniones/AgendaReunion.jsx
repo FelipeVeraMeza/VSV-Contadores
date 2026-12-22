@@ -102,12 +102,12 @@ const Fila = ({ item, onAnotar, onQuitar, editable }) => {
                             {item.titulo}
                         </span>
                         {item.subtareas > 0 && (
-                            <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                            <span className="text-xs text-slate-400 shrink-0 tabular-nums">
                                 {item.subtareasHechas}/{item.subtareas}
                             </span>
                         )}
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5 text-[10.5px] text-slate-400">
+                    <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
                         {item.responsableNombre && <span className="truncate">{item.responsableNombre}</span>}
                         {item.proyectoNombre && <span className="truncate">· {item.proyectoNombre}</span>}
                     </div>
@@ -130,14 +130,14 @@ const Fila = ({ item, onAnotar, onQuitar, editable }) => {
                         return (
                             <button key={id} disabled={guardando}
                                 onClick={() => anotar({ estadoAlCierre: activo ? null : id, revisada: true })}
-                                className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-medium transition-colors ${
+                                className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ${
                                     activo ? `${fondo} ${color}` : 'bg-white border-[#efe8dd] text-slate-400 hover:text-slate-600'}`}>
                                 <Icono size={10} /> {etiqueta}
                             </button>
                         );
                     })}
                     <button onClick={() => setAbierto(v => !v)}
-                        className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-medium transition-colors ${
+                        className={`flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ${
                             item.comentario ? 'bg-sky-50 border-sky-200 text-sky-700'
                                             : 'bg-white border-[#efe8dd] text-slate-400 hover:text-slate-600'}`}>
                         <MessageSquare size={10} /> {item.comentario ? 'Acuerdo' : 'Anotar'}
@@ -148,7 +148,7 @@ const Fila = ({ item, onAnotar, onQuitar, editable }) => {
 
             {/* El acuerdo ya escrito, cuando el panel está cerrado */}
             {!abierto && item.comentario && (
-                <p className="mt-2 ml-6.5 text-[11px] text-slate-600 bg-sky-50/60 border-l-2 border-sky-200 pl-2 py-1 rounded-r">
+                <p className="mt-2 ml-6.5 text-xs text-slate-600 bg-sky-50/60 border-l-2 border-sky-200 pl-2 py-1 rounded-r">
                     {item.comentario}
                 </p>
             )}
@@ -159,15 +159,15 @@ const Fila = ({ item, onAnotar, onQuitar, editable }) => {
                     <textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)}
                         autoFocus
                         placeholder="Qué se acordó sobre esta tarea…"
-                        className="w-full bg-white border border-[#efe8dd] rounded-lg px-2.5 py-1.5 text-[11.5px] text-slate-900 outline-none focus:border-emerald-500 resize-none" />
+                        className="w-full bg-white border border-[#efe8dd] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-emerald-500 resize-none" />
                     <div className="flex items-center gap-2 mt-1">
                         <button onClick={guardarComentario} disabled={guardando}
-                            className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[10.5px] font-bold">
+                            className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-2.5 py-1 text-xs font-bold">
                             {guardando ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Guardar
                         </button>
                         <button onClick={() => { setTexto(item.comentario || ''); setAbierto(false); }}
-                            className="text-[10.5px] text-slate-400 hover:text-slate-600">Cancelar</button>
-                        <span className="text-[10px] text-slate-400 ml-auto">Queda en el historial de la tarea</span>
+                            className="text-xs text-slate-400 hover:text-slate-600">Cancelar</button>
+                        <span className="text-xs text-slate-400 ml-auto">Queda en el historial de la tarea</span>
                     </div>
                 </div>
             )}
@@ -253,7 +253,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
     return (
         <section>
             <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                <p className="text-xs font-medium text-slate-400 flex items-center gap-1.5">
                     <ListChecks size={11} /> Qué se revisa
                     {agenda.length > 0 && (
                         <span className="text-slate-400 font-bold tabular-nums normal-case tracking-normal">
@@ -263,14 +263,14 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
                 </p>
                 {editable && (
                     <button onClick={() => { setBuscando(v => !v); setTexto(''); setResultados([]); }}
-                        className="flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:text-emerald-600">
+                        className="flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-600">
                         <Plus size={11} /> Agregar tarea
                     </button>
                 )}
             </div>
 
             {error && (
-                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">
+                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">
                     {error}
                 </p>
             )}
@@ -282,7 +282,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
                         <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-300" />
                         <input value={texto} onChange={(e) => setTexto(e.target.value)} autoFocus
                             placeholder="Buscar una tarea por su título…"
-                            className="w-full bg-white border border-[#efe8dd] rounded-lg pl-7 pr-2.5 py-1.5 text-[11.5px] text-slate-900 outline-none focus:border-emerald-500" />
+                            className="w-full bg-white border border-[#efe8dd] rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-emerald-500" />
                     </div>
                     {resultados.length > 0 && (
                         <div className="mt-1 bg-white border border-[#efe8dd] rounded-lg overflow-hidden">
@@ -290,9 +290,9 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
                                 <button key={t.id} onClick={() => agregar(t.id)}
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2 border-b border-[#f5f0e8] last:border-0">
                                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${COLOR_PRIORIDAD[t.prioridad] || 'bg-slate-200'}`} />
-                                    <span className="text-[11.5px] text-slate-700 truncate">{t.titulo}</span>
+                                    <span className="text-xs text-slate-700 truncate">{t.titulo}</span>
                                     {t.proyectoNombre && (
-                                        <span className="text-[10px] text-slate-400 ml-auto shrink-0 truncate max-w-[40%]">
+                                        <span className="text-xs text-slate-400 ml-auto shrink-0 truncate max-w-[40%]">
                                             {t.proyectoNombre}
                                         </span>
                                     )}
@@ -301,7 +301,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
                         </div>
                     )}
                     {texto.trim().length >= 2 && resultados.length === 0 && (
-                        <p className="text-[10.5px] text-slate-400 mt-1 px-1">
+                        <p className="text-xs text-slate-400 mt-1 px-1">
                             No hay tareas con ese título, o ya están en el temario.
                         </p>
                     )}
@@ -312,7 +312,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
             {cargando ? (
                 <div className="flex justify-center py-4"><Loader2 size={14} className="animate-spin text-slate-300" /></div>
             ) : agenda.length === 0 ? (
-                <p className="text-[11px] text-slate-400 py-2">
+                <p className="text-xs text-slate-400 py-2">
                     Sin tareas en el temario. Agrégalas antes de la reunión y quedan a mano
                     para revisarlas una por una.
                 </p>
@@ -327,7 +327,7 @@ const AgendaReunion = ({ reunionId, editable = true }) => {
             {/* El resumen del acta. Solo aparece cuando hay algo que resumir:
                 con cero revisadas es una fila de ceros que no dice nada. */}
             {resumen && resumen.revisadas > 0 && (
-                <div className="mt-2 flex items-center gap-3 text-[10.5px] text-slate-500 bg-[#fdfcfa] border border-[#efe8dd] rounded-lg px-3 py-1.5">
+                <div className="mt-2 flex items-center gap-3 text-xs text-slate-500 bg-[#fdfcfa] border border-[#efe8dd] rounded-lg px-3 py-1.5">
                     <span className="tabular-nums"><b className="text-slate-700">{resumen.revisadas}</b> revisadas</span>
                     {resumen.completadas > 0 && <span className="tabular-nums text-emerald-700">{resumen.completadas} listas</span>}
                     {resumen.pendientes > 0 && <span className="tabular-nums">{resumen.pendientes} siguen</span>}

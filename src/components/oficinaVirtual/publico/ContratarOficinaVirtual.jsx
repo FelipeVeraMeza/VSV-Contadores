@@ -53,14 +53,14 @@ function Plazo({ plan: p, activo, mejorPrecio, onElegir }) {
       className={`flex w-full items-center gap-3 rounded-xl border-2 bg-white px-4 py-3.5 text-left transition-all sm:gap-4 ${activo
         ? 'border-[#1fa34a] bg-[#f3faf5] shadow-[0_8px_24px_-16px_rgba(31,163,74,0.8)]'
         : 'border-slate-200 hover:border-[#1fa34a]/50'}`}>
-      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${activo ? 'border-[#1fa34a] bg-[#1fa34a]' : 'border-slate-300'}`}>
+      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${activo ? 'border-[#1fa34a] bg-[#15803f]' : 'border-slate-300'}`}>
         {activo && <Check size={12} strokeWidth={4} className="text-white" />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-[16px] font-bold text-[#2f3a40]">{p.nombre}</span>
-          {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a]/10 px-2 py-0.5 text-[12px] font-semibold text-[#188a3e]">Ahorra {p.ahorro}%</span>}
-          {mejorPrecio && <span className="rounded-full bg-[#1fa34a] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">Mejor precio</span>}
+          {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a]/10 px-2 py-0.5 text-[12px] font-semibold text-[#15803f]">Ahorra {p.ahorro}%</span>}
+          {mejorPrecio && <span className="rounded-full bg-[#15803f] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">Mejor precio</span>}
         </span>
         <span className="mt-0.5 block text-[13px] text-slate-500">{detalle}</span>
       </span>
@@ -133,7 +133,7 @@ export default function ContratarOficinaVirtual() {
       <div className="bg-gradient-to-b from-[#eaf6ee] via-[#f6f7f5] to-[#f6f7f5]">
         <div className="mx-auto max-w-6xl px-4 pb-10 pt-6 sm:pt-8">
           <div className="flex justify-center"><Pasos actual="pago" /></div>
-          <Link to="/oficina-virtual" className="mt-6 inline-flex items-center gap-1.5 text-[14px] font-semibold text-slate-600 hover:text-[#1fa34a]">
+          <Link to="/oficina-virtual" className="mt-6 inline-flex items-center gap-1.5 text-[14px] font-semibold text-slate-600 hover:text-[#15803f]">
             <ArrowLeft size={17} /> Volver
           </Link>
           <h1 className="mt-2 text-[28px] font-bold leading-tight tracking-tight text-[#2f3a40] sm:text-[36px]">Contrata tu oficina virtual</h1>
@@ -165,7 +165,7 @@ export default function ContratarOficinaVirtual() {
                   <div className="flex justify-between text-slate-600"><dt>IVA (19%)</dt><dd>{pesos(plan.iva)}</dd></div>
                   <div className="flex items-baseline justify-between border-t border-slate-200 pt-3">
                     <dt className="text-[15px] font-semibold text-[#2f3a40]">Total a pagar</dt>
-                    <dd className="text-[30px] font-bold leading-none tracking-tight text-[#1fa34a]">{pesos(plan.total)}</dd>
+                    <dd className="text-[30px] font-bold leading-none tracking-tight text-[#15803f]">{pesos(plan.total)}</dd>
                   </div>
                   <p className="text-right text-[12px] text-slate-500">{plan.meses === 12 ? 'Pago anual' : `Pago único por ${plan.plazo}`}, IVA incluido</p>
                 </dl>
@@ -216,8 +216,8 @@ export default function ContratarOficinaVirtual() {
                 </form>
 
                 <ul className="mt-4 space-y-2 text-[13px] text-slate-600">
-                  <li className="flex gap-2"><ShieldCheck size={17} className="mt-px shrink-0 text-[#1fa34a]" /> Pago seguro con Flow.</li>
-                  <li className="flex gap-2"><RotateCcw size={17} className="mt-px shrink-0 text-[#1fa34a]" /> Si decides no seguir, pides la devolución antes de firmar.</li>
+                  <li className="flex gap-2"><ShieldCheck size={17} className="mt-px shrink-0 text-[#15803f]" /> Pago seguro con Flow.</li>
+                  <li className="flex gap-2"><RotateCcw size={17} className="mt-px shrink-0 text-[#15803f]" /> Si decides no seguir, pides la devolución antes de firmar.</li>
                 </ul>
 
                 {whatsappVentas && (
@@ -234,7 +234,7 @@ export default function ContratarOficinaVirtual() {
                 <ul className="mt-4 grid gap-4 sm:grid-cols-2">
                   {INCLUYE.map(({ icono: Icono, titulo, texto }) => (
                     <li key={titulo} className="flex gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1fa34a]/10 text-[#1fa34a]"><Icono size={20} /></span>
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1fa34a]/10 text-[#15803f]"><Icono size={20} /></span>
                       <span>
                         <span className="block text-[15px] font-semibold text-[#2f3a40]">{titulo}</span>
                         <span className="block text-[13.5px] leading-snug text-slate-500">{texto}</span>

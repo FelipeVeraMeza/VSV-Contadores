@@ -28,6 +28,7 @@
 // =====================================================================
 
 import { rutaApp, rutaSinBase } from '../lib/rutaApp.js';
+import { limpiarNavegador } from '../lib/limpiarNavegador.js';
 
 // Una sola vez. Con varias peticiones en vuelo —y siempre las hay: la campana,
 // el panel, la lista— el 401 llega repetido, y sin esta marca cada una
@@ -46,7 +47,7 @@ export const sesionCaducada = () => {
     yaAvisado = true;
 
     try {
-        localStorage.clear();
+        limpiarNavegador();
         sessionStorage.clear();
     } catch { /* si el navegador lo bloquea, igual hay que salir */ }
 

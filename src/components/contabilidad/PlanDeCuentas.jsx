@@ -9,7 +9,7 @@ import NuevaCuentaModal from '@/components/contabilidad/modals/NuevaCuentaModal'
 
 /* ─── colores por familia ─────────────────────────────────── */
 const FAM = {
-  '1': { text: 'text-blue-600',    muted: 'text-blue-500/40',    hdr: 'bg-blue-950/60',   bar: 'bg-blue-500',    ring: 'border-blue-800/50' },
+  '1': { text: 'text-blue-600',    muted: 'text-blue-500/40',    hdr: 'bg-blue-950/60',   bar: 'bg-emerald-500',    ring: 'border-blue-800/50' },
   '2': { text: 'text-red-500',     muted: 'text-red-500/40',     hdr: 'bg-red-950/60',    bar: 'bg-red-500',     ring: 'border-red-800/50' },
   '4': { text: 'text-orange-600',  muted: 'text-orange-500/40',  hdr: 'bg-orange-950/60', bar: 'bg-orange-500',  ring: 'border-orange-800/50' },
   '5': { text: 'text-emerald-600', muted: 'text-emerald-500/40', hdr: 'bg-emerald-950/60',bar: 'bg-emerald-500', ring: 'border-emerald-800/50' },
@@ -179,7 +179,7 @@ const PlanDeCuentas = ({ empresaId }) => {
   if (isLoading) return (
     <div className="flex flex-col items-center justify-center py-24 gap-4">
       <Loader2 className="h-10 w-10 text-blue-500 animate-spin opacity-40" />
-      <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Cargando Plan de Cuentas...</p>
+      <p className="text-xs font-medium text-slate-400">Cargando Plan de Cuentas...</p>
     </div>
   );
 
@@ -191,7 +191,7 @@ const PlanDeCuentas = ({ empresaId }) => {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
           { l:'Total',    v:stats.total,     c:'bg-slate-500' },
-          { l:'Activos',  v:stats.activos,   c:'bg-blue-500' },
+          { l:'Activos',  v:stats.activos,   c:'bg-emerald-500' },
           { l:'Pasivos',  v:stats.pasivos,   c:'bg-red-500' },
           { l:'Pérdidas', v:stats.perdidas,  c:'bg-orange-500' },
           { l:'Ganancias',v:stats.ganancias, c:'bg-emerald-500' },
@@ -199,8 +199,8 @@ const PlanDeCuentas = ({ empresaId }) => {
           <div key={s.l} className="bg-slate-50 rounded-xl border border-[#efe8dd] px-4 py-3 flex items-center gap-3">
             <div className={`h-2 w-2 rounded-full flex-shrink-0 ${s.c}`} />
             <div>
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">{s.l}</p>
-              <p className="text-xl font-black text-slate-900 leading-none mt-0.5">{s.v}</p>
+              <p className="text-xs font-medium text-slate-400">{s.l}</p>
+              <p className="text-xl font-semibold text-slate-900 leading-none mt-0.5">{s.v}</p>
             </div>
           </div>
         ))}
@@ -211,8 +211,8 @@ const PlanDeCuentas = ({ empresaId }) => {
         <div className="flex items-center gap-1.5 flex-wrap">
           {FILTROS.map(f => (
             <button key={f.id} onClick={() => setFiltro(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                filtro === f.id ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-400 hover:text-slate-900 hover:bg-slate-100 border border-[#efe8dd]'
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                filtro === f.id ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-400 hover:text-slate-900 hover:bg-slate-100 border border-[#efe8dd]'
               }`}>
               {f.label}
             </button>
@@ -225,27 +225,27 @@ const PlanDeCuentas = ({ empresaId }) => {
               placeholder="Buscar código o nombre..."
               className="bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-4 py-2 text-xs text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/50 w-52 transition-colors" />
           </div>
-          <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest whitespace-nowrap">
+          <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
             {rawPlan.length} cuentas
           </span>
           <Button onClick={() => handleOpenModal()}
-            className="bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-slate-900 font-black uppercase text-[10px] tracking-widest flex-shrink-0">
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex-shrink-0">
             <Plus className="h-3.5 w-3.5 mr-1.5" /> Nueva
           </Button>
         </div>
       </div>
 
       {/* TABLA */}
-      <div className="bg-white rounded-2xl border border-[#efe8dd] overflow-hidden shadow-2xl">
+      <div className="bg-white rounded-2xl border border-[#efe8dd] overflow-hidden shadow-sm">
         {displayItems.length === 0 ? (
           <div className="py-16 flex flex-col items-center gap-3">
             <BookOpen className="h-8 w-8 text-slate-600" />
-            <p className="text-xs font-black uppercase tracking-widest text-slate-400">
+            <p className="text-xs font-medium text-slate-400">
               {searchTerm ? `Sin resultados para "${searchTerm}"` : 'Sin cuentas.'}
             </p>
           </div>
         ) : (
-          <div className="max-h-[62vh] overflow-y-auto custom-scrollbar">
+          <div className="max-h-[62dvh] overflow-y-auto custom-scrollbar">
             {displayItems.map((cuenta) => {
               const nivel     = getNivel(cuenta);
               const fam       = getFam(cuenta.codigo);
@@ -266,14 +266,14 @@ const PlanDeCuentas = ({ empresaId }) => {
                                 : <ChevronDown  className={`h-3 w-3 ${fam.text}`} />
                         : <div className={`h-1.5 w-1.5 rounded-full ${fam.bar}`} />}
                     </div>
-                    <span className={`font-mono text-[11px] font-black ${fam.muted}`}>{cuenta.codigo}</span>
-                    <span className={`font-black text-sm uppercase tracking-wide ${fam.text}`}>{cuenta.descripcion}</span>
+                    <span className={`font-mono text-xs font-semibold ${fam.muted}`}>{cuenta.codigo}</span>
+                    <span className={`font-semibold text-sm ${fam.text}`}>{cuenta.descripcion}</span>
                     {childLen > 0 && (
-                      <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full bg-slate-50 ${fam.muted}`}>{childLen}</span>
+                      <span className={`text-xs font-semibold px-1.5 py-0.5 rounded-full bg-slate-50 ${fam.muted}`}>{childLen}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                    <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded border ${fam.muted} border-current/20 bg-slate-50`}>Grupo</span>
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${fam.muted} border-current/20 bg-slate-50`}>Grupo</span>
                     {esEdit && (
                       <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
                         <button onClick={() => handleOpenModal(cuenta)} className={`p-1.5 rounded ${fam.text} hover:bg-slate-100`}><Edit className="h-3 w-3"/></button>
@@ -299,17 +299,17 @@ const PlanDeCuentas = ({ empresaId }) => {
                                 : <ChevronDown  className="h-3 w-3 text-slate-400"/>
                         : null}
                     </div>
-                    <span className={`font-mono text-[10px] font-bold flex-shrink-0 ${fam.muted}`}>{cuenta.codigo}</span>
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-700 truncate">{cuenta.descripcion}</span>
+                    <span className={`font-mono text-xs font-bold flex-shrink-0 ${fam.muted}`}>{cuenta.codigo}</span>
+                    <span className="text-xs font-bold text-slate-700 truncate">{cuenta.descripcion}</span>
                     {childLen > 0 && (
-                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-slate-50 text-slate-400">{childLen}</span>
+                      <span className="text-xs font-medium px-1.5 py-0.5 rounded-full bg-slate-50 text-slate-400">{childLen}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                    <span className="text-[8px] font-black uppercase px-2 py-0.5 rounded bg-slate-50 text-slate-400 border border-[#efe8dd]">Subgrupo</span>
+                    <span className="text-xs font-medium px-2 py-0.5 rounded bg-slate-50 text-slate-400 border border-[#efe8dd]">Subgrupo</span>
                     {esEdit && (
                       <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                        <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-yellow-400 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
+                        <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-amber-700 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
                         <button onClick={() => handleEliminar(cuenta)} disabled={deletingId===cuenta.id} className="p-1.5 rounded text-red-500 hover:bg-red-500/20 disabled:opacity-40">
                           {deletingId===cuenta.id ? <Loader2 className="h-3 w-3 animate-spin"/> : <Trash2 className="h-3 w-3"/>}
                         </button>
@@ -331,14 +331,14 @@ const PlanDeCuentas = ({ empresaId }) => {
                                 : <ChevronDown  className="h-3 w-3 text-slate-400"/>
                         : <div className="h-1 w-1 rounded-full bg-slate-100"/>}
                     </div>
-                    <span className="font-mono text-[10px] text-slate-400 font-bold flex-shrink-0">{cuenta.codigo}</span>
+                    <span className="font-mono text-xs text-slate-400 font-medium flex-shrink-0">{cuenta.codigo}</span>
                     <span className="text-xs text-slate-600 font-semibold truncate">{cuenta.descripcion}</span>
                   </div>
                   <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                    <span className="text-[8px] font-black uppercase text-slate-600">Mayor</span>
+                    <span className="text-xs font-semibold text-slate-600">Mayor</span>
                     {esEdit && (
                       <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                        <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-yellow-400 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
+                        <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-amber-700 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
                         <button onClick={() => handleEliminar(cuenta)} disabled={deletingId===cuenta.id} className="p-1.5 rounded text-red-500 hover:bg-red-500/20 disabled:opacity-40">
                           {deletingId===cuenta.id ? <Loader2 className="h-3 w-3 animate-spin"/> : <Trash2 className="h-3 w-3"/>}
                         </button>
@@ -354,12 +354,12 @@ const PlanDeCuentas = ({ empresaId }) => {
                   className="flex items-center justify-between pl-24 pr-5 py-1.5 border-b border-white/[0.02] hover:bg-white select-none group transition-colors">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="h-px w-3 bg-slate-50 flex-shrink-0" />
-                    <span className="font-mono text-[9px] text-slate-600 font-bold flex-shrink-0">{cuenta.codigo}</span>
-                    <span className="text-[11px] text-slate-500 truncate">{cuenta.descripcion}</span>
+                    <span className="font-mono text-xs text-slate-600 font-bold flex-shrink-0">{cuenta.codigo}</span>
+                    <span className="text-xs text-slate-500 truncate">{cuenta.descripcion}</span>
                   </div>
                   {esEdit && (
                     <div className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                      <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-yellow-400 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
+                      <button onClick={() => handleOpenModal(cuenta)} className="p-1.5 rounded text-amber-700 hover:bg-yellow-500/20"><Edit className="h-3 w-3"/></button>
                       <button onClick={() => handleEliminar(cuenta)} disabled={deletingId===cuenta.id} className="p-1.5 rounded text-red-500 hover:bg-red-500/20 disabled:opacity-40">
                         {deletingId===cuenta.id ? <Loader2 className="h-3 w-3 animate-spin"/> : <Trash2 className="h-3 w-3"/>}
                       </button>

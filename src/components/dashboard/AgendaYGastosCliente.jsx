@@ -105,12 +105,12 @@ function AgendarReunion({ empresa, sessionId, horario, onListo, onCerrar, cambia
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-[#199b4d] focus:outline-none" />
         </label>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Lunes a viernes, de {hhmm(horario?.desdeMin ?? 570)} a {hhmm(horario?.hastaMin ?? 1020)}, con al menos {horario?.avisoMinHoras ?? 2} horas de anticipación. Dura {horario?.duracionMin ?? 30} minutos.
       </p>
       <div className="flex justify-end">
         <button type="submit" disabled={enviando}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d] disabled:opacity-50">
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
           {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />}{cambiando ? 'Cambiar hora' : 'Agendar'}
         </button>
       </div>
@@ -152,11 +152,11 @@ function BloqueReuniones({ empresa, sessionId }) {
     <section className={`${CAJA} p-5`} aria-labelledby="titulo-reuniones">
       <div className="flex items-center justify-between gap-2">
         <h2 id="titulo-reuniones" className="flex items-center gap-2 text-sm font-bold text-slate-900">
-          <Video className="h-4 w-4 text-[#199b4d]" aria-hidden="true" />Reuniones
+          <Video className="h-4 w-4 text-emerald-600" aria-hidden="true" />Reuniones
         </h2>
         {!agendando && (
           <button onClick={() => setAgendando(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#199b4d] px-3 py-1.5 text-xs font-bold text-[#199b4d] hover:bg-emerald-50">
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#199b4d] px-3 py-1.5 text-xs font-bold text-emerald-600 hover:bg-emerald-50">
             <Plus className="h-3.5 w-3.5" />Agendar
           </button>
         )}
@@ -168,7 +168,7 @@ function BloqueReuniones({ empresa, sessionId }) {
       )}
 
       {!datos ? (
-        <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-[#199b4d]" aria-label="Cargando" /></div>
+        <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-emerald-600" aria-label="Cargando" /></div>
       ) : datos.proximas.length === 0 ? (
         <p className="mt-3 text-sm text-slate-500">
           {datos.error || 'No tienes reuniones agendadas. Si quieres conversar algo con Simple Pyme, agenda una videollamada.'}
@@ -184,16 +184,16 @@ function BloqueReuniones({ empresa, sessionId }) {
               <div className="flex flex-wrap items-center gap-2">
                 {puedeEntrar(r) ? (
                   <button onClick={() => entrar(r)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#199b4d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#147a3d]">
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">
                     <Video className="h-3.5 w-3.5" />Entrar
                   </button>
                 ) : (
-                  <span className="text-[11px] text-slate-400">Podrás entrar 15 min antes</span>
+                  <span className="text-xs text-slate-400">Podrás entrar 15 min antes</span>
                 )}
                 {r.estado === 'agendada' && new Date(r.iniciaAt) > new Date() && (
                   <>
-                    <button onClick={() => { setAgendando(false); setCambiando(r); }} className="text-[11px] font-bold text-slate-600 hover:text-slate-900 hover:underline">Cambiar hora</button>
-                    <button onClick={() => cancelar(r)} className="text-[11px] font-bold text-red-600 hover:underline">Cancelar</button>
+                    <button onClick={() => { setAgendando(false); setCambiando(r); }} className="text-xs font-bold text-slate-600 hover:text-slate-900 hover:underline">Cambiar hora</button>
+                    <button onClick={() => cancelar(r)} className="text-xs font-bold text-red-600 hover:underline">Cancelar</button>
                   </>
                 )}
               </div>
@@ -202,7 +202,7 @@ function BloqueReuniones({ empresa, sessionId }) {
         </ul>
       )}
       {datos?.pasadas?.length > 0 && (
-        <p className="mt-2 text-[11px] text-slate-400">Última: {cuando(datos.pasadas[0].iniciaAt)}{datos.pasadas[0].conQuien ? ` con ${datos.pasadas[0].conQuien}` : ''}</p>
+        <p className="mt-2 text-xs text-slate-400">Última: {cuando(datos.pasadas[0].iniciaAt)}{datos.pasadas[0].conQuien ? ` con ${datos.pasadas[0].conQuien}` : ''}</p>
       )}
     </section>
   );
@@ -278,7 +278,7 @@ function BloqueGastos({ empresa, sessionId }) {
   return (
     <section className={`${CAJA} p-5`} aria-labelledby="titulo-gastos">
       <h2 id="titulo-gastos" className="flex items-center gap-2 text-sm font-bold text-slate-900">
-        <FileSpreadsheet className="h-4 w-4 text-[#199b4d]" aria-hidden="true" />Gastos menores
+        <FileSpreadsheet className="h-4 w-4 text-emerald-600" aria-hidden="true" />Gastos menores
       </h2>
       <p className="mt-1 text-sm text-slate-500">
         Los gastos sin factura (boletas, carga Bip, estacionamiento, peajes…). Descarga el formato, anota proveedor, RUT, concepto y monto, y envíanoslo: tu contador lo revisa y lo registra en tu contabilidad.
@@ -292,12 +292,12 @@ function BloqueGastos({ empresa, sessionId }) {
           {preparando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}Fotos de boletas{fotos.length ? ` (${fotos.length})` : ''}
           <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple onChange={elegirFotos} className="sr-only" />
         </label>
-        <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#199b4d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#147a3d] ${enviando || preparando ? 'pointer-events-none opacity-50' : ''}`}>
+        <label className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 ${enviando || preparando ? 'pointer-events-none opacity-50' : ''}`}>
           {enviando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}Enviar planilla
           <input type="file" accept=".xlsx" onChange={subir} className="sr-only" />
         </label>
       </div>
-      <p className="mt-2 text-[11px] text-slate-400">
+      <p className="mt-2 text-xs text-slate-400">
         Opcional: primero elige las fotos de las boletas (hasta 15) y después envía la planilla; se van juntas.
         {fotos.length > 0 && <> · <button onClick={() => setFotos([])} className="underline">quitar fotos</button></>}
       </p>

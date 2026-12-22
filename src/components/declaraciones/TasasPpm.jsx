@@ -62,7 +62,7 @@ export const ModalTasasPpm = ({ sid, periodo, clientes = [], onGuardado, onCerra
             subtitulo={`${faltan.length} de ${clientes.length} clientes sin tasa`}
             onCerrar={onCerrar}
             pie={<>
-                <span className="mr-auto text-[11px] text-slate-500 self-center">
+                <span className="mr-auto text-xs text-slate-500 self-center">
                     {malas ? <span className="text-red-600">{malas} tasa{malas === 1 ? '' : 's'} fuera de 0 a 50 %</span>
                         : cambios.length ? `${cambios.length} por guardar` : 'Escribe la tasa en %: 0,25 · 1 · 1,5'}
                 </span>
@@ -85,9 +85,9 @@ export const ModalTasasPpm = ({ sid, periodo, clientes = [], onGuardado, onCerra
                     Todos los clientes del mes tienen su tasa de PPM.
                 </p>
             ) : (
-                <div className="border border-slate-200 rounded-lg max-h-[50vh] overflow-y-auto">
-                    <table className="w-full text-[12px]">
-                        <thead className="sticky top-0 bg-slate-50 text-[11px] text-slate-500">
+                <div className="border border-slate-200 rounded-lg max-h-[50dvh] overflow-y-auto">
+                    <table className="tarjetas w-full text-[12px]">
+                        <thead className="sticky top-0 bg-slate-50 text-xs text-slate-500">
                             <tr>
                                 <th className="text-left font-normal px-3 py-1.5">Cliente</th>
                                 <th className="text-right font-normal px-3 py-1.5">Ingresos del mes</th>

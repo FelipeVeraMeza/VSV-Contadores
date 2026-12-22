@@ -26,7 +26,7 @@ const SIILoginModal = ({ isOpen, setIsOpen, onConnect }) => {
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
-            <DialogContent className="sm:max-w-[425px] bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700">
+            <DialogContent className="sm:max-w-[425px] bg-slate-50 border-[#efe8dd] text-slate-700">
                 <DialogHeader>
                     <DialogTitle className="text-2xl">Autenticación SII</DialogTitle>
                     <DialogDescription>Ingresa las credenciales de la empresa para conectar con el Servicio de Impuestos Internos.</DialogDescription>
@@ -49,7 +49,7 @@ const SIILoginModal = ({ isOpen, setIsOpen, onConnect }) => {
                 </div>
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsOpen(false)} className="border-[#efe8dd] text-slate-700 hover:bg-slate-100" disabled={isLoading}>Cancelar</Button>
-                    <Button onClick={handleLogin} disabled={isLoading} className="bg-gradient-to-r from-emerald-500 to-green-600 text-white">
+                    <Button onClick={handleLogin} disabled={isLoading} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                         {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         {isLoading ? 'Conectando...' : 'Conectar'}
                     </Button>

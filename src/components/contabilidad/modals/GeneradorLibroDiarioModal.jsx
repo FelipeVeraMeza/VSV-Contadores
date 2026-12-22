@@ -165,19 +165,19 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
-            <DialogContent className="sm:max-w-[800px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl backdrop-blur-xl">
+            <DialogContent className="sm:max-w-[800px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl">
                 <DialogHeader>
-                    <DialogTitle className="flex items-center text-xl font-black tracking-tight text-blue-600 uppercase">
+                    <DialogTitle className="flex items-center text-xl font-semibold tracking-tight text-blue-600">
                         <BookCopy className="mr-3 h-6 w-6" />
                         Libro Diario Centralizado
                     </DialogTitle>
                 </DialogHeader>
 
-                <div className="max-h-[65vh] overflow-y-auto custom-scrollbar pr-2 mt-4 space-y-6">
+                <div className="max-h-[65dvh] overflow-y-auto custom-scrollbar pr-2 mt-4 space-y-6">
 
                     {/* TIPO DE PERÍODO */}
                     <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-5">
-                        <h4 className="text-xs font-black uppercase text-blue-700 mb-4 tracking-widest flex items-center gap-2">
+                        <h4 className="text-xs font-semibold text-blue-700 mb-4 flex items-center gap-2">
                             <CalendarDays className="h-3.5 w-3.5" /> Tipo de Período
                         </h4>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -185,9 +185,9 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                                 <button
                                     key={tipo.value}
                                     onClick={() => setTipoPeriodo(tipo.value)}
-                                    className={`py-2.5 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
+                                    className={`py-2.5 px-3 rounded-lg text-xs font-semibold transition-all ${
                                         tipoPeriodo === tipo.value
-                                            ? 'bg-blue-600 text-white shadow-lg shadow-emerald-900/30'
+                                            ? 'bg-slate-900 text-white'
                                             : 'bg-slate-50 text-slate-400 hover:text-slate-900 hover:bg-slate-100/50 border border-[#efe8dd]'
                                     }`}
                                 >
@@ -198,7 +198,7 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
 
                         {tipoPeriodo === 'diario' && (
                             <div className="mt-4">
-                                <label className="text-[9px] font-bold uppercase text-slate-400 mb-1.5 block">Día</label>
+                                <label className="text-xs font-medium text-slate-400 mb-1.5 block">Día</label>
                                 <select
                                     value={diaSeleccionado}
                                     onChange={(e) => setDiaSeleccionado(e.target.value)}
@@ -209,7 +209,7 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                             </div>
                         )}
 
-                        <div className="mt-3 flex items-center gap-4 text-[10px] font-black uppercase tracking-widest">
+                        <div className="mt-3 flex items-center gap-4 text-xs font-semibold">
                             <span className="text-blue-600">Período: {periodoLabel}</span>
                             <span className="text-emerald-600">{ventasFiltradas.length} ventas</span>
                             <span className="text-red-500">{comprasFiltradas.length} compras</span>
@@ -219,11 +219,11 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                     {/* CONFIGURACIÓN DE CUENTAS */}
                     {!isLoading && (
                         <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-5">
-                            <h4 className="text-xs font-black uppercase text-blue-700 mb-4 tracking-widest">Configuración de Cuentas</h4>
+                            <h4 className="text-xs font-semibold text-blue-700 mb-4">Configuración de Cuentas</h4>
                             <div className="grid grid-cols-2 gap-4">
                                 {Object.entries(CUENTAS_LABELS).map(([tipo, label]) => (
                                     <div key={tipo} className="space-y-1">
-                                        <label className="text-[9px] font-bold uppercase text-slate-400">{label}</label>
+                                        <label className="text-xs font-medium text-slate-400">{label}</label>
                                         <BuscadorCuenta
                                             cuentas={imputables}
                                             value={mapeo[tipo]}
@@ -239,10 +239,10 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                     {isLoading ? (
                         <div className="flex flex-col items-center py-10">
                             <Loader2 className="h-8 w-8 animate-spin text-blue-500 mb-4" />
-                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cruzando Plan de Cuentas...</p>
+                            <p className="text-xs font-medium text-slate-400">Cruzando Plan de Cuentas...</p>
                         </div>
                     ) : asientos.length === 0 ? (
-                        <div className="text-center py-10 text-slate-400 font-bold uppercase text-xs tracking-widest">
+                        <div className="text-center py-10 text-slate-400 font-medium text-xs">
                             Sin movimientos para el período seleccionado.
                         </div>
                     ) : (
@@ -250,16 +250,16 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                             <table className="w-full text-sm">
                                 <thead>
                                     <tr className="bg-slate-50">
-                                        <th className="px-4 py-3 text-left text-[10px] font-black uppercase tracking-widest text-slate-500">Cuenta</th>
-                                        <th className="px-4 py-3 text-right text-[10px] font-black uppercase tracking-widest text-slate-500">Debe</th>
-                                        <th className="px-4 py-3 text-right text-[10px] font-black uppercase tracking-widest text-slate-500">Haber</th>
+                                        <th className="px-4 py-3 text-left text-xs font-medium text-slate-500">Cuenta</th>
+                                        <th className="px-4 py-3 text-right text-xs font-medium text-slate-500">Debe</th>
+                                        <th className="px-4 py-3 text-right text-xs font-medium text-slate-500">Haber</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-white/5">
                                     {asientos.map((linea, index) => {
                                         if (linea.tipo === 'header') return (
                                             <tr key={index} className="bg-blue-900/20">
-                                                <td colSpan={3} className="px-4 py-2 text-xs font-black text-blue-600">{linea.glosa}</td>
+                                                <td colSpan={3} className="px-4 py-2 text-xs font-semibold text-blue-600">{linea.glosa}</td>
                                             </tr>
                                         );
                                         return (
@@ -283,7 +283,7 @@ const GeneradorLibroDiarioModal = ({ isOpen, setIsOpen, rawVentas = [], rawCompr
                     <Button
                         onClick={handleGenerar}
                         disabled={asientos.length === 0}
-                        className="bg-emerald-600 hover:bg-emerald-500 font-black uppercase text-xs tracking-widest disabled:opacity-40"
+                        className="bg-emerald-600 hover:bg-emerald-700 font-semibold text-xs disabled:opacity-40"
                     >
                         <BookCopy className="h-4 w-4 mr-2" />
                         Generar Borrador

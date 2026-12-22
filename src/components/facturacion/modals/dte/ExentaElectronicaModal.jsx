@@ -484,7 +484,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
       <DialogContent className="sm:max-w-[800px] bg-slate-50 border-[#efe8dd] text-slate-700 overflow-visible p-0 shadow-2xl">
         
         {(isSubmitting || isFinished) && (
-          <div className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-zinc-950/95 backdrop-blur-md rounded-lg">
+          <div className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-zinc-950/95 rounded-lg">
             {isSubmitting ? (
               <div className="flex flex-col items-center gap-4">
                 <div className="relative">
@@ -493,7 +493,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                   <Receipt className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-emerald-600 h-6 w-6 animate-pulse" />
                 </div>
                 <div className="text-center">
-                  <h3 className="text-xl font-black uppercase tracking-widest animate-pulse text-emerald-600">INYECTANDO EXENTA...</h3>
+                  <h3 className="text-xl font-semibold animate-pulse text-emerald-600">INYECTANDO EXENTA...</h3>
                   <p className="text-sm text-slate-500 font-mono mt-1">Conectando con el SII a través de Puppeteer</p>
                 </div>
               </div>
@@ -501,14 +501,14 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
               <div className="flex flex-col items-center gap-6 text-center p-8">
                 <CheckCircle2 className="h-24 w-24 text-emerald-500" />
                 <div>
-                  <h3 className="text-3xl font-black uppercase italic tracking-tighter mb-1">¡Proceso Finalizado!</h3>
+                  <h3 className="text-3xl font-semibold tracking-tight mb-1">¡Proceso Finalizado!</h3>
                   <p className="font-mono text-xl text-emerald-600 font-bold">Folio N° {folioGenerado}</p>
                 </div>
                 {/* Mismo criterio que en la factura afecta: descargar primero,
                     porque «Volver al CRM» cierra el cuadro. */}
                 <div className="w-full mt-4 space-y-2">
                   <BotonDescargarFolio folio={folioGenerado} tipo={34} etiqueta="Descargar exenta" />
-                  <Button onClick={() => setIsOpen(false)} className="bg-emerald-600 hover:bg-emerald-700 w-full rounded-xl font-black uppercase tracking-widest h-14">
+                  <Button onClick={() => setIsOpen(false)} className="bg-emerald-600 hover:bg-emerald-700 w-full rounded-xl font-semibold h-14">
                     Volver al CRM
                   </Button>
                 </div>
@@ -526,16 +526,16 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                     <Receipt className="text-emerald-500" size={26} />
                   </div>
                   <div>
-                    <DialogTitle className="text-2xl font-black italic uppercase tracking-tighter leading-none">{DOC_CONFIG.title}</DialogTitle>
-                    <DialogDescription className="text-slate-400 text-[10px] uppercase font-bold tracking-[0.2em] mt-1">{DOC_CONFIG.code} • {DOC_CONFIG.description}</DialogDescription>
+                    <DialogTitle className="text-2xl font-semibold tracking-tight leading-none">{DOC_CONFIG.title}</DialogTitle>
+                    <DialogDescription className="text-slate-400 text-xs font-medium mt-1">{DOC_CONFIG.code} • {DOC_CONFIG.description}</DialogDescription>
                   </div>
                 </div>
               </div>
             </DialogHeader>
 
             <div className="flex bg-slate-50 p-1 rounded-xl border border-[#efe8dd] mb-4">
-              <button onClick={() => !isSubmitting && setActiveTab(TABS.UNICA)} disabled={isBulkSubmitting} className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-lg transition-all ${activeTab === TABS.UNICA ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-500 hover:text-slate-900'}`}> Individual </button>
-              <button onClick={() => !isSubmitting && setActiveTab(TABS.MASIVA)} disabled={isSubmitting && !isBulkSubmitting} className={`flex-1 py-2.5 text-xs font-black uppercase tracking-widest rounded-lg transition-all ${activeTab === TABS.MASIVA ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20' : 'text-slate-500 hover:text-slate-900'}`}> Masiva (CSV) </button>
+              <button onClick={() => !isSubmitting && setActiveTab(TABS.UNICA)} disabled={isBulkSubmitting} className={`flex-1 py-2.5 text-xs font-semibold rounded-lg transition-all ${activeTab === TABS.UNICA ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900'}`}> Individual </button>
+              <button onClick={() => !isSubmitting && setActiveTab(TABS.MASIVA)} disabled={isSubmitting && !isBulkSubmitting} className={`flex-1 py-2.5 text-xs font-semibold rounded-lg transition-all ${activeTab === TABS.MASIVA ? 'bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900'}`}> Masiva (CSV) </button>
             </div>
           </div>
 
@@ -544,7 +544,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
               <>
                 <div className="space-y-4">
                   <div className="relative z-50">
-                    <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 mb-2 block">Buscador Inteligente</Label>
+                    <Label className="text-xs font-medium text-slate-500 ml-1 mb-2 block">Buscador Inteligente</Label>
                     <div className="relative flex items-center">
                       <Search className="absolute left-4 text-emerald-500" size={18} />
                       <Input value={searchTerm} onChange={handleSearchChange} placeholder="Escribe el RUT o Nombre de la empresa..." className="h-14 pl-12 bg-slate-50 border-emerald-500/30 text-slate-700 placeholder:text-slate-400 text-lg rounded-xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/50 shadow-[0_0_15px_rgba(16,185,129,0.1)] transition-all" />
@@ -557,13 +557,13 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                           <div key={i} onClick={() => onSelectCliente(c)} className="p-4 hover:bg-slate-100 cursor-pointer border-b border-[#efe8dd] flex justify-between items-center group transition-all">
                             <div>
                               <div className="font-bold text-sm text-slate-700 group-hover:text-emerald-600 transition-colors">{c.razon_social || c.razonSocial}</div>
-                              <div className="text-xs text-slate-400 font-mono mt-1 tracking-widest">{formatRutSimple(c.rut_encrypted || c.rut)}</div>
+                              <div className="text-xs text-slate-400 font-mono mt-1">{formatRutSimple(c.rut_encrypted || c.rut)}</div>
                             </div>
                             <CheckCircle2 size={16} className="text-emerald-500 opacity-0 group-hover:opacity-100 transition-all" />
                           </div>
                         ))}
                         {searchTerm.length >= 3 && (
-                          <button type="button" onMouseDown={handleForzarEmpresa} className="w-full p-4 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
+                          <button type="button" onMouseDown={handleForzarEmpresa} className="w-full p-4 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-semibold flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
                             <UserPlus size={16} /> Registrar Empresa Externa
                           </button>
                         )}
@@ -573,15 +573,15 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-slate-50 rounded-xl border border-[#efe8dd]">
                     <div>
-                      <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1">Razón Social</p>
-                      <p className={`text-sm font-black truncate ${empresaEfectiva ? 'text-slate-700' : 'text-slate-600'}`}>{razonSocialSegura}</p>
+                      <p className="text-xs text-slate-400 font-medium mb-1">Razón Social</p>
+                      <p className={`text-sm font-semibold truncate ${empresaEfectiva ? 'text-slate-700' : 'text-slate-600'}`}>{razonSocialSegura}</p>
                     </div>
                     <div>
-                      <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1">RUT Receptor</p>
+                      <p className="text-xs text-slate-400 font-medium mb-1">RUT Receptor</p>
                       <p className={`text-sm font-mono font-bold ${empresaEfectiva ? 'text-emerald-600' : 'text-slate-600'}`}>{item.rutFacturar || '---'}</p>
                     </div>
                     <div>
-                      <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest flex items-center gap-1 mb-1"><Mail size={10} /> Correo Receptor</p>
+                      <p className="text-xs text-slate-400 font-medium flex items-center gap-1 mb-1"><Mail size={10} /> Correo Receptor</p>
                       {isExternal ? (
                         <Input placeholder="email@..." value={item.contactoReceptor} onChange={(e) => setItem({...item, contactoReceptor: e.target.value})} className="h-8 text-xs bg-slate-50 border-[#efe8dd]" />
                       ) : (
@@ -593,11 +593,11 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
 
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
                   <div className="md:col-span-1 space-y-2">
-                    <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Plan / Servicio</Label>
+                    <Label className="text-xs font-medium text-slate-500 ml-1">Plan / Servicio</Label>
                     <Input value={item.name} onChange={(e) => setItem({ ...item, name: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl font-bold" />
                   </div>
                   <div className="md:col-span-1 space-y-2">
-                    <Label className="text-[10px] font-black text-emerald-600 uppercase tracking-widest ml-1">Monto Exento</Label>
+                    <Label className="text-xs font-semibold text-emerald-600 ml-1">Monto Exento</Label>
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400 font-bold">$</span>
                       <Input {...campoMonto(item.precio, (v) => setItem({ ...item, precio: v }))} className="pl-11 h-12 bg-slate-50 border-[#efe8dd] rounded-xl font-mono text-lg font-bold text-emerald-500" />
@@ -605,19 +605,19 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                   </div>
                   <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes del servicio</Label>
+                      <Label className="text-xs font-medium text-slate-500 ml-1">Mes del servicio</Label>
                       <select value={periodoServicio} onChange={(e) => cambiarServicio(e.target.value)}
-                        className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 outline-none focus:border-blue-500">
+                        className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 outline-none focus:border-emerald-500">
                         {mesesServicio.map(m => <option key={m} value={m}>{textoMes(m)}</option>)}
                       </select>
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes de pago</Label>
+                      <Label className="text-xs font-medium text-slate-500 ml-1">Mes de pago</Label>
                       <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} />
                     </div>
                   </div>
                   <div className="md:col-span-2 space-y-2">
-                    <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
+                    <Label className="text-xs font-medium text-slate-500 ml-1">Observaciones / Mes</Label>
                     <Input value={item.descripcionProducto} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl" placeholder="Ej: Servicios correspondientes a..." />
                   </div>
                 </div>
@@ -631,18 +631,18 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                     <div className="flex items-center gap-3">
                       <Loader2 className="animate-spin text-emerald-600" size={24}/>
                       <div>
-                        <h4 className="text-emerald-600 font-black tracking-widest text-xs">EMITIENDO EXENTAS...</h4>
-                        <p className="text-[10px] text-slate-500 uppercase mt-0.5">RUT: <span className="text-slate-700">{progresoRobot.rutActual || "Cargando..."}</span></p>
+                        <h4 className="text-emerald-600 font-semibold text-xs">EMITIENDO EXENTAS...</h4>
+                        <p className="text-xs text-slate-500 mt-0.5">RUT: <span className="text-slate-700">{progresoRobot.rutActual || "Cargando..."}</span></p>
                       </div>
                     </div>
                     <div className="flex items-center gap-4">
                       <div className="text-right">
-                        <p className="text-2xl font-black text-slate-900 italic tracking-tighter leading-none">{progresoRobot.actual} / {progresoRobot.total}</p>
-                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
+                        <p className="text-2xl font-semibold text-slate-900 tracking-tight leading-none">{progresoRobot.actual} / {progresoRobot.total}</p>
+                        <p className="text-xs font-medium text-slate-500 mt-1">
                           Éxitos: <span className="text-emerald-600">{progresoRobot.exitos}</span> | Errores: <span className="text-red-500">{progresoRobot.errores}</span>
                         </p>
                       </div>
-                      <Button onClick={handleDetenerMasivo} variant="destructive" className="h-10 px-4 rounded-xl font-black uppercase tracking-widest shadow-lg shadow-red-500/20 hover:bg-red-600 transition-all text-xs">
+                      <Button onClick={handleDetenerMasivo} variant="destructive" className="h-10 px-4 rounded-xl font-semibold shadow-lg hover:bg-red-600 transition-all text-xs">
                         <X size={16} className="mr-1" /> Detener
                       </Button>
                     </div>
@@ -650,24 +650,24 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes del servicio</span>
+                  <span className="text-xs font-medium text-slate-500">Mes del servicio</span>
                   <select value={periodoServicio} onChange={(e) => cambiarServicio(e.target.value)} disabled={isBulkSubmitting}
-                    className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 outline-none focus:border-blue-500 disabled:opacity-50">
+                    className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 disabled:opacity-50">
                     {mesesServicio.map(m => <option key={m} value={m}>{textoMes(m)}</option>)}
                   </select>
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes de pago</span>
+                  <span className="text-xs font-medium text-slate-500">Mes de pago</span>
                   <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} disabled={isBulkSubmitting} compacto />
                 </div>
 
                 <div className="flex gap-4 mb-3 flex-shrink-0">
                   <div className="flex-1 bg-emerald-900/10 border border-emerald-500/30 rounded-xl p-3 flex flex-col items-center justify-center border-dashed cursor-pointer hover:bg-emerald-900/20 transition-all" onClick={() => fileInputRef.current?.click()}>
                     <UploadCloud size={20} className="text-emerald-600 mb-1" />
-                    <span className="text-[10px] font-bold text-slate-900 uppercase tracking-widest">Subir Excel / CSV</span>
+                    <span className="text-xs font-bold text-slate-900">Subir Excel / CSV</span>
                     <Input ref={fileInputRef} type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" disabled={isBulkSubmitting}/>
                   </div>
                   <div className="flex-1 bg-slate-50/50 border border-[#efe8dd] rounded-xl p-3 flex flex-col items-center justify-center cursor-pointer hover:bg-slate-100 transition-all" onClick={addEmptyRow}>
                     <Plus size={20} className="text-slate-500 mb-1" />
-                    <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">Añadir Fila Manual</span>
+                    <span className="text-xs font-bold text-slate-600">Añadir Fila Manual</span>
                   </div>
                 </div>
 
@@ -677,12 +677,12 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                       <table className="w-full text-left min-w-[800px]">
                         <thead className="bg-slate-50 border-b border-[#efe8dd]">
                           <tr>
-                            <th className="px-4 py-3 text-[10px] font-black text-emerald-500 uppercase tracking-widest whitespace-nowrap"><Search size={10} className="inline mr-1"/> CRM</th>
-                            <th className="px-4 py-3 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">RUT / Cliente</th>
-                            <th className="px-4 py-3 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">Correo</th>
-                            <th className="px-4 py-3 text-[10px] font-black text-slate-500 uppercase tracking-widest whitespace-nowrap">Concepto</th>
-                            <th className="px-4 py-3 text-[10px] font-black text-emerald-600 uppercase tracking-widest whitespace-nowrap text-right">Exento</th>
-                            <th className="px-4 py-3 text-[10px] font-black text-slate-500 uppercase tracking-widest text-center whitespace-nowrap">Acción</th>
+                            <th className="px-4 py-3 text-xs font-semibold text-emerald-500 whitespace-nowrap"><Search size={10} className="inline mr-1"/> CRM</th>
+                            <th className="px-4 py-3 text-xs font-medium text-slate-500 whitespace-nowrap">RUT / Cliente</th>
+                            <th className="px-4 py-3 text-xs font-medium text-slate-500 whitespace-nowrap">Correo</th>
+                            <th className="px-4 py-3 text-xs font-medium text-slate-500 whitespace-nowrap">Concepto</th>
+                            <th className="px-4 py-3 text-xs font-semibold text-emerald-600 whitespace-nowrap text-right">Exento</th>
+                            <th className="px-4 py-3 text-xs font-medium text-slate-500 text-center whitespace-nowrap">Acción</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5 relative">
@@ -694,23 +694,23 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                                 <td className={`px-4 py-1.5 relative ${activeRowIndex === absoluteIndex ? 'z-50' : 'z-0'}`}>
                                   <div className="flex items-center gap-2">
                                     <Search size={12} className={`absolute left-6 transition-colors z-20 ${activeRowIndex === absoluteIndex ? 'text-emerald-600' : 'text-slate-400'}`} />
-                                    <Input value={row.searchQuery !== undefined ? row.searchQuery : row.rut} onChange={(e) => handleBulkSearchChange(absoluteIndex, e.target.value)} onFocus={() => setActiveRowIndex(absoluteIndex)} onBlur={() => setTimeout(() => setActiveRowIndex(null), 250)} className={`h-9 pl-7 bg-slate-50 border-[#efe8dd] hover:border-[#e5ddd0] focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/50 text-[10px] font-bold rounded-lg shadow-none uppercase transition-all relative z-10 ${activeRowIndex === absoluteIndex ? 'text-emerald-700' : 'text-slate-600 font-mono'}`} placeholder="BUSCAR..." disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} />
+                                    <Input value={row.searchQuery !== undefined ? row.searchQuery : row.rut} onChange={(e) => handleBulkSearchChange(absoluteIndex, e.target.value)} onFocus={() => setActiveRowIndex(absoluteIndex)} onBlur={() => setTimeout(() => setActiveRowIndex(null), 250)} className={`h-9 pl-7 bg-slate-50 border-[#efe8dd] hover:border-[#e5ddd0] focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/50 text-xs font-bold rounded-lg shadow-none transition-all relative z-10 ${activeRowIndex === absoluteIndex ? 'text-emerald-700' : 'text-slate-600 font-mono'}`} placeholder="BUSCAR..." disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} />
                                   </div>
                                   {activeRowIndex === absoluteIndex && (row.searchQuery || row.rut)?.length >= 2 && !isOmitted && (
                                     <div className="absolute top-[calc(100%+4px)] left-4 w-[300px] bg-slate-100 border border-emerald-500/30 rounded-lg shadow-2xl overflow-hidden z-[999]">
                                       {allClientes.filter(c => cleanStr(c.razon_social||c.razonSocial).includes(cleanStr(row.searchQuery||row.rut)) || cleanRut(c.rut_encrypted||c.rut).includes(cleanRut(row.searchQuery||row.rut))).slice(0, 4).map((c, i) => (
                                         <div key={i} onMouseDown={() => applyClientToRow(absoluteIndex, c)} className="px-4 py-2.5 hover:bg-emerald-500/20 cursor-pointer border-b border-[#efe8dd] text-left group/item flex flex-col">
-                                          <span className="font-bold text-xs text-slate-900 uppercase group-hover/item:text-emerald-600">{formatData(c.razon_social||c.razonSocial)}</span>
-                                          <span className="text-[10px] font-mono text-emerald-500/70">{formatRutSimple(c.rut_encrypted||c.rut)}</span>
+                                          <span className="font-bold text-xs text-slate-900 group-hover/item:text-emerald-600">{formatData(c.razon_social||c.razonSocial)}</span>
+                                          <span className="text-xs font-mono text-emerald-500/70">{formatRutSimple(c.rut_encrypted||c.rut)}</span>
                                         </div>
                                       ))}
                                     </div>
                                   )}
                                 </td>
-                                <td className="px-3 py-1.5"><Input value={row.rut} readOnly className="h-9 bg-transparent border-transparent text-[10px] font-mono font-bold text-emerald-600 rounded-lg shadow-none uppercase transition-all" /></td>
-                                <td className="px-3 py-1.5"><Input value={row.contacto} onChange={(e) => updateBulkRow(absoluteIndex, 'contacto', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-medium text-slate-600 rounded-lg" placeholder="EMAIL@..." disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
-                                <td className="px-3 py-1.5"><Input value={formatData(row.plan)} onChange={(e) => updateBulkRow(absoluteIndex, 'plan', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-bold text-slate-600 rounded-lg" placeholder="CONCEPTO" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
-                                <td className="px-3 py-1.5 text-right"><Input {...campoMonto(row.precio, (v) => updateBulkRow(absoluteIndex, 'precio', v))} className="h-9 w-20 ml-auto bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[11px] font-mono font-bold text-emerald-600 text-right rounded-lg" placeholder="0" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
+                                <td className="px-3 py-1.5"><Input value={row.rut} readOnly className="h-9 bg-transparent border-transparent text-xs font-mono font-bold text-emerald-600 rounded-lg shadow-none transition-all" /></td>
+                                <td className="px-3 py-1.5"><Input value={row.contacto} onChange={(e) => updateBulkRow(absoluteIndex, 'contacto', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-medium text-slate-600 rounded-lg" placeholder="EMAIL@..." disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
+                                <td className="px-3 py-1.5"><Input value={formatData(row.plan)} onChange={(e) => updateBulkRow(absoluteIndex, 'plan', e.target.value)} className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-bold text-slate-600 rounded-lg" placeholder="CONCEPTO" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
+                                <td className="px-3 py-1.5 text-right"><Input {...campoMonto(row.precio, (v) => updateBulkRow(absoluteIndex, 'precio', v))} className="h-9 w-20 ml-auto bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-mono font-bold text-emerald-600 text-right rounded-lg" placeholder="0" disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted} /></td>
                                 <td className="px-4 py-1.5 text-center">
                                   {row.estado === 'completado' ? <CheckCircle2 className="text-emerald-500 inline" size={18} /> : row.estado === 'procesando' ? <Loader2 className="animate-spin text-blue-600 inline" size={18} /> : <button onClick={() => toggleSkipRow(absoluteIndex)} disabled={isBulkSubmitting} className={`p-1.5 rounded-md transition-all ${isOmitted ? 'bg-gray-500/20 text-slate-400 hover:text-slate-900' : 'bg-red-500/10 text-red-500 hover:bg-red-500/20'}`} title={isOmitted ? "Activar" : "Omitir"}><X size={14} className={isOmitted ? 'rotate-45 transition-transform' : 'transition-transform'} /></button>}
                                 </td>
@@ -722,14 +722,14 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
                     </div>
 
                     <div className="absolute bottom-0 left-0 right-0 h-14 bg-zinc-950/90 border-t border-[#efe8dd] flex items-center justify-between px-4 z-40">
-                      <span className="text-[10px] text-slate-500 uppercase font-black tracking-widest">
+                      <span className="text-xs text-slate-500 font-medium">
                         Total Filas: <span className="text-slate-700">{bulkRows.length}</span> | Activas: <span className="text-emerald-600">{bulkRows.filter(r => r.estado === 'pendiente').length}</span>
                       </span>
                       {totalPages > 1 && (
                         <div className="flex items-center gap-2">
-                          <Button variant="outline" size="sm" onClick={goToPrevPage} disabled={currentPage === 1 || isBulkSubmitting} className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-7 text-[10px] px-3"><ChevronLeft size={14} className="mr-1"/> Ant</Button>
-                          <span className="text-[10px] font-mono text-slate-500">Pág {currentPage} de {totalPages}</span>
-                          <Button variant="outline" size="sm" onClick={goToNextPage} disabled={currentPage === totalPages || isBulkSubmitting} className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-7 text-[10px] px-3">Sig <ChevronRight size={14} className="ml-1"/></Button>
+                          <Button variant="outline" size="sm" onClick={goToPrevPage} disabled={currentPage === 1 || isBulkSubmitting} className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-7 text-xs px-3"><ChevronLeft size={14} className="mr-1"/> Ant</Button>
+                          <span className="text-xs font-mono text-slate-500">Pág {currentPage} de {totalPages}</span>
+                          <Button variant="outline" size="sm" onClick={goToNextPage} disabled={currentPage === totalPages || isBulkSubmitting} className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-7 text-xs px-3">Sig <ChevronRight size={14} className="ml-1"/></Button>
                         </div>
                       )}
                     </div>
@@ -740,13 +740,13 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
           </div>
 
           <div className="flex gap-4 pt-4 mt-2 border-t border-[#efe8dd] flex-shrink-0 relative z-20">
-            <Button type="button" onClick={() => setIsOpen(false)} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-500 uppercase font-black text-[11px] tracking-widest h-10 rounded-xl transition-all">Cerrar</Button>
+            <Button type="button" onClick={() => setIsOpen(false)} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-500 font-semibold text-xs h-10 rounded-xl transition-all">Cerrar</Button>
             {activeTab === TABS.UNICA ? (
-              <Button onClick={handleSubmitUnica} disabled={!empresaEfectiva || isSubmitting} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[11px] tracking-widest h-10 rounded-xl shadow-lg shadow-emerald-600/20 transition-all">
+              <Button onClick={handleSubmitUnica} disabled={!empresaEfectiva || isSubmitting} className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-10 rounded-xl shadow-lg transition-all">
                 {isSubmitting ? 'Procesando...' : 'Emitir Exenta Individual'}
               </Button>
             ) : (
-              <Button onClick={handleBulkSubmit} disabled={isBulkSubmitting || bulkRows.filter(r => r.estado === 'pendiente').length === 0} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[11px] tracking-widest h-10 rounded-xl shadow-lg shadow-emerald-600/20 transition-all">
+              <Button onClick={handleBulkSubmit} disabled={isBulkSubmitting || bulkRows.filter(r => r.estado === 'pendiente').length === 0} className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-10 rounded-xl shadow-lg transition-all">
                 {isBulkSubmitting ? 'Emitiendo en Lote...' : 'Iniciar Motor Masivo'}
               </Button>
             )}

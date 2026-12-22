@@ -45,7 +45,7 @@ function Tabla({ titulo, nota, filas, clave, nombre }) {
         {nota && <p className="mt-0.5 text-[12px] text-slate-500">{nota}</p>}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] border-collapse text-left">
+        <table className="fija-primera w-full min-w-[760px] border-collapse text-left">
           <thead className="bg-slate-50">
             <tr className="text-[12px] text-slate-500">
               <th className="py-2 pl-4 pr-2 font-medium">{nombre}</th>
@@ -81,7 +81,7 @@ function UltimasVisitas({ visitas }) {
           <li key={i} className="grid grid-cols-[110px_1fr_auto] items-center gap-3 px-4 py-1.5 text-[13px]">
             <span className="tabular-nums text-slate-500">{fechaHora(v.hora)}</span>
             <span className="min-w-0 truncate text-slate-800">{v.canal}{v.ubicacion ? <span className="text-slate-500"> · {v.ubicacion}</span> : null}</span>
-            <span className={`whitespace-nowrap text-[12px] ${v.contratar ? 'font-medium text-[#188a3e]' : 'text-slate-400'}`}>
+            <span className={`whitespace-nowrap text-[12px] ${v.contratar ? 'font-medium text-[#15803f]' : 'text-slate-400'}`}>
               {v.contratar ? 'Apretó «Contratar»' : 'Solo miró'}
             </span>
           </li>
@@ -100,7 +100,7 @@ function Solicitudes({ solicitudes, onMarcar, marcando }) {
         <p className="mt-0.5 text-[12px] text-slate-500">Si una fue una prueba del equipo, márcala con «No contar» y sale del embudo.</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-left">
+        <table className="fija-primera w-full min-w-[640px] border-collapse text-left">
           <tbody>
             {solicitudes.map((s) => (
               <tr key={s.id} className={`border-t border-[#f5f0e8] text-[13px] first:border-t-0 ${s.interna ? 'text-slate-400' : ''}`}>
@@ -162,14 +162,14 @@ export default function EmbudoOv() {
             const v = f(); const activo = v.desde === rango.desde && v.hasta === rango.hasta;
             return (
               <button key={nombre} type="button" onClick={() => setRango(v)}
-                className={`px-2.5 py-1 ${activo ? 'bg-[#1fa34a] text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>{nombre}</button>
+                className={`px-2.5 py-1 ${activo ? 'bg-[#15803f] text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>{nombre}</button>
             );
           })}
         </div>
         <span className="ml-1">Período</span>
-        <div className="w-36"><input type="date" value={rango.desde} onChange={(e) => setRango((x) => ({ ...x, desde: e.target.value }))} className={inputCls} aria-label="Desde" /></div>
+        <div className="min-w-0 flex-1 md:flex-none md:w-40"><input type="date" value={rango.desde} onChange={(e) => setRango((x) => ({ ...x, desde: e.target.value }))} className={inputCls} aria-label="Desde" /></div>
         <span>al</span>
-        <div className="w-36"><input type="date" value={rango.hasta} onChange={(e) => setRango((x) => ({ ...x, hasta: e.target.value }))} className={inputCls} aria-label="Hasta" /></div>
+        <div className="min-w-0 flex-1 md:flex-none md:w-40"><input type="date" value={rango.hasta} onChange={(e) => setRango((x) => ({ ...x, hasta: e.target.value }))} className={inputCls} aria-label="Hasta" /></div>
         <button type="button" onClick={cargar} className="rounded-md p-1 text-slate-500 hover:bg-slate-100" title="Actualizar" aria-label="Actualizar">
           <RefreshCw size={14} className={cargando ? 'animate-spin' : ''} />
         </button>

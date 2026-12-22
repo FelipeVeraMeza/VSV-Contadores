@@ -81,9 +81,9 @@ export function CabeceraProspecto({
       <div className="flex items-center gap-1 px-4 pt-3">
         <button onClick={onAnterior} disabled={!onAnterior} className={BTN_CHICO} aria-label="Anterior" title="Anterior (←)"><ChevronLeft size={14} /></button>
         <button onClick={onSiguiente} disabled={!onSiguiente} className={BTN_CHICO} aria-label="Siguiente" title="Siguiente (→)"><ChevronRight size={14} /></button>
-        {posicion && <span className="text-[11px] text-slate-500 ml-1">{posicion}</span>}
+        {posicion && <span className="text-xs text-slate-500 ml-1">{posicion}</span>}
         <span className="flex-1" />
-        <span className="hidden sm:inline text-[11px] text-slate-400 mr-2">Atajos: ← → · W WhatsApp · R registrar · N nota</span>
+        <span className="hidden sm:inline text-xs text-slate-400 mr-2">Atajos: ← → · W WhatsApp · R registrar · N nota</span>
         <button onClick={onEditar} className={`${BTN_CHICO} ${editando ? 'border-[#199b4d] text-[#147a3d]' : ''}`} title="Editar datos"><Pencil size={12} /> Datos</button>
         <button onClick={onEliminar} className={BTN_CHICO} title="Enviar a la papelera"><Trash2 size={12} /></button>
         <button onClick={onClose} className={BTN_CHICO} aria-label="Cerrar" title="Cerrar (Esc)"><X size={14} /></button>
@@ -106,10 +106,10 @@ export function CabeceraProspecto({
               <span>Entró {hace(data.createdAt)} por {data.origen || '—'}{data.campana ? ` · ${data.campana}` : ''}</span>
             </p>
             <div className="mt-1 flex flex-wrap gap-1.5">
-              {pareceApodo(nombre) && <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5">Falta el nombre real: pídeselo</span>}
-              {resumen?.respondioSinAtender && <span className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-1.5 py-0.5">Escribió {hace(resumen.ultimaRespuestaAt)} y nadie le contestó</span>}
-              {resumen?.esCliente && <span className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-1.5 py-0.5 inline-flex items-center gap-1"><Building2 size={11} /> Su número ya es de un cliente</span>}
-              {data.referidoPor && <span className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5">Referido por {data.referidoPor}</span>}
+              {pareceApodo(nombre) && <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5">Falta el nombre real: pídeselo</span>}
+              {resumen?.respondioSinAtender && <span className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-1.5 py-0.5">Escribió {hace(resumen.ultimaRespuestaAt)} y nadie le contestó</span>}
+              {resumen?.esCliente && <span className="text-xs text-sky-800 bg-sky-50 border border-sky-200 rounded-md px-1.5 py-0.5 inline-flex items-center gap-1"><Building2 size={11} /> Su número ya es de un cliente</span>}
+              {data.referidoPor && <span className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-1.5 py-0.5">Referido por {data.referidoPor}</span>}
             </div>
           </div>
         </div>
@@ -193,7 +193,7 @@ export function ProximoPaso({ personaId, acciones, onCambio, onCompletar, onBorr
         <ul className="mb-2 space-y-1">
           {pendientes.map((a) => (
             <li key={a.id} className="flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1.5 group">
-              <button onClick={() => onCompletar?.(a)} title="Marcar hecho" aria-label="Marcar hecho" className="text-slate-400 hover:text-[#199b4d]"><Check size={15} /></button>
+              <button onClick={() => onCompletar?.(a)} title="Marcar hecho" aria-label="Marcar hecho" className="text-slate-400 hover:text-[#15803f]"><Check size={15} /></button>
               <span className="text-[13px] text-slate-800 flex-1 truncate">{a.titulo || a.tipo}</span>
               {a.fechaHora && <span className={`text-[12px] tabular-nums ${new Date(a.fechaHora) < new Date() ? 'text-rose-700' : 'text-slate-500'}`}>
                 {new Date(a.fechaHora).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}
@@ -230,7 +230,7 @@ export function ConversacionWhatsapp({ personaId, sessionId }) {
   return (
     <section className="bg-white border border-[#efe8dd] rounded-xl">
       <button onClick={() => setAbierto((v) => !v)} className="w-full px-3 py-2 flex items-center gap-1.5 text-left">
-        <MessageCircle size={14} className="text-[#199b4d]" />
+        <MessageCircle size={14} className="text-emerald-600" />
         <span className="text-[13px] font-semibold text-slate-900">Conversación de WhatsApp</span>
         <span className="text-[12px] text-slate-500">{d.mensajes.length ? `${d.mensajes.length} mensajes` : ''}</span>
         <span className="ml-auto text-[12px] text-slate-500">{abierto ? 'Ocultar' : 'Ver'}</span>
@@ -243,7 +243,7 @@ export function ConversacionWhatsapp({ personaId, sessionId }) {
                 <div key={m.id} className={`flex ${m.direccion === 'out' ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[80%] rounded-lg px-2.5 py-1.5 text-[13px] leading-snug shadow-sm ${m.direccion === 'out' ? 'bg-[#dcf5e3] text-slate-900' : 'bg-white text-slate-900'}`}>
                     <p className="whitespace-pre-wrap break-words">{m.cuerpo || <span className="italic text-slate-500">[{m.tipo || 'adjunto'}]</span>}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5 text-right">{m.es_ia && <Bot size={10} className="inline -mt-0.5 mr-0.5" />}{new Date(m.at).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                    <p className="text-xs text-slate-500 mt-0.5 text-right">{m.es_ia && <Bot size={10} className="inline -mt-0.5 mr-0.5" />}{new Date(m.at).toLocaleString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                   </div>
                 </div>
               ))}
@@ -319,9 +319,9 @@ export function LineaDeTiempo({ data, acciones, onNota, onEditarNota, onBorrarNo
           return (
             <li key={x.k} className="ml-4 group">
               <span className="absolute -left-[9px] mt-0.5 h-[18px] w-[18px] rounded-full bg-white border border-[#efe8dd] flex items-center justify-center text-slate-500"><I size={10} /></span>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 {new Date(x.at).toLocaleString('es-CL', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                {x.quien && x.tipo !== 'estado' ? ` · ${x.quien}` : ''}{x.ia && <span className="ml-1 text-violet-700 font-medium">IA</span>}
+                {x.quien && x.tipo !== 'estado' ? ` · ${x.quien}` : ''}{x.ia && <span className="ml-1 text-sky-700 font-medium">IA</span>}
                 {x.tipo === 'nota' && editando !== x.nota.id && (
                   <span className="ml-2 opacity-0 group-hover:opacity-100">
                     <button onClick={() => { setEditando(x.nota.id); setBorrador(x.nota.texto); }} className="text-slate-400 hover:text-slate-700 mr-1" aria-label="Editar nota"><Pencil size={11} /></button>

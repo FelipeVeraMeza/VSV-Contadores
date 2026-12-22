@@ -30,6 +30,7 @@ const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const TEL8 = (col) => `RIGHT(REGEXP_REPLACE(COALESCE(${col}, ''), '\\D', '', 'g'), 8)`;
 
 /** El WHERE de «lo que esta persona puede ver». Devuelve [sql, params]. */
+export { alcance as alcanceProspectos };
 function alcance(req, alias = 'p', params = []) {
   const where = [`${alias}.organizacion_id IS NOT DISTINCT FROM $${params.push(req.user?.organizacionId || null)}::uuid`];
   if (!esAdmin(req)) {

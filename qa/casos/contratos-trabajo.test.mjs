@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import * as L from '../../src/lib/contratosTrabajo.js';
 
 const HOY = '2026-12-16';
+// Los abonos y pagos van con la fecha REAL: el servicio no propone un abono de
+// más de 3 días antes del pedido, y con la fecha fija la suite se rompía sola.
+const HOY_REAL = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const trabajador = (x = {}) => ({
   ...L.TRABAJADOR_VACIO,
   nombres: 'Ana María', apellidoPaterno: 'Pérez', apellidoMaterno: 'Soto', rut: '12345678-5', fechaNacimiento: '1990-05-10',
@@ -112,7 +115,7 @@ describe('Solicitudes contra la base', () => {
     `INSERT INTO empresa (razon_social, rut_encrypted, rut_hash, email_corporativo, organizacion_id, activo, en_cartera)
      VALUES ($1, $2, $3, 'e@qa.cl', $4, true, true) RETURNING id`, [nombre, crypto.encrypt(rut), crypto.generateHash(rut), ORG]))[0].id;
   const empresaPedido = (rut, x = {}) => ({ rut, correo: 'rrhh@qa.cl', contacto: 'Juana Jefa', rutRepresentante: '11111111-1', ...x });
-  const abono = async (glosa, monto, fecha = HOY) => (await pg.sql(
+  const abono = async (glosa, monto, fecha = HOY_REAL) => (await pg.sql(
     `INSERT INTO movimientos_bancarios (id, empresa_id, banco, fecha, descripcion, documento, abono, estado)
      VALUES (gen_random_uuid(), $1, 'BCI', $2::date, $3, '1', $4, 'PENDIENTE') RETURNING id`, [ids.propia, fecha, glosa, monto]))[0].id;
   const deps = () => ({
@@ -265,7 +268,7 @@ describe('Solicitudes contra la base', () => {
     assert.match(m.nota_conciliacion, /^Contratos de trabajo de CONSTRUCTORA ROBLE SPA/);
     const pagadas = await pg.sql(`SELECT pago_via, medio_pago, pagado_at::text FROM rrhh_solicitud_contrato WHERE movimiento_id = $1`, [mov]);
     assert.equal(pagadas.length, 2);
-    assert.ok(pagadas.every((x) => x.pago_via === 'manual' && x.medio_pago === 'transferencia' && x.pagado_at === HOY));
+    assert.ok(pagadas.every((x) => x.pago_via === 'manual' && x.medio_pago === 'transferencia' && x.pagado_at === HOY_REAL));
     ids.mov = mov; ids.sinNombre = sinNombre;
   });
 

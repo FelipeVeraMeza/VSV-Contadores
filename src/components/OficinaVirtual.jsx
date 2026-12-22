@@ -34,7 +34,7 @@ export default function OficinaVirtual() {
     <div className="flex h-full flex-col gap-3">
       <div className="flex flex-shrink-0 flex-wrap items-baseline justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-lg font-semibold text-slate-900 md:text-xl">Oficina virtual · {info.titulo}</h1>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Oficina virtual · {info.titulo}</h1>
           <p className="text-[12px] text-slate-500">{info.sub}</p>
         </div>
         {!info.sinLanding && <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Abrir la landing <ExternalLink size={11} /></a>}

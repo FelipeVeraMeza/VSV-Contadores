@@ -134,9 +134,9 @@ const Dato = ({ d }) => (
 const Cifra = ({ m }) => {
     const cuerpo = (<>
         <span className="block text-[12px] text-slate-500 truncate group-hover:text-slate-700">{m.label}</span>
-        <span className={`block text-[14px] tabular-nums whitespace-nowrap ${m.fuerte ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{m.valor}</span>
+        <span className={`block text-[14px] tabular-nums ${m.fuerte ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{m.valor}</span>
     </>);
-    const cls = 'block w-full text-left px-5 py-2.5 border-b border-[#f5f0e8]';
+    const cls = 'block w-full min-w-0 overflow-hidden text-left px-4 xl:px-5 py-2.5 border-b border-[#f5f0e8]';
     return m.onClick ? (
         <button type="button" onClick={m.onClick} title={[m.ayuda, 'Ver los clientes de mayor a menor'].filter(Boolean).join(' · ')}
             className={`${cls} hover:bg-slate-50 group`}>{cuerpo}</button>
@@ -170,7 +170,7 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                     </span>
                     {titulo}
                     {actualizado && !cargando && (
-                        <span className="text-[11px] font-normal text-slate-400" title="Hora en que se trajeron estas cifras">actualizado {horaCorta(actualizado)}</span>
+                        <span className="text-xs font-normal text-slate-400" title="Hora en que se trajeron estas cifras">actualizado {horaCorta(actualizado)}</span>
                     )}
                 </h2>
                 <button type="button" onClick={onAbrir}
@@ -198,9 +198,9 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                 ) : (
                 /* AVANCE + ETAPAS: una sola tarjeta, el mes de un vistazo. */
                 <Caja>
-                    <div className="grid divide-x divide-[#f5f0e8]"
-                        style={{ gridTemplateColumns: `minmax(0,1.6fr) repeat(${datos.length}, minmax(0,1fr))` }}>
-                        <div className="px-5 py-3 min-w-0">
+                    <div className="grid grid-cols-2 md:[grid-template-columns:var(--cols)] md:divide-x divide-[#f5f0e8]"
+                        style={{ '--cols': `minmax(0,1.6fr) repeat(${datos.length}, minmax(0,1fr))` }}>
+                        <div className="col-span-2 md:col-span-1 px-4 md:px-5 py-3 min-w-0">
                             <div className="flex items-baseline justify-between gap-2">
                                 {avance.total > 0 ? (
                                     <p className="text-[13px] text-slate-600 truncate">
@@ -213,13 +213,13 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                                 )}
                                 {avance.total > 0 && <span className="text-[12px] text-slate-500 tabular-nums">{pct}%</span>}
                             </div>
-                            <div className="mt-2"><Barra valor={avance.cerradas} total={avance.total} color="bg-[#199b4d]" /></div>
+                            <div className="mt-2"><Barra valor={avance.cerradas} total={avance.total} color="bg-emerald-600" /></div>
                         </div>
                         {datos.map(d => <Dato key={d.label} d={d} />)}
                     </div>
 
-                    <ol className="grid border-t border-[#f5f0e8] divide-x divide-[#f5f0e8]"
-                        style={{ gridTemplateColumns: `repeat(${etapas.length}, minmax(0,1fr))` }}>
+                    <ol className="grid grid-cols-3 md:[grid-template-columns:var(--cols)] border-t border-[#f5f0e8] md:divide-x divide-[#f5f0e8]"
+                        style={{ '--cols': `repeat(${etapas.length}, minmax(0,1fr))` }}>
                         {etapas.map(e => (
                             <li key={e.id} className="min-w-0">
                                 <button type="button" onClick={e.onClick} disabled={!e.n}
@@ -258,8 +258,8 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                 <Caja titulo="Por resolver"
                     extra={pendientes.length ? (
                         <span className="inline-flex items-center gap-1.5">
-                            {urgentes > 0 && <span className="rounded-full bg-red-50 text-red-700 px-2 py-0.5 text-[11px]">{urgentes} urgente{urgentes === 1 ? '' : 's'}</span>}
-                            <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-[11px] tabular-nums">{pendientes.length}</span>
+                            {urgentes > 0 && <span className="rounded-full bg-red-50 text-red-700 px-2 py-0.5 text-xs">{urgentes} urgente{urgentes === 1 ? '' : 's'}</span>}
+                            <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-xs tabular-nums">{pendientes.length}</span>
                         </span>
                     ) : null}>
                     {pendientes.length ? <ul>{pendientes.map(p => <Pendiente key={p.id} p={p} />)}</ul> : (
@@ -275,13 +275,13 @@ export const ResumenMes = ({ icono: Icono, titulo, onAbrir, cargando, actualizad
                             {responsables.map(r => (
                                 <li key={r.id}>
                                     <button type="button" onClick={() => onResponsable(r.id)}
-                                        className="group w-full grid grid-cols-[1.5rem_9rem_1fr_3.5rem_1rem] items-center gap-3 px-5 py-1.5 text-left hover:bg-slate-50">
-                                        <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-semibold ${
+                                        className="group w-full grid grid-cols-[1.5rem_minmax(0,1.2fr)_1fr_3.5rem_1rem] md:grid-cols-[1.5rem_9rem_1fr_3.5rem_1rem] items-center gap-3 px-4 md:px-5 py-1.5 text-left hover:bg-slate-50">
+                                        <span className={`h-6 w-6 rounded-full flex items-center justify-center text-xs font-semibold ${
                                             r.id === 'sin' ? 'bg-slate-100 text-slate-400' : 'bg-emerald-50 text-emerald-700'}`}>
                                             {r.id === 'sin' ? '–' : iniciales(r.nombre)}
                                         </span>
                                         <span className={`text-[13px] truncate ${r.id === 'sin' ? 'text-slate-500' : 'text-slate-800'}`} title={r.nombre}>{r.nombre}</span>
-                                        <Barra valor={r.cerradas} total={r.total} color="bg-[#199b4d]" />
+                                        <Barra valor={r.cerradas} total={r.total} color="bg-emerald-600" />
                                         <span className="text-[12px] text-right tabular-nums text-slate-600">{r.cerradas} de {r.total}</span>
                                         <ChevronRight size={14} className="text-slate-300 group-hover:text-slate-600" />
                                     </button>

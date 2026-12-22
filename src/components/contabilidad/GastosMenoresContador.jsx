@@ -88,8 +88,8 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efe8dd] px-5 py-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <FileSpreadsheet className="h-4 w-4 text-[#199b4d]" />{envio.archivo || 'Planilla'}
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${ESTADO[envio.estado]}`}>{envio.estado}</span>
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />{envio.archivo || 'Planilla'}
+            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ring-1 ${ESTADO[envio.estado]}`}>{envio.estado}</span>
           </p>
           <p className="text-xs text-slate-500">
             {envio.cantidad} gasto{envio.cantidad === 1 ? '' : 's'} por <span className="font-semibold tabular-nums text-slate-800">{clp(envio.total)}</span>
@@ -102,7 +102,7 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
           <div className="flex flex-wrap gap-1.5">
             {envio.adjuntos.map((a) => (
               <button key={a.id} onClick={() => abrirAdjunto(a)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
                 <Paperclip className="h-3 w-3" />{a.nombre}
               </button>
             ))}
@@ -111,8 +111,8 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
       </header>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+        <table className="tarjetas w-full text-xs">
+          <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               <th className="px-3 py-2">Fecha</th><th className="px-3 py-2">Proveedor</th><th className="px-3 py-2">RUT</th>
               <th className="px-3 py-2">Concepto</th><th className="px-3 py-2">Respaldo</th>
@@ -140,7 +140,7 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
                       <span>{g.cuentaFinal || g.cuentaPropuesta} · {nombreCuenta[g.cuentaFinal || g.cuentaPropuesta] || ''}</span>
                     )}
                     {pendiente && g.cuentaPropuesta === cuentaSinRespaldo && (
-                      <span className="mt-0.5 block text-[10px] text-amber-700">Propuesta: rechazado tributario (sin respaldo)</span>
+                      <span className="mt-0.5 block text-xs text-amber-700">Propuesta: rechazado tributario (sin respaldo)</span>
                     )}
                   </td>
                 </tr>
@@ -161,7 +161,7 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
             </label>
           </div>
           {previa.length > 0 && (
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
               <p className="mb-1 font-semibold text-slate-700">Se va a contabilizar (sin IVA: sin factura no hay crédito fiscal)</p>
               {previa.map((a) => {
                 const porCuenta = a.lineas.filter((l) => l.debe > 0).reduce((acc, l) => { acc[l.cuenta] = (acc[l.cuenta] || 0) + l.debe; return acc; }, {});
@@ -180,7 +180,7 @@ function Envio({ envio, cuentas, contrapartidas, cuentaSinRespaldo, sessionId, o
               <XCircle className="h-3.5 w-3.5" />Rechazar
             </button>
             <button onClick={autorizar} disabled={trabajando || !contrapartida}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#199b4d] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#147a3d] disabled:opacity-50">
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
               {trabajando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}Autorizar y contabilizar
             </button>
           </div>
@@ -215,13 +215,13 @@ export default function GastosMenoresContador({ empresaId }) {
         <div className="flex rounded-xl border border-[#efe8dd] bg-white p-1 text-xs font-bold">
           {[['pendiente', 'Por revisar'], ['todos', 'Todas']].map(([k, t]) => (
             <button key={k} onClick={() => setEstado(k)}
-              className={`rounded-lg px-3 py-1.5 ${estado === k ? 'bg-[#199b4d] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t}</button>
+              className={`rounded-lg px-3 py-1.5 ${estado === k ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t}</button>
           ))}
         </div>
       </div>
 
       {!datos ? (
-        <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-[#199b4d]" /></div>
+        <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-emerald-600" /></div>
       ) : datos.error ? (
         <div role="alert" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <AlertTriangle className="h-4 w-4" />{datos.error}

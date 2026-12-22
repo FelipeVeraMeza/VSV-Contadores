@@ -19,7 +19,7 @@ function Cifra({ titulo, valor, nota }) {
     <div className="bg-white rounded-xl border border-[#efe8dd] px-4 py-3">
       <p className="text-[12px] text-slate-500">{titulo}</p>
       <p className="text-[22px] font-semibold text-slate-900 tabular-nums leading-tight mt-0.5">{valor}</p>
-      {nota && <p className="text-[11px] text-slate-500 mt-0.5">{nota}</p>}
+      {nota && <p className="text-xs text-slate-500 mt-0.5">{nota}</p>}
     </div>
   );
 }
@@ -40,7 +40,7 @@ function Barras({ filas, formato = (v) => v, detalle }) {
             <span className="text-[12px] text-slate-700 tabular-nums">{formato(f.valor)}</span>
           </span>
           {sobre === i && detalle && (
-            <span role="tooltip" className="absolute left-[150px] -top-7 z-10 bg-slate-900 text-white text-[11px] rounded-md px-2 py-1 whitespace-nowrap shadow">
+            <span role="tooltip" className="absolute left-[150px] -top-7 z-10 bg-slate-900 text-white text-xs rounded-md px-2 py-1 whitespace-nowrap shadow">
               {detalle(f)}
             </span>
           )}
@@ -72,7 +72,7 @@ function Tarjeta({ titulo, subtitulo, children, tabla }) {
 }
 
 const Tabla = ({ columnas, filas }) => (
-  <table className="w-full text-[12px]">
+  <table className="fija-primera w-full text-[12px]">
     <thead><tr className="text-left text-slate-500 border-b border-[#efe8dd]">{columnas.map((c) => <th key={c} className="py-1 pr-3 font-medium">{c}</th>)}</tr></thead>
     <tbody>{filas.map((f, i) => <tr key={i} className="border-b border-slate-100 last:border-0">{f.map((v, j) => <td key={j} className={`py-1 pr-3 ${j ? 'tabular-nums' : ''}`}>{v}</td>)}</tr>)}</tbody>
   </table>
@@ -103,7 +103,7 @@ export default function ResultadosProspectos({ sessionId }) {
         tabla={<Tabla columnas={['Mes', 'Entraron', 'Contactados', 'Propuesta', 'Ganados', 'Perdidos']}
           filas={meses.map((x) => [nombreMes(x.mes), x.nuevos, x.contactados, x.propuesta, x.ganados, x.perdidos])} />}>
         <div className="overflow-x-auto">
-          <table className="w-full text-[12px]">
+          <table className="fija-primera w-full text-[12px]">
             <thead><tr className="text-left text-slate-500 border-b border-[#efe8dd]">
               <th className="py-1 pr-3 font-medium">Mes</th><th className="py-1 pr-3 font-medium w-[40%]">Entraron</th>
               <th className="py-1 pr-3 font-medium">Contactados</th><th className="py-1 pr-3 font-medium">Propuesta</th><th className="py-1 pr-3 font-medium">Ganados</th>
@@ -146,7 +146,7 @@ export default function ResultadosProspectos({ sessionId }) {
           <Barras filas={(m.porEjecutivo || []).map((x) => ({ etiqueta: x.ejecutivo, valor: x.abiertos, ganados: x.ganados, total: x.total }))}
             detalle={(f) => `${f.valor} abiertos · ${f.ganados} ganados de ${f.total}`} />
         </Tarjeta>
-        <Tarjeta titulo="Lo que facturan los que se ganaron" subtitulo="Neto mensual del Cobro del Mes de sus empresas"
+        <Tarjeta titulo="Lo que facturan los que se ganaron" subtitulo="Neto mensual de Cobranza de sus empresas"
           tabla={<Tabla columnas={['Mes', 'Neto']} filas={(m.ingreso || []).map((x) => [nombreMes(x.mes), pesos(x.neto)])} />}>
           <Barras filas={(m.ingreso || []).map((x) => ({ etiqueta: nombreMes(x.mes), valor: x.neto }))} formato={pesos} detalle={(f) => `${f.etiqueta}: ${pesos(f.valor)} neto`} />
         </Tarjeta>

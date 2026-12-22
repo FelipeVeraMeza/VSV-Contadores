@@ -17,7 +17,7 @@ import {
 } from '@/lib/contratosTrabajo';
 
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
-const BOTON = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#199b4d] px-5 py-3 text-[15px] font-semibold text-white hover:bg-[#158240] disabled:opacity-50';
+const BOTON = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#15803f] px-5 py-3 text-[15px] font-semibold text-white hover:bg-[#126535] disabled:opacity-50';
 const SECUNDARIO = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[14px] font-medium text-slate-700 hover:bg-slate-50';
 const TARJETA = 'rounded-2xl border border-[#e8e2d6] bg-white p-5';
 const FALTAN = 'Faltan datos o hay algo por corregir. Lo marcamos en rojo.';
@@ -159,7 +159,7 @@ function TarjetaTrabajador({ n, t, errores = {}, abierta, onAbrir, onCambio, onQ
                     <div className="flex flex-wrap gap-2">
                       {DIAS.map((d) => (
                         <button key={d} type="button" onClick={() => alternarDia(d)} aria-pressed={t.dias.includes(d)}
-                          className={`rounded-full border px-3 py-1.5 text-[14px] ${t.dias.includes(d) ? 'border-[#199b4d] bg-[#199b4d] text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{d.slice(0, 3)}</button>
+                          className={`rounded-full border px-3 py-1.5 text-[14px] ${t.dias.includes(d) ? 'border-[#199b4d] bg-[#15803f] text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{d.slice(0, 3)}</button>
                       ))}
                     </div>
                   </Campo>
@@ -368,7 +368,7 @@ export default function FormularioContrato() {
           {paso !== 'listo' && (
             <ol className="mt-4 flex gap-2 text-[13px]" aria-label="Pasos">
               {[['empresa', '1. Empresa'], ['trabajadores', '2. Trabajadores'], ['revisar', '3. Revisar y enviar']].map(([p, l]) => (
-                <li key={p} className={`rounded-full px-3 py-1 ${paso === p ? 'bg-[#199b4d] text-white' : 'bg-white text-slate-500'}`}>{l}</li>
+                <li key={p} className={`rounded-full px-3 py-1 ${paso === p ? 'bg-[#15803f] text-white' : 'bg-white text-slate-500'}`}>{l}</li>
               ))}
             </ol>
           )}
@@ -499,7 +499,7 @@ export default function FormularioContrato() {
         {/* 4 · LISTO */}
         {paso === 'listo' && listo && (
           <section className={`${TARJETA} space-y-4 text-center`}>
-            <CheckCircle2 size={48} className="mx-auto text-[#199b4d]" aria-hidden />
+            <CheckCircle2 size={48} className="mx-auto text-[#15803f]" aria-hidden />
             <h2 className="text-xl font-semibold">¡Recibimos tu solicitud!</h2>
             <p className="text-[15px] text-slate-600">{listo.cantidad} contrato(s) para {listo.razonSocial}. Te escribimos a {empresa.correo} cuando estén listos.</p>
             <div className="rounded-lg bg-slate-50 p-4 text-left text-[14px]">

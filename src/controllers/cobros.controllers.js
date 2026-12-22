@@ -147,6 +147,12 @@ export const listarCobros = async (req, res) => {
                     COALESCE((SELECT SUM(a.monto) FROM cobro_abono a
                                WHERE a.cobro_id = cm.id), 0) AS monto_pagado,
                     (SELECT COUNT(*) FROM cobro_abono a WHERE a.cobro_id = cm.id)::int AS n_abonos,
+                    -- CÓMO QUEDÓ EL CORREO DE LA FACTURA (21-12-2026). Cobro del Mes
+                    -- y Envío de facturas son ahora una sola pantalla: el pago y el
+                    -- envío van en la misma fila. La fecha se guarda en UTC sin zona.
+                    CASE WHEN cf.id IS NOT NULL THEN json_build_object(
+                        'estado', cf.estado, 'motivo', cf.motivo, 'correo', cf.correo,
+                        'fecha', (cf.fecha AT TIME ZONE 'UTC'), 'datos', cf.datos) END AS correo_envio,
                     -- El plan de ESTE cobro (28-10-2026); sin plan = puntual o anterior.
                     e.razon_social, COALESCE(pc.nombre, p.nombre) AS plan,
                     (cm.empresa_plan_id IS NULL) AS sin_plan,
@@ -224,6 +230,9 @@ export const listarCobros = async (req, res) => {
              LEFT JOIN plan p ON p.id = e.plan_id
              LEFT JOIN empresa_plan epc ON epc.id = cm.empresa_plan_id
              LEFT JOIN plan pc ON pc.id = epc.plan_id
+             -- El folio es único en correos_facturas: no duplica filas.
+             LEFT JOIN correos_facturas cf ON cf.folio = TRIM(cm.folio)
+                   AND cf.organizacion_id IS NOT DISTINCT FROM cm.organizacion_id
              ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
              ORDER BY e.razon_social ASC`,
             params
@@ -245,6 +254,7 @@ export const listarCobros = async (req, res) => {
                 // buscador de la pantalla filtra por él y SQL no puede verlo.
                 rut: (() => { try { return decrypt(r.rut_encrypted) || ''; } catch { return ''; } })(),
                 correo: r.email_corporativo || '',
+                correoEnvio: r.correo_envio || null,
                 // Representante legal y demás personas asociadas, para que buscar
                 // por el nombre de un contacto encuentre el cobro de su empresa.
                 nombreRep: r.nombre_rep || '',
@@ -2520,7 +2530,7 @@ export const cambiarPlanDesdeCobro = async (req, res) => {
                   WHERE id = $1`,
                 [cobro.empresa_id, planId, precio]);
         }
-        const motivo = `Cambio desde Cobro del Mes · ${tramo ? `tramo ${tramo}` : 'sin tramo'}`
+        const motivo = `Cambio desde Cobranza · ${tramo ? `tramo ${tramo}` : 'sin tramo'}`
                      + (inferido ? '' : ' (el precio anterior no calzaba con ningún tramo: se usó el primero)');
         await client.query(
             `INSERT INTO empresa_plan_historial
@@ -2691,7 +2701,7 @@ export const previsualizarRevisionExcel = async (req, res) => {
     } catch (err) {
         if (err.status || /columna|hojas|Excel/.test(err.message)) return res.status(err.status || 400).json({ success: false, message: err.message });
         console.error('❌ Error leyendo el Excel de revisión:', err.message);
-        return res.status(400).json({ success: false, message: 'No se pudo leer el archivo. ¿Es el Excel que descargaste del Cobro del Mes?' });
+        return res.status(400).json({ success: false, message: 'No se pudo leer el archivo. ¿Es el Excel que descargaste de Cobranza?' });
     }
 };
 

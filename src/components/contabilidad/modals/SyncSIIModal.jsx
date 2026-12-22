@@ -40,7 +40,7 @@ const Calendario = ({ desde, hasta, meses, leyendo, terminado }) => {
   const lista = Array.from({ length: indice(hasta) - indice(desde) + 1 }, (_, i) => periodo(indice(desde) + i));
   const variosAnios = desde.slice(0, 4) !== hasta.slice(0, 4);
   return (
-    <ul className="grid max-h-[45vh] grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-4">
+    <ul className="grid max-h-[45dvh] grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-4">
       {lista.map(p => {
         const m = hechos.get(p);
         const activo = !m && p === leyendo;
@@ -98,7 +98,7 @@ const Elegir = ({ onIniciar, hoy }) => {
           {problema || `${plural(total, 'mes', 'meses')}. Demora cerca de ${plural(total, 'minuto', 'minutos')}.`}
         </p>
         <Button disabled={Boolean(problema)} onClick={() => onIniciar(desde, hasta)}
-          className="h-11 shrink-0 rounded-lg bg-emerald-700 px-6 text-sm font-medium text-white hover:bg-emerald-800">
+          className="h-11 shrink-0 rounded-lg bg-emerald-600 px-6 text-sm font-medium text-white hover:bg-emerald-700">
           Extraer
         </Button>
       </div>
@@ -166,7 +166,7 @@ const ClaveNueva = ({ falla, sid, empresaId, esAdmin, alGuardar }) => {
             </button>
           </div>
           <Button onClick={guardar} disabled={!clave.trim() || guardando}
-            className="h-10 shrink-0 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">
+            className="h-10 shrink-0 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700">
             {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Guardar y extraer de nuevo'}
           </Button>
         </div>
@@ -220,7 +220,7 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar, sid, empresaId, esAdmin }) 
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="outline" onClick={onOtro} className="h-11 rounded-lg border-[#e6dccb] bg-white px-5 text-sm text-slate-700">Elegir otros meses</Button>
         <Button onClick={faltaHasta && falla !== 'clave' ? () => onIniciar(r.desde, faltaHasta) : onCerrar}
-          className="h-11 rounded-lg bg-emerald-700 px-6 text-sm font-medium text-white hover:bg-emerald-800">
+          className="h-11 rounded-lg bg-emerald-600 px-6 text-sm font-medium text-white hover:bg-emerald-700">
           {faltaHasta && falla !== 'clave' ? 'Seguir con lo que falta' : 'Listo'}
         </Button>
       </div>

@@ -36,7 +36,7 @@ const getUserId = () => {
 
 const Field = ({ label, children }) => (
     <div className="flex flex-col gap-1">
-        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
+        <span className="text-xs font-medium text-slate-400">{label}</span>
         {children}
     </div>
 );
@@ -202,24 +202,24 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
         <AnimatePresence>
             <motion.div
                 initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+                className="ventana fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-4"
                 onClick={onClose}
             >
                 <motion.div
                     initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white border border-[#efe8dd] rounded-2xl shadow-2xl scrollbar-thin scrollbar-thumb-white/10"
+                    className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-white border border-[#efe8dd] rounded-2xl shadow-2xl scrollbar-thin scrollbar-thumb-white/10"
                 >
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 border-b border-[#efe8dd] sticky top-0 bg-white z-10">
-                        <h2 className="text-sm font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
-                            <UserPlus size={16} className="text-blue-600" /> Crear Prospecto
+                        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                            <UserPlus size={16} className="text-emerald-700" /> Crear prospecto
                         </h2>
                         <button onClick={onClose} className="text-slate-400 hover:text-slate-900"><X size={18} /></button>
                     </div>
 
                     <div className="p-4 space-y-4">
-                        <p className="text-[10px] text-slate-400">Basta un solo dato: nombre, teléfono, correo o RUT. Entra como <span className="text-amber-600 font-bold">prospecto</span> y se convierte en cliente cuando contrate.</p>
+                        <p className="text-xs text-slate-400">Basta un solo dato: nombre, teléfono, correo o RUT. Entra como <span className="text-amber-600 font-bold">prospecto</span> y se convierte en cliente cuando contrate.</p>
 
                         {/* LO MÍNIMO PARA ANOTAR A ALGUIEN · pedido de Felipe (08-09):
                             «lo primero que hay que poner es el nombre en solo un campo,
@@ -249,7 +249,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                             para que quien lo escribió lo corrija si se equivocó. Adivinar en
                             silencio sería peor que preguntar. */}
                         {nombreCompleto.trim() && !abrirNombre && (
-                            <p className="text-[10px] text-slate-400 -mt-2">
+                            <p className="text-xs text-slate-400 -mt-2">
                                 Se guardará como <span className="text-slate-600 font-bold">{form.nombre || '—'}</span>
                                 {form.segundoNombre && <> · <span className="text-slate-600 font-bold">{form.segundoNombre}</span></>}
                                 {' · apellidos '}<span className="text-slate-600 font-bold">{form.apellidos || '—'}</span>
@@ -283,7 +283,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                             Plegado por omisión: se abre cuando se tiene la información, no
                             cuando se está atendiendo el teléfono. */}
                         <button type="button" onClick={() => setMasDatos(!masDatos)}
-                            className="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-slate-900">
+                            className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900">
                             <ChevronDown size={13} className={masDatos ? 'rotate-180' : ''} /> Más datos {masDatos ? '' : '(RUT, dirección, ejecutivo, etiquetas…)'}
                         </button>
 
@@ -292,7 +292,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                     <Field label="RUT">
                                         <input className={`${inputClass} ${rutError ? 'border-red-500' : ''}`} value={form.rut} onChange={set('rut')} onBlur={handleRutBlur} placeholder="12.345.678-9" />
-                                        {rutError && <span className="text-[10px] text-red-500">{rutError}</span>}
+                                        {rutError && <span className="text-xs text-red-500">{rutError}</span>}
                                     </Field>
                                     <Field label="Fecha de nacimiento"><input type="date" className={inputClass} value={form.fechaNacimiento} onChange={set('fechaNacimiento')} /></Field>
                                     <Field label="Teléfono 2 (opcional)"><input className={inputClass} value={form.telefono2} onChange={set('telefono2')} placeholder="Segundo número de contacto" /></Field>
@@ -358,7 +358,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                         {/* Aviso de duplicados */}
                         {duplicados.length > 0 && (
                             <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
-                                <div className="flex items-center gap-2 text-amber-600 text-[11px] font-black uppercase tracking-widest mb-2">
+                                <div className="flex items-center gap-2 text-amber-600 text-xs font-semibold mb-2">
                                     <AlertTriangle size={14} /> Posible{duplicados.length > 1 ? 's' : ''} duplicado{duplicados.length > 1 ? 's' : ''}
                                 </div>
                                 <div className="space-y-1 mb-2">
@@ -369,7 +369,7 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
                                         </div>
                                     ))}
                                 </div>
-                                <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+                                <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
                                     <input type="checkbox" checked={forzar} onChange={(e) => setForzar(e.target.checked)} />
                                     Crear de todos modos
                                 </label>
@@ -379,9 +379,9 @@ const CrearClienteModal = ({ onClose, onCreated, empresaId = null }) => {
 
                     {/* Footer */}
                     <div className="flex gap-3 p-4 border-t border-[#efe8dd] sticky bottom-0 bg-white">
-                        <Button variant="ghost" onClick={onClose} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest h-10">Cancelar</Button>
-                        <Button onClick={handleSubmit} disabled={saving || !tieneAlgo} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest h-10 flex items-center justify-center gap-2">
-                            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear Prospecto
+                        <Button variant="ghost" onClick={onClose} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold h-10">Cancelar</Button>
+                        <Button onClick={handleSubmit} disabled={saving || !tieneAlgo} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold h-10 flex items-center justify-center gap-2">
+                            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear prospecto
                         </Button>
                     </div>
                 </motion.div>

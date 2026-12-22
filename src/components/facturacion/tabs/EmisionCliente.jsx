@@ -52,8 +52,8 @@ function Pasos({ actual }) {
     <ol className="mb-5 flex items-center gap-2 text-xs font-semibold" aria-label="Pasos para emitir">
       {pasos.map((p, i) => (
         <li key={p} className="flex items-center gap-2" aria-current={i === actual ? 'step' : undefined}>
-          <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
-            i < actual ? 'bg-[#199b4d] text-white' : i === actual ? 'bg-emerald-50 text-[#199b4d] ring-2 ring-[#199b4d]' : 'bg-slate-100 text-slate-400'}`}>
+          <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+            i < actual ? 'bg-emerald-600 text-white' : i === actual ? 'bg-emerald-50 text-emerald-600 ring-2 ring-[#199b4d]' : 'bg-slate-100 text-slate-400'}`}>
             {i < actual ? '✓' : i + 1}
           </span>
           <span className={i === actual ? 'text-slate-900' : 'text-slate-400'}>{p}</span>
@@ -164,7 +164,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
       <div className="rounded-2xl border border-[#efe8dd] bg-white p-6 shadow-sm">
         {resultado.ok ? (
           <div className="text-center">
-            <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-[#199b4d]" />
+            <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-600" />
             <h3 className="text-lg font-bold text-slate-900">Factura N° {resultado.folio} emitida</h3>
             <p className="mt-1 text-sm text-slate-600">
               {resultado.receptor ? `A ${resultado.receptor}` : `A ${formatRut(form.rutReceptor)}`} por {clp(resultado.total)} (neto {clp(resultado.neto)} + IVA {clp(resultado.iva)}).
@@ -187,8 +187,8 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
             <Link to="/facturacion?sub=documentos" className="rounded-lg border border-[#e5ddd0] px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Ver en mis documentos</Link>
           )}
           {resultado.ok
-            ? <button onClick={onOtra} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Emitir otra</button>
-            : <button onClick={onCerrar} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Listo</button>}
+            ? <button onClick={onOtra} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700">Emitir otra</button>
+            : <button onClick={onCerrar} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700">Listo</button>}
         </div>
       </div>
     );
@@ -199,7 +199,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
     return (
       <div className="rounded-2xl border border-[#efe8dd] bg-white p-8 text-center shadow-sm" role="status">
         <div className="flex justify-center"><Pasos actual={2} /></div>
-        <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-[#199b4d]" />
+        <Loader2 className="mx-auto mb-3 h-9 w-9 animate-spin text-emerald-600" />
         <h3 className="text-base font-bold text-slate-900">Emitiendo en el SII…</h3>
         <p className="mt-1 text-sm text-slate-500">{paso}</p>
         <p className="mt-3 text-xs text-slate-400">Puede tardar uno o dos minutos. No cierres esta página.</p>
@@ -249,7 +249,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
         </dl>
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={() => setRevisando(false)} className="rounded-lg border border-[#e5ddd0] px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Corregir</button>
-          <button onClick={emitir} className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Emitir factura</button>
+          <button onClick={emitir} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700">Emitir factura</button>
         </div>
       </div>
     );
@@ -295,7 +295,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
                   {receptor.ultima && (
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2">
                       Última factura: {fechaCorta(receptor.ultima.fecha)} por {clp(receptor.ultima.neto)} neto
-                      <button type="button" onClick={repetirUltima} className="inline-flex items-center gap-1 font-bold text-[#199b4d] hover:underline">
+                      <button type="button" onClick={repetirUltima} className="inline-flex items-center gap-1 font-bold text-emerald-600 hover:underline">
                         <Repeat className="h-3 w-3" aria-hidden="true" />Repetir
                       </button>
                     </p>
@@ -321,7 +321,7 @@ function NuevaFactura({ empresa, onCerrar, onEmitida, onOtra }) {
       </div>
       <div className="mt-5 flex justify-end">
         <button disabled={!completo} onClick={() => setRevisando(true)}
-          className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d] disabled:cursor-not-allowed disabled:opacity-40">
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
           Revisar
         </button>
       </div>
@@ -371,11 +371,11 @@ export default function EmisionCliente() {
         <div className="rounded-2xl border border-[#efe8dd] bg-white p-8 text-center shadow-sm">
           <FileText className="mx-auto mb-2 h-9 w-9 text-slate-300" />
           <button onClick={() => { setVuelta(v => v + 1); setAbierta(true); }}
-            className="rounded-lg bg-[#199b4d] px-4 py-2 text-sm font-bold text-white hover:bg-[#147a3d]">Nueva factura</button>
-          <p className="mt-2 text-xs text-slate-400">Las que ya emitiste están en <Link to="/facturacion?sub=documentos" className="font-semibold text-[#199b4d] hover:underline">Mis documentos</Link>.</p>
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700">Nueva factura</button>
+          <p className="mt-2 text-xs text-slate-400">Las que ya emitiste están en <Link to="/facturacion?sub=documentos" className="font-semibold text-emerald-600 hover:underline">Mis documentos</Link>.</p>
         </div>
       )}
-      {!claves && <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#199b4d]" /></div>}
+      {!claves && <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-emerald-600" /></div>}
     </div>
   );
 }

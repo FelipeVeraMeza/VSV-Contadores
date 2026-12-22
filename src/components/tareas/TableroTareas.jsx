@@ -25,7 +25,7 @@ import { PRIO_BARRA } from '@/components/tareas/estilos';
 const COLUMNAS = [
     { estado: 'pendiente',   label: 'Activas',      icon: Circle,       color: 'text-blue-600',    barra: 'bg-blue-500' },
     { estado: 'en_proceso',  label: 'En proceso',   icon: CircleDot,    color: 'text-amber-600',   barra: 'bg-amber-500' },
-    { estado: 'en_revision', label: 'En revisión',  icon: Eye,          color: 'text-violet-600',  barra: 'bg-violet-500' },
+    { estado: 'en_revision', label: 'En revisión',  icon: Eye,          color: 'text-sky-600',  barra: 'bg-sky-500' },
     { estado: 'completada',  label: 'Finalizadas',  icon: CheckCircle2, color: 'text-emerald-600', barra: 'bg-emerald-500' },
 ];
 const CANCELADA = { estado: 'cancelada', label: 'Canceladas', icon: X, color: 'text-slate-400', barra: 'bg-slate-300' };
@@ -49,34 +49,34 @@ const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar }) => {
                 una. Una pastilla dentro de la tarjeta obliga a leerla. */}
             <span className={`absolute left-0 top-0 bottom-0 w-1 ${PRIO_BARRA[t.prioridad] || PRIO_BARRA.media}`}
                   title={`Prioridad ${t.prioridad || 'media'}`} />
-            <p className={`text-[11px] font-bold leading-snug ${hecha ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+            <p className={`text-xs font-bold leading-snug ${hecha ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                 {t.titulo}
             </p>
 
             {t.proyectoNombre && (
-                <span className="text-[9px] font-bold block mt-1" style={{ color: t.proyectoColor || '#199b4d' }}>
-                    ● {t.proyectoNombre}
+                <span className="text-xs font-medium block mt-1 text-slate-600">
+                    <span aria-hidden="true" style={{ color: t.proyectoColor || '#199b4d' }}>●</span> {t.proyectoNombre}
                 </span>
             )}
 
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
                 {t.venceAt && (
-                    <span className={`text-[9px] font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
+                    <span className={`text-xs font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
                         <Calendar size={9} /> {fechaCorta(t.venceAt)}
                     </span>
                 )}
                 {t.subtareasTotal > 0 && (
-                    <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><ListChecks size={9} /> {t.subtareasHechas}/{t.subtareasTotal}</span>
+                    <span className="text-xs text-slate-500 flex items-center gap-0.5"><ListChecks size={9} /> {t.subtareasHechas}/{t.subtareasTotal}</span>
                 )}
                 {t.comentarios > 0 && (
-                    <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><MessageSquare size={9} /> {t.comentarios}</span>
+                    <span className="text-xs text-slate-500 flex items-center gap-0.5"><MessageSquare size={9} /> {t.comentarios}</span>
                 )}
             </div>
 
             {t.responsableNombre && (
                 <div className="flex items-center gap-1 mt-1.5 pt-1.5 border-t border-[#f5f0e8]">
                     <User size={9} className="text-slate-400" />
-                    <span className="text-[9px] text-slate-500 truncate">{t.responsableNombre}</span>
+                    <span className="text-xs text-slate-500 truncate">{t.responsableNombre}</span>
                 </div>
             )}
         </div>
@@ -120,14 +120,14 @@ const TableroTareas = ({ tareas, selId, onAbrir, onMover }) => {
                         >
                             <div className={`h-1 rounded-t-2xl ${col.barra}`} />
                             <div className="flex items-center justify-between px-3 py-2">
-                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-600 flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                                     <Icono size={12} className={col.color} /> {col.label}
                                 </span>
-                                <span className="text-[10px] font-black text-slate-400 tabular-nums">{items.length}</span>
+                                <span className="text-xs font-medium text-slate-400 tabular-nums">{items.length}</span>
                             </div>
                             <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2 scrollbar-thin">
                                 {items.length === 0 ? (
-                                    <p className="text-[10px] text-slate-400 italic text-center py-6">
+                                    <p className="text-xs text-slate-400 italic text-center py-6">
                                         {activa ? 'Suelta acá' : 'Vacío'}
                                     </p>
                                 ) : items.map(t => (

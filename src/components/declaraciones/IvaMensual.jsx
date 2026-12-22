@@ -702,7 +702,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
         ['guardado', 'bg-slate-400', 'Guardadas en el SII; falta avisar al cliente.'],
         ['notificado', 'bg-slate-400', 'Avisados; falta que paguen.'],
         ['vencido', 'bg-red-500', 'Pasó la fecha de pago sin que se registrara.'],
-        ['declarado', 'bg-[#199b4d]', 'Cerradas este mes.'],
+        ['declarado', 'bg-emerald-600', 'Cerradas este mes.'],
         ...(n('no_declarar') ? [['no_declarar', 'bg-slate-300', 'Este mes no les corresponde declarar.']] : []),
     ].map(([id, tono, ayuda]) => ({ id, tono, ayuda, label: FILTROS.find(f => f.id === id).label, n: nDe(id), onClick: () => ir({ filtro: id }) }));
 
@@ -744,7 +744,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                     onResponsable={(id) => ir({ responsable: id })} />
             ) : (<>
             {/* Una sola fila: buscar, dos filtros y las acciones. */}
-            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
+            <div className="barra-filtros flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
                 <Buscador valor={busqueda} onChange={setBusqueda} />
                 {vista === 'mes' && (
                     <div className="w-full md:w-56">
@@ -758,6 +758,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                     <ThemedSelect value={responsable} onChange={setResponsable} options={opcionesResponsable}
                         className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
                 </div>
+                <div className="entera fila-desliza flex items-center gap-2">
                 {esAdmin && vista === 'mes' && (
                     <Boton onClick={() => setModal({ tipo: 'extraerTodas' })} disabled={procesoActivo} className="h-9"
                         title="Extrae del SII todos los clientes del mes que todavía no se avisan">
@@ -767,6 +768,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 {vista === 'mes' && <MenuColumnas columnas={MONTOS_F29} ocultas={ocultas} onAlternar={alternarColumna} onTodas={todasLasColumnas} />}
                 <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
                 <Boton onClick={() => { setCargando(true); cargar(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
+                </div>
             </div>
 
             {/* De qué empresa es lo que se ve. Sin esto, una lista de una fila
@@ -880,7 +882,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                 ) : (
                     <>
                         <div className="flex-1 min-h-0 overflow-auto">
-                            <table className="w-full text-left border-collapse" style={{ minWidth: 900 + columnas.length * 110 }}>
+                            <table className="tarjetas w-full text-left border-collapse" style={{ minWidth: 900 + columnas.length * 110 }}>
                                 <thead className="bg-slate-50 sticky top-0 z-20">
                                     <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
                                         {/* Casilla y cliente quedan fijos a la izquierda: con
@@ -948,7 +950,7 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                 <td className="px-3 py-3 whitespace-nowrap"><EtiquetaEstado info={ESTADO_F29[d.estado]} /></td>
                                                 <td className="px-3 py-3 whitespace-nowrap">
                                                     <span className="block text-[13px] text-slate-700">{fechaCorta(d.vencimiento)}</span>
-                                                    {plazo && <span className={`block text-[11px] ${plazo.c}`}>{plazo.t}</span>}
+                                                    {plazo && <span className={`block text-xs ${plazo.c}`}>{plazo.t}</span>}
                                                 </td>
                                                 {columnas.map(m => (
                                                     <td key={m.campo} className="px-3 py-3 text-right text-[13px] tabular-nums text-slate-700 whitespace-nowrap">
@@ -958,13 +960,13 @@ const IvaMensual = ({ resumen: soloResumen = false }) => {
                                                 <td className="px-3 py-3 text-right text-[14px] font-semibold tabular-nums text-slate-900 whitespace-nowrap sticky z-[1] bg-inherit border-l border-[#f5f0e8]"
                                                     style={{ right: ANCHO_ACCIONES }} title={desgloseImpuesto(d)}>
                                                     {sinCifras && !Number(d.totalPagar) ? <span className="font-normal text-slate-300">—</span> : clp(d.totalPagar)}
-                                                    {Number(d.ivaPagar) > 0 && <span className="block text-[11px] font-normal text-slate-500">IVA {clp(d.ivaPagar)}</span>}
+                                                    {Number(d.ivaPagar) > 0 && <span className="block text-xs font-normal text-slate-500">IVA {clp(d.ivaPagar)}</span>}
                                                 </td>
                                                 <td className="pl-3 pr-4 py-3 sticky right-0 z-[1] bg-inherit" style={{ width: ANCHO_ACCIONES, minWidth: ANCHO_ACCIONES }} onClick={(e) => e.stopPropagation()}>
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button onClick={() => ejecutarPaso(d)} disabled={comenzando === d.id}
                                                             className={`h-8 px-3 disabled:opacity-60 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors ${
-                                                                paso.primario ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                                paso.primario ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
                                                             {comenzando === d.id ? 'Comenzando…' : paso.t}
                                                         </button>
                                                         <DropdownMenu>

@@ -98,7 +98,7 @@ const CalendarioReuniones = ({ reuniones = [], onAbrir, onAgendarEn }) => {
                     </button>
                 </div>
                 <button onClick={volverAHoy}
-                    className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded-md hover:bg-slate-100 transition-colors">
+                    className="text-xs text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded-md hover:bg-slate-100 transition-colors">
                     Hoy
                 </button>
             </div>
@@ -106,7 +106,7 @@ const CalendarioReuniones = ({ reuniones = [], onAbrir, onAgendarEn }) => {
             {/* Encabezado de días */}
             <div className="grid grid-cols-7 gap-px shrink-0">
                 {DIAS.map(d => (
-                    <div key={d} className="text-[10px] font-medium text-slate-400 uppercase tracking-wider text-center py-1">
+                    <div key={d} className="text-xs font-medium text-slate-400 text-center py-1">
                         {d}
                     </div>
                 ))}
@@ -123,7 +123,7 @@ const CalendarioReuniones = ({ reuniones = [], onAbrir, onAgendarEn }) => {
                                 className={`group relative flex flex-col gap-0.5 p-1 min-h-0 overflow-hidden ${
                                     c.delMes ? 'bg-white' : 'bg-slate-50/60'}`}>
                                 <div className="flex items-center justify-between shrink-0">
-                                    <span className={`text-[11px] tabular-nums leading-none px-1 py-0.5 rounded ${
+                                    <span className={`text-xs tabular-nums leading-none px-1 py-0.5 rounded ${
                                         c.esHoy ? 'bg-emerald-600 text-white font-semibold'
                                                 : c.delMes ? 'text-slate-600' : 'text-slate-300'}`}>
                                         {c.fecha.getDate()}
@@ -151,8 +151,8 @@ const CalendarioReuniones = ({ reuniones = [], onAbrir, onAgendarEn }) => {
                                                     r.estado === 'cancelada' ? 'opacity-50' : ''}`}>
                                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                                     ESTADO_PUNTO[r.estado] || ESTADO_PUNTO.agendada}`} />
-                                                <span className="text-[10px] tabular-nums text-slate-500 shrink-0">{hora}</span>
-                                                <span className={`text-[10px] truncate ${
+                                                <span className="text-xs tabular-nums text-slate-500 shrink-0">{hora}</span>
+                                                <span className={`text-xs truncate ${
                                                     r.estado === 'cancelada' ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                                                     {r.titulo}
                                                 </span>
@@ -160,7 +160,7 @@ const CalendarioReuniones = ({ reuniones = [], onAbrir, onAgendarEn }) => {
                                         );
                                     })}
                                     {delDia.length > 3 && (
-                                        <span className="text-[9px] text-slate-400 px-1">+{delDia.length - 3} más</span>
+                                        <span className="text-xs text-slate-400 px-1">+{delDia.length - 3} más</span>
                                     )}
                                 </div>
                             </div>

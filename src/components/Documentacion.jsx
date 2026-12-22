@@ -75,7 +75,7 @@ const Documentacion = () => {
                     <h2 className="text-[15px] font-semibold text-slate-900 tracking-[-0.01em] flex items-center gap-2">
                         <BookOpen size={16} className="text-emerald-600" /> Documentación
                     </h2>
-                    <p className="text-[11.5px] text-slate-500 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                         Cómo funciona cada módulo, qué tiene y qué falta. Es la misma documentación
                         que se mantiene junto al código.
                     </p>
@@ -84,19 +84,25 @@ const Documentacion = () => {
                 {error && (
                     <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
                         <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-                        <span className="text-[11.5px] text-amber-800">{error}</span>
+                        <span className="text-xs text-amber-800">{error}</span>
                     </div>
                 )}
 
                 <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-3">
                     {/* Columna izquierda: los documentos y el índice del abierto */}
-                    <div className="flex flex-col gap-3 min-h-0 overflow-y-auto">
+                    {documentos.length > 1 && (
+                        <select value={activo || ''} onChange={(e) => setActivo(e.target.value)} aria-label="Documento"
+                            className="lg:hidden w-full h-11 rounded-xl border border-[#efe8dd] bg-white px-3 text-slate-800">
+                            {documentos.map(d => <option key={d.id} value={d.id}>{d.titulo}</option>)}
+                        </select>
+                    )}
+                    <div className="hidden lg:flex flex-col gap-3 min-h-0 overflow-y-auto">
                         {documentos.length > 1 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-2">
                                 {documentos.map(d => (
                                     <button key={d.id} onClick={() => setActivo(d.id)}
                                         className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[12px] transition-colors ${
-                                            activo === d.id ? 'bg-emerald-600 text-white font-semibold'
+                                            activo === d.id ? 'bg-slate-900 text-white font-semibold'
                                                             : 'text-slate-600 hover:bg-slate-50'}`}>
                                         {d.titulo}
                                     </button>
@@ -106,14 +112,14 @@ const Documentacion = () => {
 
                         {doc?.indice?.length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-3">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-2">
+                                <span className="text-xs font-medium text-slate-400 flex items-center gap-1.5 mb-2">
                                     <List size={11} /> En este documento
                                 </span>
                                 <div className="flex flex-col">
                                     {doc.indice.map((s, i) => (
                                         <button key={i} onClick={() => irA(s.ancla)}
                                             title={s.texto}
-                                            className={`text-left py-1 text-[11px] text-slate-600 hover:text-emerald-700 transition-colors truncate ${
+                                            className={`text-left py-1 text-xs text-slate-600 hover:text-emerald-700 transition-colors truncate ${
                                                 s.nivel === 3 ? 'pl-3 text-slate-500' : 'font-medium'}`}>
                                             {s.texto}
                                         </button>

@@ -121,7 +121,7 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                         title="Números nuevos de tus WhatsApp en los que la IA vio interés: confirma si son prospectos"
                         className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[12px] font-medium text-amber-800 hover:bg-amber-100">
                         <Sparkles size={13} /> ¿Es prospecto?
-                        <span className="rounded-full bg-amber-200 px-1.5 text-[11px] tabular-nums">{pendientes.length}</span>
+                        <span className="rounded-full bg-amber-200 px-1.5 text-xs tabular-nums">{pendientes.length}</span>
                     </button>
                 )}
                 {esAdmin && (
@@ -142,7 +142,7 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                                     <span className="text-slate-400"> · {c.telefono} · WhatsApp «{c.sesionNombre}»</span>
                                 </p>
                                 {c.califNecesidad && <p className="text-[12px] text-slate-700">{c.califNecesidad}</p>}
-                                <p className="text-[11px] text-slate-500 truncate">
+                                <p className="text-xs text-slate-500 truncate">
                                     {c.califRazon}{c.califConfianza ? ` · confianza ${c.califConfianza}` : ''}{c.califProximo ? ` · contactar el ${c.califProximo.split('-').reverse().join('-')}` : ''}
                                 </p>
                             </div>
@@ -157,21 +157,21 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
             </span>
 
             {revision && createPortal(
-                <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={() => !archivando && setRevision(null)}>
-                    <div className="w-full max-w-4xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+                <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={() => !archivando && setRevision(null)}>
+                    <div className="w-full max-w-4xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
                         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                             <div>
                                 <h3 className="text-[13px] font-semibold text-slate-900">Prospectos creados por WhatsApp que nadie trabajó</h3>
-                                <p className="text-[11px] text-slate-500">
+                                <p className="text-xs text-slate-500">
                                     {revision.total} revisados por la IA · {revision.resultados.filter((x) => x.propuesta === 'archivar').length} propuestos para archivar. Marca o desmarca antes de archivar.
                                 </p>
                             </div>
                             <button onClick={() => setRevision(null)} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
                         </div>
                         <div className="flex-1 overflow-auto">
-                            <table className="w-full text-[12px]">
+                            <table className="tarjetas w-full text-[12px]">
                                 <thead className="sticky top-0 bg-white">
-                                    <tr className="text-left text-[11px] text-slate-500 border-b border-slate-200">
+                                    <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
                                         <th className="py-1.5 pl-5 pr-2 w-8"></th>
                                         <th className="py-1.5 pr-3 font-medium">Contacto</th>
                                         <th className="py-1.5 pr-3 font-medium">La IA dice</th>
@@ -184,15 +184,15 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                                             <td className="py-1.5 pl-5 pr-2"><input type="checkbox" readOnly checked={marcados.has(x.personaId)} /></td>
                                             <td className="py-1.5 pr-3">
                                                 <span className="text-slate-900">{x.nombre}</span>
-                                                <span className="block text-[11px] text-slate-400">{x.telefono}</span>
+                                                <span className="block text-xs text-slate-400">{x.telefono}</span>
                                             </td>
                                             <td className="py-1.5 pr-3 text-slate-700">
                                                 {NOMBRE_TIPO[x.tipo] || x.tipo}{x.confianza ? <span className="text-slate-400"> · {x.confianza}</span> : null}
-                                                {x.necesidad && <span className="block text-[11px] text-slate-600">{x.necesidad}</span>}
-                                                {x.razon && <span className="block text-[11px] text-slate-400">{x.razon}</span>}
+                                                {x.necesidad && <span className="block text-xs text-slate-600">{x.necesidad}</span>}
+                                                {x.razon && <span className="block text-xs text-slate-400">{x.razon}</span>}
                                             </td>
                                             <td className="py-1.5 pr-5">
-                                                <span className={`inline-block rounded border px-1.5 py-0.5 text-[11px] ${PROPUESTA[x.propuesta]?.estilo || ''}`}>{PROPUESTA[x.propuesta]?.texto || x.propuesta}</span>
+                                                <span className={`inline-block rounded border px-1.5 py-0.5 text-xs ${PROPUESTA[x.propuesta]?.estilo || ''}`}>{PROPUESTA[x.propuesta]?.texto || x.propuesta}</span>
                                             </td>
                                         </tr>
                                     ))}
@@ -200,7 +200,7 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                             </table>
                         </div>
                         <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-3">
-                            <p className="text-[11px] text-slate-400">Archivar no borra: el prospecto sale de la lista y su número no vuelve a crearse solo.</p>
+                            <p className="text-xs text-slate-400">Archivar no borra: el prospecto sale de la lista y su número no vuelve a crearse solo.</p>
                             <div className="flex items-center gap-2">
                                 <button onClick={() => setRevision(null)} className="text-[12px] font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5">Cerrar</button>
                                 {conNecesidad.length > 0 && (
@@ -211,7 +211,7 @@ export default function ProspectosWhatsapp({ sessionId, esAdmin, onCambio }) {
                                     </button>
                                 )}
                                 <button onClick={archivar} disabled={archivando || !marcados.size}
-                                    className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-700 disabled:opacity-40">
+                                    className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md hover:bg-emerald-700 disabled:opacity-40">
                                     {archivando ? 'Archivando…' : `Archivar ${marcados.size}`}
                                 </button>
                             </div>

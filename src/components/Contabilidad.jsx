@@ -31,12 +31,12 @@ const hoy = () => hoyChile();
 const rangoPorDefecto = () => ({ desde: '2025-01-01', hasta: hoy() });
 
 const EnConstruccion = ({ titulo }) => (
-  <div className="h-[55vh] flex flex-col items-center justify-center text-center">
+  <div className="h-[55dvh] flex flex-col items-center justify-center text-center">
     <div className="bg-slate-50 p-6 rounded-full mb-4 border border-[#efe8dd]">
       <Hammer className="h-10 w-10 text-amber-600" />
     </div>
-    <h3 className="text-slate-900 font-black uppercase tracking-tight text-lg">{titulo}</h3>
-    <p className="text-slate-400 text-xs mt-2 uppercase tracking-widest font-bold max-w-md leading-relaxed">
+    <h3 className="text-slate-900 font-semibold tracking-tight text-lg">{titulo}</h3>
+    <p className="text-slate-400 text-xs mt-2 font-medium max-w-md leading-relaxed">
       Este submódulo está en construcción. Próximamente disponible.
     </p>
   </div>
@@ -59,7 +59,7 @@ const SelectorRango = ({ rango, setRango }) => {
           con su ícono. El calendario decorativo que iba antes acá a la izquierda
           se quitó: con dos íconos de calendario que ahora sí hacen algo, un
           tercero que no hace nada solo confunde dónde hay que apretar. */}
-      <div className="flex items-center gap-3 bg-slate-50 rounded-xl px-3 py-2 border border-[#efe8dd]">
+      <div className="grid grid-cols-[1fr_auto_1fr] md:flex items-center gap-2 md:gap-3 bg-slate-50 rounded-xl px-3 py-2 border border-[#efe8dd]">
         <CampoFecha label="Desde" value={rango.desde} max={rango.hasta}
           onChange={iso => setRango(r => ({ ...r, desde: iso }))} />
         <div className="flex items-center self-stretch">
@@ -70,7 +70,7 @@ const SelectorRango = ({ rango, setRango }) => {
       </div>
 
       {/* Presets como chips */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="fila-desliza flex items-center gap-1.5 md:flex-wrap">
         {presets.map(p => (
           <button key={p.label} onClick={() => setRango({ desde: p.desde, hasta: p.hasta })}
             className={`h-9 px-3.5 rounded-full text-[13px] transition-colors ${
@@ -143,15 +143,18 @@ const Contabilidad = () => {
   // pregunta de REPORTES, no de un módulo donde cada botón escribe asientos.
   if (!empresaId) {
     return (
-      <div className="flex flex-col items-center justify-center h-[70vh] text-center px-6">
+      <div className="flex flex-col items-center justify-center min-h-[60dvh] text-center px-6">
         <div className="bg-amber-500/10 p-5 rounded-full mb-5 border border-amber-500/20">
           <Building2 className="h-10 w-10 text-amber-600" />
         </div>
-        <h2 className="text-xl font-black text-slate-900 uppercase tracking-tighter">Elige una empresa</h2>
+        <h2 className="text-xl font-semibold text-slate-900 tracking-tight">Elige una empresa</h2>
         <p className="text-slate-500 text-sm mt-3 max-w-md leading-relaxed">
-          Contabilidad trabaja sobre <b>una</b> empresa a la vez. Usa el selector del encabezado,
-          arriba, para elegir con cuál vas a trabajar.
+          Contabilidad trabaja sobre <b>una</b> empresa a la vez.
         </p>
+        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('octopus:elegir-empresa'))}
+          className="mt-4 h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2">
+          <Building2 size={16} /> Elegir empresa
+        </button>
         <p className="text-slate-400 text-xs mt-4 max-w-md leading-relaxed">
           No se puede contabilizar con «Todas las empresas»: el asiento quedaría sin dueño y
           después no hay forma de saber a qué libro pertenecía.
@@ -190,7 +193,7 @@ const Contabilidad = () => {
         <div>
           {/* En el dashboard el título ES la empresa: es un resumen de SUS
               libros, y «Contabilidad» a secas no dice de quién. */}
-          <h1 className="text-3xl font-bold text-slate-900 mb-1 tracking-tight">
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">
             {sub === 'dashboard' && nombreEmpresa ? nombreEmpresa : (TITULOS[sub] || 'Contabilidad')}
           </h1>
           {/* De qué empresa es lo que estás viendo. Acá ya no hay caso «todas»:

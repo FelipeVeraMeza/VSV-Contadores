@@ -204,7 +204,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-[#efe8dd] backdrop-blur-md shadow-xl">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-[#efe8dd] shadow-xl">
         <div className="flex items-center bg-slate-50 border border-[#efe8dd] rounded-xl px-1 py-1 shadow-inner focus-within:border-emerald-500/50 focus-within:ring-1 focus-within:ring-emerald-500/30 transition-all">
           <div className="flex items-center pl-3 pr-1">
             <CalendarDays className="h-4 w-4 text-blue-600" />
@@ -212,7 +212,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
           <select 
             value={mesActivo} 
             onChange={(e) => setMesActivo(e.target.value)}
-            className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors"
+            className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors"
           >
             {MESES.map(m => (
               <option key={m.value} value={m.value} className="bg-white text-slate-700">{m.label}</option>
@@ -222,7 +222,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
           <select 
             value={anioActivo} 
             onChange={(e) => setAnioActivo(e.target.value)}
-            className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors"
+            className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors"
           >
             {ANIOS.map(a => (
               <option key={a} value={a} className="bg-white text-slate-700">{a}</option>
@@ -237,7 +237,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
           <Button 
             onClick={handleSyncSII} 
             disabled={isSyncing || targetId === 'ALL'}
-            className="bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[10px] tracking-widest"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
             title={targetId === 'ALL' ? 'Selecciona una empresa para sincronizar' : ''}
           >
             {isSyncing ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
@@ -246,7 +246,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
           <Button 
             onClick={() => setIsModalDiarioOpen(true)}
             disabled={documentosActivos.length === 0}
-            className={`font-black uppercase text-[10px] tracking-widest shadow-lg ${documentosActivos.length > 0 ? 'bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-emerald-900/40' : 'bg-slate-50 border border-[#efe8dd] text-slate-400 cursor-not-allowed opacity-50'}`}
+            className={`font-semibold text-xs shadow-lg ${documentosActivos.length > 0 ? ' bg-emerald-600 text-white' : 'bg-slate-50 border border-[#efe8dd] text-slate-400 cursor-not-allowed opacity-50'}`}
           >
             <BookCopy className="h-4 w-4 mr-2" />
             GENERAR LIBRO DIARIO
@@ -256,63 +256,63 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* COMPRAS */}
-        <div onClick={() => setActiveView('compras')} className={`cursor-pointer p-5 rounded-xl border transition-all backdrop-blur-md ${activeView === 'compras' ? 'bg-white border-red-500/50 shadow-[0_0_20px_rgba(239,68,68,0.15)]' : 'bg-slate-50 border-[#efe8dd] hover:bg-slate-50'}`}>
+        <div onClick={() => setActiveView('compras')} className={`cursor-pointer p-5 rounded-xl border transition-all ${activeView === 'compras' ? 'bg-white border-red-500/50 shadow-[0_0_20px_rgba(239,68,68,0.15)]' : 'bg-slate-50 border-[#efe8dd] hover:bg-slate-50'}`}>
           <div className="flex justify-between items-start mb-4">
             <div className="flex items-center gap-2">
               <div className={`p-2 rounded-lg ${activeView === 'compras' ? 'bg-red-500/20 text-red-500' : 'bg-slate-50 text-slate-500'}`}>
                 <ArrowDownRight className="h-5 w-5" />
               </div>
-              <h3 className={`font-black uppercase tracking-tight ${activeView === 'compras' ? 'text-red-500' : 'text-slate-500'}`}>COMPRAS (RECIBIDOS)</h3>
+              <h3 className={`font-semibold tracking-tight ${activeView === 'compras' ? 'text-red-500' : 'text-slate-500'}`}>COMPRAS (RECIBIDOS)</h3>
             </div>
-            <span className="text-xs font-black bg-slate-100 px-2 py-1 rounded text-slate-700">{stats.compras.dtes} DTES</span>
+            <span className="text-xs font-semibold bg-slate-100 px-2 py-1 rounded text-slate-700">{stats.compras.dtes} DTES</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">NETO</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.compras.neto)}</p></div>
-            <div><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">IVA</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.compras.iva)}</p></div>
-            <div className="text-right"><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">TOTAL</p><p className="text-lg font-black text-slate-900">{formatCLP(stats.compras.total)}</p></div>
+            <div><p className="text-xs text-slate-400 font-medium">NETO</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.compras.neto)}</p></div>
+            <div><p className="text-xs text-slate-400 font-medium">IVA</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.compras.iva)}</p></div>
+            <div className="text-right"><p className="text-xs text-slate-400 font-medium">TOTAL</p><p className="text-lg font-semibold text-slate-900">{formatCLP(stats.compras.total)}</p></div>
           </div>
         </div>
 
         {/* VENTAS */}
-        <div onClick={() => setActiveView('ventas')} className={`cursor-pointer p-5 rounded-xl border transition-all backdrop-blur-md ${activeView === 'ventas' ? 'bg-white border-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.15)]' : 'bg-slate-50 border-[#efe8dd] hover:bg-slate-50'}`}>
+        <div onClick={() => setActiveView('ventas')} className={`cursor-pointer p-5 rounded-xl border transition-all ${activeView === 'ventas' ? 'bg-white border-emerald-500/50 shadow-[0_0_20px_rgba(16,185,129,0.15)]' : 'bg-slate-50 border-[#efe8dd] hover:bg-slate-50'}`}>
           <div className="flex justify-between items-start mb-4">
             <div className="flex items-center gap-2">
               <div className={`p-2 rounded-lg ${activeView === 'ventas' ? 'bg-emerald-500/20 text-emerald-600' : 'bg-slate-50 text-slate-500'}`}>
                 <ArrowUpRight className="h-5 w-5" />
               </div>
-              <h3 className={`font-black uppercase tracking-tight ${activeView === 'ventas' ? 'text-emerald-600' : 'text-slate-500'}`}>VENTAS (EMITIDOS)</h3>
+              <h3 className={`font-semibold tracking-tight ${activeView === 'ventas' ? 'text-emerald-600' : 'text-slate-500'}`}>VENTAS (EMITIDOS)</h3>
             </div>
-            <span className="text-xs font-black bg-slate-100 px-2 py-1 rounded text-slate-700">{stats.ventas.dtes} DTES</span>
+            <span className="text-xs font-semibold bg-slate-100 px-2 py-1 rounded text-slate-700">{stats.ventas.dtes} DTES</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">NETO</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.ventas.neto)}</p></div>
-            <div><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">IVA</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.ventas.iva)}</p></div>
-            <div className="text-right"><p className="text-[10px] text-slate-400 uppercase font-black tracking-widest">TOTAL</p><p className="text-lg font-black text-slate-900">{formatCLP(stats.ventas.total)}</p></div>
+            <div><p className="text-xs text-slate-400 font-medium">NETO</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.ventas.neto)}</p></div>
+            <div><p className="text-xs text-slate-400 font-medium">IVA</p><p className="text-sm font-bold text-slate-600">{formatCLP(stats.ventas.iva)}</p></div>
+            <div className="text-right"><p className="text-xs text-slate-400 font-medium">TOTAL</p><p className="text-lg font-semibold text-slate-900">{formatCLP(stats.ventas.total)}</p></div>
           </div>
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden backdrop-blur-md shadow-2xl flex flex-col">
+      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden shadow-sm flex flex-col">
         {isLoadingDB ? (
           <div className="p-16 flex flex-col justify-center items-center">
             <Loader2 className="h-10 w-10 text-blue-500 animate-spin mb-4" />
-            <span className="text-blue-600 font-black text-xs uppercase tracking-widest animate-pulse">Cargando documentos...</span>
+            <span className="text-blue-600 font-semibold text-xs animate-pulse">Cargando documentos...</span>
           </div>
         ) : documentosActivos.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">
             <div className="bg-slate-50 p-5 rounded-full mb-4 border border-[#efe8dd]">
               <FileCheck className="h-8 w-8 text-slate-400" />
             </div>
-            <h4 className="text-slate-900 font-black tracking-wide uppercase text-sm">SIN REGISTROS PARA MOSTRAR</h4>
-            <p className="text-slate-400 text-[10px] mt-2 uppercase tracking-widest font-black max-w-md leading-relaxed">
+            <h4 className="text-slate-900 font-semibold text-sm">SIN REGISTROS PARA MOSTRAR</h4>
+            <p className="text-slate-400 text-xs mt-2 font-medium max-w-md leading-relaxed">
               NO HAY DOCUMENTOS DE {activeView} EN LA BASE DE DATOS PARA ESTE PERIODO.
             </p>
           </div>
         ) : (
           <>
             <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-sm text-slate-600 min-w-[800px]">
-                <thead className="bg-slate-50 border-b border-[#efe8dd] text-[10px] uppercase tracking-widest font-black text-slate-500">
+              <table className="tarjetas w-full text-left text-sm text-slate-600 min-w-[800px]">
+                <thead className="bg-slate-50 border-b border-[#efe8dd] text-xs font-medium text-slate-500">
                   <tr>
                     <th className="px-6 py-4">FECHA</th>
                     <th className="px-6 py-4">DOCUMENTO</th>
@@ -336,30 +336,30 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
                     
                     return (
                       <tr key={doc.id} className="hover:bg-white transition-colors group">
-                        <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-bold">
+                        <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-medium">
                           {doc.fecha_emision ? new Date(doc.fecha_emision).toLocaleDateString('es-CL', { timeZone: 'UTC' }) : 'N/A'}
                         </td>
                         <td className="px-6 py-4">
-                          <span className={`px-2 py-1 rounded text-[9px] font-black uppercase border ${activeView === 'compras' ? 'bg-red-500/10 text-red-500 border-red-500/20' : 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'}`}>
+                          <span className={`px-2 py-1 rounded text-xs font-semibold border ${activeView === 'compras' ? 'bg-red-500/10 text-red-500 border-red-500/20' : 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'}`}>
                             {TIPO_DTE_MAP[doc.tipo_dte] || `TIPO ${doc.tipo_dte}`}
                           </span>
                         </td>
-                        <td className="px-6 py-4 font-black text-slate-900 italic">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
                           {filaDelMes ? periodoDelFolio(doc.folio) : `#${doc.folio}`}
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex flex-col">
-                            <span className="text-xs text-slate-700 font-black truncate max-w-[200px]" title={razonSocial}>
+                            <span className="text-xs text-slate-700 font-semibold truncate max-w-[200px]" title={razonSocial}>
                               {razonSocial}
                             </span>
-                            <span className="text-[9px] font-mono font-bold text-slate-400 mt-0.5">
+                            <span className="text-xs font-mono font-medium text-slate-400 mt-0.5">
                               {filaDelMes ? 'RESUMEN DEL SII · SIN FOLIO NI RUT' : rutRelacionado}
                             </span>
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right font-mono font-bold text-xs">{formatCLP(neto)}</td>
                         <td className="px-6 py-4 text-right font-mono font-bold text-xs">{formatCLP(iva)}</td>
-                        <td className={`px-6 py-4 text-right font-black font-mono tracking-tighter ${activeView === 'compras' ? 'text-red-500' : 'text-emerald-600'}`}>
+                        <td className={`px-6 py-4 text-right font-semibold font-mono tracking-tight ${activeView === 'compras' ? 'text-red-500' : 'text-emerald-600'}`}>
                           {formatCLP(total)}
                         </td>
                       </tr>
@@ -370,18 +370,18 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
             </div>
             
             <div className="flex items-center justify-between px-6 py-4 bg-slate-50 border-t border-[#efe8dd] relative z-30">
-              <div className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+              <div className="text-xs text-slate-400 font-medium">
                 MOSTRANDO {(currentPage - 1) * ITEMS_PER_PAGE + 1} - {Math.min(currentPage * ITEMS_PER_PAGE, documentosActivos.length)} DE {documentosActivos.length}
               </div>
               
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 transition-all font-black text-xs uppercase">
+                <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 transition-all font-semibold text-xs">
                   <ChevronLeft size={14} className="mr-1" /> ANT
                 </Button>
-                <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2">
+                <div className="text-xs font-medium text-slate-500 px-2">
                   PAG {currentPage} DE {totalPages}
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 transition-all font-black text-xs uppercase">
+                <Button variant="outline" size="sm" onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="h-8 bg-slate-50 border-[#efe8dd] text-slate-500 hover:text-slate-900 disabled:opacity-20 transition-all font-semibold text-xs">
                   SIG <ChevronRight size={14} className="ml-1" />
                 </Button>
               </div>

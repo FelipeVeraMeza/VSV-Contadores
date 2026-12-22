@@ -92,7 +92,7 @@ const relativo = (d) => {
 const Kpi = ({ label, value, sub, alerta, right, avance }) => (
     <div className="bg-white border border-[#e8e0d2] rounded-xl px-4 sm:px-5 py-4 flex flex-col min-w-0">
         <div className="flex items-start justify-between gap-2 mb-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</span>
+            <span className="text-xs font-medium text-slate-500 truncate">{label}</span>
             {right}
         </div>
         {/* 20px en el teléfono: a 27px un «$4.179.500» no cabía en media
@@ -102,7 +102,7 @@ const Kpi = ({ label, value, sub, alerta, right, avance }) => (
         {sub && <span className="text-[12px] text-slate-500 mt-2 truncate">{sub}</span>}
         {avance != null && (
             <div className="mt-2.5 h-1.5 bg-[#f0eae0] rounded-full overflow-hidden" title={`${avance}% de la meta`}>
-                <div className="h-full bg-[#199b4d] rounded-full transition-all" style={{ width: `${Math.min(100, Math.max(0, avance))}%` }} />
+                <div className="h-full bg-emerald-600 rounded-full transition-all" style={{ width: `${Math.min(100, Math.max(0, avance))}%` }} />
             </div>
         )}
     </div>
@@ -112,8 +112,8 @@ const Kpi = ({ label, value, sub, alerta, right, avance }) => (
 // tarjeta. En fila se separan con una regla vertical, como las columnas de un
 // informe; en cuadrícula la regla estorba, así que va con `suelto`.
 const Mini = ({ label, value, alerta, suelto }) => (
-    <div className={`min-w-0 ${suelto ? '' : 'px-4 first:pl-0 last:pr-0 border-r border-[#f0eae0] last:border-r-0'}`}>
-        <div className="text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500 truncate">{label}</div>
+    <div className={`min-w-0 ${suelto ? '' : 'md:px-4 md:first:pl-0 md:last:pr-0 md:border-r border-[#f0eae0] md:last:border-r-0'}`}>
+        <div className="text-xs font-medium text-slate-500 truncate">{label}</div>
         <div className={`text-[21px] font-semibold tabular-nums leading-none mt-2 truncate
             ${alerta ? 'text-red-700' : 'text-slate-900'}`}>{value}</div>
     </div>
@@ -123,7 +123,7 @@ const Mini = ({ label, value, alerta, suelto }) => (
 // el recurso clásico para dividir un informe en capítulos sin gritar.
 const SectionLabel = ({ children }) => (
     <div className="flex items-center gap-3 pt-5 pb-1">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap">{children}</h2>
+        <h2 className="text-xs font-medium text-slate-500 whitespace-nowrap">{children}</h2>
         <div className="flex-1 h-px bg-[#e8e0d2]" />
     </div>
 );
@@ -133,7 +133,7 @@ const SectionLabel = ({ children }) => (
 const Card = ({ title, children, className = '', action, sinPadding }) => (
     <div className={`bg-white border border-[#e8e0d2] rounded-xl flex flex-col ${className}`}>
         <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-600 truncate">{title}</h3>
+            <h3 className="text-xs font-semibold text-slate-600 truncate">{title}</h3>
             {action}
         </div>
         <div className={sinPadding ? '' : 'px-5 py-4'}>{children}</div>
@@ -158,7 +158,7 @@ const NuevaTareaModal = ({ onClose, onCreated, initialTipo = 'tarea' }) => {
     const inp = "w-full bg-white border border-[#e5ddd0] rounded-lg px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15";
     const titulos = { tarea: 'Nueva tarea', reunion: 'Nueva reunión', ticket: 'Nuevo ticket' };
     return (
-        <div className="fixed inset-0 z-[120] bg-slate-900/40 flex items-center justify-center p-4" onClick={onClose}>
+        <div className="ventana fixed inset-0 z-[120] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
             <div className="w-full max-w-md bg-white rounded-xl border border-[#e8e2d6] shadow-xl p-5" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-4">
                     <h3 className="text-[15px] font-semibold text-slate-900">{titulos[form.tipo] || 'Nueva actividad'}</h3>
@@ -181,11 +181,11 @@ const NuevaTareaModal = ({ onClose, onCreated, initialTipo = 'tarea' }) => {
                         </select>
                     </div>
                     <label className="block">
-                        <span className="block text-[11px] font-medium text-slate-500 mb-1">Vence</span>
+                        <span className="block text-xs font-medium text-slate-500 mb-1">Vence</span>
                         <input type="datetime-local" className={inp} value={form.venceAt} onChange={set('venceAt')} />
                     </label>
                     <textarea className={`${inp} resize-none`} rows={2} placeholder="Descripción (opcional)" value={form.descripcion} onChange={set('descripcion')} />
-                    <button onClick={guardar} disabled={saving} className="w-full bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg h-10 text-[13px] font-medium flex items-center justify-center gap-2">
+                    <button onClick={guardar} disabled={saving} className="w-full bg-emerald-600 hover:bg-[#126535] text-white rounded-lg h-10 text-[13px] font-medium flex items-center justify-center gap-2">
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Crear
                     </button>
                 </div>
@@ -212,7 +212,7 @@ const TareaRow = ({ t, onComplete, onDelete }) => {
                     que son justamente las palabras que hay que reconocer de un
                     vistazo. Se compensa bajando el peso del resto de la fila. */}
                 <p className="text-[12.5px] text-slate-800 truncate leading-snug">{t.titulo}</p>
-                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                <p className="text-xs text-slate-500 truncate mt-0.5">
                     {t.personaNombre ? `${t.personaNombre} · ` : ''}
                     <span className={vencida ? 'text-red-700' : ''}>
                         {vence ? vence.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }) : 'sin fecha'}
@@ -221,7 +221,7 @@ const TareaRow = ({ t, onComplete, onDelete }) => {
                 </p>
             </div>
             {(t.prioridad === 'alta' || t.prioridad === 'critica') &&
-                <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-red-700 shrink-0" title={`Prioridad ${t.prioridad}`}>Alta</span>}
+                <span className="text-xs font-medium text-red-700 shrink-0" title={`Prioridad ${t.prioridad}`}>Alta</span>}
             <button onClick={() => onDelete(t)} title="Eliminar" className="text-slate-300 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"><Trash2 size={13} /></button>
         </div>
     );
@@ -485,7 +485,7 @@ const CrmDashboard = ({ onCrear }) => {
                 que leerlos uno por uno para encontrar el que se buscaba. */}
             <div className="flex items-end justify-between flex-wrap gap-3">
                 <div>
-                    <h1 className="text-[22px] font-semibold text-slate-900 tracking-[-0.01em]">Panel comercial</h1>
+                    <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Panel comercial</h1>
                     {/* ENCABEZADO CON EL DATO QUE SE MIRA PRIMERO · 30-11-2026. Decía
                         «fecha · usuario», que no aporta. Ahora: el mes y cuánto se
                         lleva cobrado contra la meta (o lo cobrado, si no hay meta). */}
@@ -522,7 +522,7 @@ const CrmDashboard = ({ onCrear }) => {
                             </button>
                             {showNotis && (
                                 <div className="absolute right-0 top-full mt-1.5 w-72 bg-white border border-[#efe8dd] rounded-xl shadow-lg p-1.5 z-30">
-                                    <p className="text-[11px] font-semibold text-slate-500 px-2 py-1.5">Avisos</p>
+                                    <p className="text-xs font-medium text-slate-500 px-2 py-1.5">Avisos</p>
                                     {notis.length === 0 ? <p className="text-[12px] text-slate-400 px-2 pb-2">Nada pendiente.</p> :
                                         notis.map((n, i) => { const I = n.i; return (
                                             <div key={i} className="flex items-center gap-2.5 px-2 py-1.5 text-[12px] text-slate-700"><I size={14} className={n.c} /> {n.t}</div>
@@ -536,7 +536,7 @@ const CrmDashboard = ({ onCrear }) => {
                             <button onClick={() => setShowPers(v => !v)} title="Elegir qué se muestra" className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-50"><Sliders size={15} /></button>
                             {showPers && (
                                 <div className="absolute right-0 top-full mt-1.5 w-56 bg-white border border-[#efe8dd] rounded-xl shadow-lg p-1.5 z-30">
-                                    <p className="text-[11px] font-semibold text-slate-500 px-2 py-1.5">Mostrar en la pantalla</p>
+                                    <p className="text-xs font-medium text-slate-500 px-2 py-1.5">Mostrar en la pantalla</p>
                                     {WIDGETS.map(([k, lbl]) => (
                                         <label key={k} className="flex items-center gap-2.5 px-2 py-1.5 text-[12px] text-slate-700 cursor-pointer hover:bg-slate-50 rounded-md">
                                             <input type="checkbox" checked={!!widgets[k]} onChange={() => toggleWidget(k)} className="accent-emerald-600" /> {lbl}
@@ -548,7 +548,7 @@ const CrmDashboard = ({ onCrear }) => {
                     </div>
                     {/* Acciones rápidas (RF-012) */}
                     <div className="relative">
-                        <button onClick={() => setShowAcciones(v => !v)} className="flex items-center gap-1.5 bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium shadow-sm transition-colors">
+                        <button onClick={() => setShowAcciones(v => !v)} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-[#126535] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium shadow-sm transition-colors">
                             <Plus size={15} /> Crear
                         </button>
                         {showAcciones && (
@@ -593,7 +593,7 @@ const CrmDashboard = ({ onCrear }) => {
                              avance={m.metaMensual > 0 ? Number(m.avance) || 0 : null}
                              right={esAdmin && (
                                 <button onClick={() => { setEditandoMeta(true); setMetaInput(String(m.metaMensual || '')); }}
-                                    className="text-[11px] text-slate-500 hover:text-slate-700 flex items-center gap-1 shrink-0">
+                                    className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1 shrink-0">
                                     <Pencil size={11} /> {m.metaMensual ? 'Cambiar' : 'Definir'}
                                 </button>)} />
                         <Kpi label="Por cobrar" value={fmt(m.ingresosEsperados)} sub={`${m.facturasPendientes || 0} facturas emitidas`} />
@@ -606,7 +606,7 @@ const CrmDashboard = ({ onCrear }) => {
                             <span className="text-[12px] text-slate-600">Meta mensual de cobranza</span>
                             <input value={metaInput} onChange={(e) => setMetaInput(e.target.value)} placeholder="4.000.000" autoFocus
                                 className="bg-slate-50 border border-[#efe8dd] rounded-md px-3 py-1.5 text-[12px] w-36 tabular-nums outline-none focus:border-emerald-500" />
-                            <button onClick={guardarMeta} className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-md px-3 py-1.5 text-[12.5px] font-medium">Guardar</button>
+                            <button onClick={guardarMeta} className="bg-emerald-600 hover:bg-[#126535] text-white rounded-md px-3 py-1.5 text-[12.5px] font-medium">Guardar</button>
                             <button onClick={() => setEditandoMeta(false)} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
                         </div>
                     )}
@@ -620,7 +620,7 @@ const CrmDashboard = ({ onCrear }) => {
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                         {widgets.resumen && (
                             <Card title="Jornada de hoy">
-                                <div className="flex">
+                                <div className="grid grid-cols-2 gap-4 md:flex md:gap-0">
                                     <Mini label="Abiertas" value={m.tareasPendientes || 0} />
                                     <Mini label="Vencen hoy" value={m.vencenHoy || 0} alerta={m.vencenHoy > 0} />
                                     <Mini label="Reuniones" value={m.reunionesHoy || 0} />
@@ -630,7 +630,7 @@ const CrmDashboard = ({ onCrear }) => {
                         )}
                         {widgets.indicadores && (
                             <Card title="Cartera comercial">
-                                <div className="flex">
+                                <div className="grid grid-cols-2 gap-4 md:flex md:gap-0">
                                     <Mini label="Clientes" value={m.clientesActivos || 0} />
                                     <Mini label="Prospectos" value={m.prospectos || 0} />
                                     <Mini label="Nuevos" value={m.prospectosNuevos || 0} />
@@ -664,7 +664,7 @@ const CrmDashboard = ({ onCrear }) => {
                         {widgets.tareas && (
                             <div className="bg-white border border-[#e8e0d2] rounded-xl xl:col-span-5 flex flex-col">
                                 <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
-                                    <div className="flex items-center gap-4 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                                    <div className="flex items-center gap-4 text-xs font-semibold">
                                         <button onClick={() => setTab('pendientes')}
                                             className={`h-11 border-b-2 -mb-px transition-colors ${tab === 'pendientes' ? 'text-slate-900 border-slate-800' : 'text-slate-500 border-transparent hover:text-slate-800'}`}>
                                             Abiertas <span className="tabular-nums">({proximas.length})</span>
@@ -675,7 +675,7 @@ const CrmDashboard = ({ onCrear }) => {
                                         </button>
                                     </div>
                                     {tab === 'completadas' && completadas.length > 0 && (
-                                        <button onClick={limpiarCompletadas} className="text-[11px] text-slate-500 hover:text-red-700 flex items-center gap-1 shrink-0"><Trash2 size={12} /> Borrar las mías</button>
+                                        <button onClick={limpiarCompletadas} className="text-xs text-slate-500 hover:text-red-700 flex items-center gap-1 shrink-0"><Trash2 size={12} /> Borrar las mías</button>
                                     )}
                                 </div>
                                 {tab === 'pendientes' ? (
@@ -703,7 +703,7 @@ const CrmDashboard = ({ onCrear }) => {
                                                         <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
                                                         <div className="min-w-0 flex-1">
                                                             <p className="text-[12.5px] text-slate-500 truncate">{t.titulo}</p>
-                                                            <p className="text-[11px] text-slate-500 truncate">{t.completedAt ? relativo(t.completedAt) : ''}{t.personaNombre ? ` · ${t.personaNombre}` : ''}</p>
+                                                            <p className="text-xs text-slate-500 truncate">{t.completedAt ? relativo(t.completedAt) : ''}{t.personaNombre ? ` · ${t.personaNombre}` : ''}</p>
                                                         </div>
                                                         <button onClick={() => borrarCompletada(t)} title="Eliminar" className="text-slate-300 hover:text-red-700 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"><Trash2 size={13} /></button>
                                                     </div>
@@ -721,7 +721,7 @@ const CrmDashboard = ({ onCrear }) => {
                                     <button onClick={() => setCalMes(new Date(cal.y, cal.mo + 1, 1))} className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-[#faf8f4]"><ChevronRight size={14} /></button>
                                 </div>}>
                                 <div className="grid grid-cols-7 gap-y-0.5 text-center">
-                                    {DIAS.map((d, i) => <span key={i} className="text-[10px] font-medium uppercase text-slate-500 pb-2">{d}</span>)}
+                                    {DIAS.map((d, i) => <span key={i} className="text-xs font-medium text-slate-500 pb-2">{d}</span>)}
                                     {cal.celdas.map((d, i) => {
                                         if (!d) return <span key={i} />;
                                         const items = cal.porDia[d] || [];
@@ -733,7 +733,7 @@ const CrmDashboard = ({ onCrear }) => {
                                                     más claro: con `slate-300` el contraste era 1,48
                                                     —medido— y el número no se leía. Un calendario
                                                     donde no se distinguen los días no es calendario. */}
-                                                <span className={`w-6 h-6 flex items-center justify-center rounded-full text-[11.5px] tabular-nums
+                                                <span className={`w-6 h-6 flex items-center justify-center rounded-full text-xs tabular-nums
                                                     ${hoyCel ? 'bg-slate-800 text-white font-semibold' : items.length ? 'text-slate-800 font-medium' : 'text-slate-500'}`}>{d}</span>
                                                 <span className={`w-1 h-1 rounded-full mt-1 ${items.length ? 'bg-emerald-600' : 'bg-transparent'}`} />
                                             </div>
@@ -755,7 +755,7 @@ const CrmDashboard = ({ onCrear }) => {
                     <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
                         {widgets.pipeline && (
                             <Card title="Embudo comercial" className="xl:col-span-5"
-                                action={<span className="text-[11px] text-slate-500 tabular-nums">{(m.pipeline || []).reduce((s, p) => s + p.n, 0)} personas</span>}>
+                                action={<span className="text-xs text-slate-500 tabular-nums">{(m.pipeline || []).reduce((s, p) => s + p.n, 0)} personas</span>}>
                                 {(m.pipeline || []).every(p => p.n === 0) ? (
                                     <p className="text-[12px] text-slate-400 py-6 text-center">Sin datos todavía.</p>
                                 ) : (
@@ -770,7 +770,7 @@ const CrmDashboard = ({ onCrear }) => {
                                                             style={{ width: `${maxPipe ? (p.n / maxPipe) * 100 : 0}%`, backgroundColor: PIPE_COLOR[i] }} />
                                                     </div>
                                                     <span className="text-[12.5px] font-medium text-slate-900 tabular-nums w-7 text-right shrink-0">{p.n}</span>
-                                                    <span className="text-[11px] text-slate-500 tabular-nums w-9 text-right shrink-0">{Math.round((p.n / total) * 100)}%</span>
+                                                    <span className="text-xs text-slate-500 tabular-nums w-9 text-right shrink-0">{Math.round((p.n / total) * 100)}%</span>
                                                 </div>
                                             );
                                         })}
@@ -790,7 +790,7 @@ const CrmDashboard = ({ onCrear }) => {
                         )}
                         {widgets.productividad && (
                             <Card title="Productividad" className="xl:col-span-4"
-                                action={<span className="text-[11px] text-slate-500 capitalize">{m.periodo || 'mes'}</span>}>
+                                action={<span className="text-xs text-slate-500 capitalize">{m.periodo || 'mes'}</span>}>
                                 <div className="grid grid-cols-2 gap-y-5 gap-x-4">
                                     <Mini suelto label="Tareas cerradas" value={m.tareasCompletadas || 0} />
                                     <Mini suelto label="Tareas abiertas" value={m.tareasPendientes || 0} />
@@ -806,7 +806,7 @@ const CrmDashboard = ({ onCrear }) => {
                     <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                         {widgets.recaudacion && (
                             <Card title="Recaudación" className="xl:col-span-5"
-                                action={<span className="text-[11px] text-slate-500">últimos 6 meses</span>}>
+                                action={<span className="text-xs text-slate-500">últimos 6 meses</span>}>
                                 {(m.serieRecaudado || []).some(s => s.recaudado > 0) ? (
                                     // El eje Y va SIEMPRE, aunque sea discreto: un gráfico sin
                                     // escala es un dibujo bonito del que no se puede leer un
@@ -821,7 +821,7 @@ const CrmDashboard = ({ onCrear }) => {
                                                 <CartesianGrid vertical={false} stroke="#f0eae0" />
                                                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 11 }} dy={4} />
                                                 <YAxis axisLine={false} tickLine={false} width={46} domain={[0, 'auto']}
-                                                    tick={{ fill: '#94a3b8', fontSize: 10.5 }} tickFormatter={fmtK} />
+                                                    tick={{ fill: '#94a3b8', fontSize: 11 }} tickFormatter={fmtK} />
                                                 <Tooltip cursor={{ stroke: '#cbd5e1', strokeDasharray: 3 }}
                                                     contentStyle={{ borderRadius: '8px', border: '1px solid #e8e0d2', backgroundColor: '#fff', fontSize: '12px', boxShadow: '0 4px 12px rgba(0,0,0,.06)' }}
                                                     labelStyle={{ color: '#64748b', fontSize: '11px' }}
@@ -842,7 +842,7 @@ const CrmDashboard = ({ onCrear }) => {
                                             <div key={i} className="flex items-center gap-2.5 py-2 border-b border-[#f5f0e8] last:border-0">
                                                 <div className="min-w-0 flex-1">
                                                     <p className="text-[12px] text-slate-900 truncate">{r.nombre}</p>
-                                                    <p className="text-[11px] text-slate-500 tabular-nums">{r.prospectos} prospectos · {r.conversion}% conv.</p>
+                                                    <p className="text-xs text-slate-500 tabular-nums">{r.prospectos} prospectos · {r.conversion}% conv.</p>
                                                 </div>
                                                 <span className="text-[13px] font-semibold text-slate-900 tabular-nums shrink-0">{r.ganados}</span>
                                             </div>
@@ -863,9 +863,9 @@ const CrmDashboard = ({ onCrear }) => {
                                                     <I size={14} className={`${cfg.c} shrink-0 mt-0.5`} />
                                                     <div className="min-w-0 flex-1">
                                                         <p className="text-[12px] text-slate-900 truncate leading-snug">{a.titulo}</p>
-                                                        <p className="text-[11px] text-slate-500">{cfg.t}</p>
+                                                        <p className="text-xs text-slate-500">{cfg.t}</p>
                                                     </div>
-                                                    <span className="text-[11px] text-slate-500 shrink-0 mt-0.5">{relativo(a.fecha)}</span>
+                                                    <span className="text-xs text-slate-500 shrink-0 mt-0.5">{relativo(a.fecha)}</span>
                                                 </div>
                                             );
                                         })}

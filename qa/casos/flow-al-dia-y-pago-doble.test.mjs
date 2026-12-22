@@ -179,5 +179,9 @@ describe('D · «Marcar pagada» le pregunta a Flow', () => {
         assert.match(ctrl, /if \(!req\.body\?\.desdeMarcarPagada \|\| r\.nuevos \|\| r\.pagados\)/);
     });
     test('D35 P · el botón actualiza la «última vez» de la bandeja', () => assert.match(ctrl, /anotarPasada\(\{ desde, hasta, \.\.\.r \}\)/));
-    test('D36 P · cada fila de Flow muestra el aviso de pago doble', () => assert.match(modal, /c\.posibleDoble && \(/));
+    test('D36 P · cada fila de Flow muestra el aviso de pago doble', () => {
+        // La fila se mudó a su propio archivo (FilaPago.jsx).
+        assert.match(leer('src/components/facturacion/modals/FilaPago.jsx'), /c\.posibleDoble && \(/);
+        assert.match(modal, /import FilaPago/);
+    });
 });

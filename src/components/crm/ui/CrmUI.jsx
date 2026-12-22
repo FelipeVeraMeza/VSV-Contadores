@@ -9,8 +9,8 @@ export const StatCard = ({ icon: Icon, label, value, color, onClick, active }) =
     <div className={`absolute top-0 right-0 p-4 opacity-15 ${color}`}><Icon size={40} /></div>
     <div className="flex flex-col relative z-10">
       <div className={`p-2 rounded-xl w-fit mb-2 md:mb-3 bg-slate-50 ${color}`}><Icon size={20} /></div>
-      <p className="text-[9px] md:text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">{label}</p>
-      <p className="text-xl md:text-2xl font-black text-[#1a1c1e] tracking-tight">{value}</p>
+      <p className="text-xs md:text-xs font-medium text-slate-500 mb-1">{label}</p>
+      <p className="text-xl md:text-2xl font-semibold text-[#1a1c1e] tracking-tight">{value}</p>
     </div>
   </motion.div>
 );
@@ -40,7 +40,7 @@ export const FilterChip = ({ label, value, punto, onClick, active }) => (
 // Campos de la ficha (16-12-2026): la etiqueta pasa de 9 px en negrita negra a
 // 11 px normal, y el valor de negrita a peso medio. Con todo en negrita nada
 // resaltaba, y 9 px no se lee en un notebook (la letra base ahí ya es 13 px).
-const ETIQUETA = 'text-[11px] font-medium text-slate-500';
+const ETIQUETA = 'text-xs font-medium text-slate-500';
 const CAMPO = 'bg-white border border-[#e5ddd0] rounded-lg px-2.5 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 transition-colors w-full';
 const VACIO = <span className="text-slate-400 text-[12px]">Sin dato</span>;
 
@@ -90,14 +90,14 @@ export const SecureField = ({ label, name, value, isEditing, onChange }) => {
           <input type={show ? "text" : "password"} name={name} value={value || ''} onChange={onChange} className={`${CAMPO} pr-8 font-mono`} />
         ) : (
           <div className="flex items-center justify-between bg-[#faf8f4] border border-[#efe8dd] rounded-lg px-2.5 py-1.5">
-            <span className="text-[13px] font-medium text-slate-700 font-mono tracking-wider select-none">
+            <span className="text-[13px] font-medium text-slate-700 font-mono select-none">
                 {show ? value : '••••••••'}
             </span>
             <div className="flex gap-1">
                 <button type="button" onClick={() => setShow(!show)} className="p-1 text-slate-400 hover:text-slate-700 transition-colors">
                     {show ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-                <button type="button" onClick={handleCopy} className="p-1 text-[#199b4d] hover:text-[#147a3d] transition-colors">
+                <button type="button" onClick={handleCopy} className="p-1 text-emerald-600 hover:text-emerald-700 transition-colors">
                     <Copy size={14} />
                 </button>
             </div>

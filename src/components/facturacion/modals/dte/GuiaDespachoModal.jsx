@@ -200,7 +200,7 @@ export default function GuiaDespachoModal({ isOpen, setIsOpen }) {
     <Dialog open={isOpen} onOpenChange={(val) => { if(!isSubmitting) setIsOpen(val); }}>
       <DialogContent className="sm:max-w-[650px] bg-slate-50 border-[#efe8dd] text-slate-700">
         {(isSubmitting || isFinished) && (
-          <div className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-zinc-950/95 backdrop-blur-sm animate-in fade-in duration-300 pointer-events-auto">
+          <div className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-zinc-950/95 animate-in fade-in duration-300 pointer-events-auto">
             <div className="flex flex-col items-center gap-6 p-10 text-center w-full max-w-sm">
               
               {isSubmitting ? (
@@ -215,7 +215,7 @@ export default function GuiaDespachoModal({ isOpen, setIsOpen }) {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                     </svg>
                   </div>
-                  <h3 className="text-2xl font-bold text-slate-900 uppercase italic tracking-tighter">¡Guía Emitida!</h3>
+                  <h3 className="text-2xl font-bold text-slate-900 italic tracking-tight">¡Guía Emitida!</h3>
                   
                   <div className="flex flex-col gap-3 w-full">
                     <a 
@@ -223,7 +223,7 @@ export default function GuiaDespachoModal({ isOpen, setIsOpen }) {
                       download={downloadInfo?.archivo}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center justify-center w-full h-12 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-white transition-all bg-blue-600 rounded-xl hover:bg-blue-700 active:scale-95 shadow-lg shadow-emerald-900/20 cursor-pointer"
+                      className="flex items-center justify-center w-full h-12 px-4 py-2 text-xs font-semibold text-white transition-all bg-emerald-600 rounded-xl hover:bg-emerald-700 active:scale-95 shadow-lg cursor-pointer"
                     >
                       Descargar Guía PDF
                     </a>
@@ -231,7 +231,7 @@ export default function GuiaDespachoModal({ isOpen, setIsOpen }) {
                     <Button 
                       variant="ghost" 
                       onClick={() => { resetForm(); setIsOpen(false); }} 
-                      className="text-slate-400 font-bold uppercase text-[10px] tracking-widest hover:text-slate-900"
+                      className="text-slate-400 font-bold text-xs hover:text-slate-900"
                     >
                       Finalizar Operación
                     </Button>
@@ -303,7 +303,7 @@ export default function GuiaDespachoModal({ isOpen, setIsOpen }) {
             <DialogDescription>{DOC_CONFIG.description}</DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto p-1">
+          <form onSubmit={handleSubmit} className="space-y-4 max-h-[70dvh] overflow-y-auto p-1">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="md:col-span-2 space-y-2">
                 <Label htmlFor="item_name">Nombre del ítem</Label>

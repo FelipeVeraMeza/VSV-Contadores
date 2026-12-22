@@ -91,7 +91,7 @@ const AuxiliarActivoFijo = ({ empresaId, rango }) => {
           <Tabla filas={activos} maxAlto="60vh" minWidth={1300} filaClase={(a) => (a.dadoDeBaja ? 'text-slate-400' : '')}
             vacio="No hay bienes registrados. Agrega el primero con «Agregar bien»." columnas={[
               { key: 'codigo', label: 'Código', fmt: (v) => <span className="font-mono font-bold">{v}</span> },
-              { key: 'descripcion', label: 'Bien', fmt: (v, a) => <span>{v}<span className="block text-[10px] text-slate-400">{a.cuentaNombre}</span></span> },
+              { key: 'descripcion', label: 'Bien', fmt: (v, a) => <span>{v}<span className="block text-xs text-slate-400">{a.cuentaNombre}</span></span> },
               { key: 'fechaAdquisicion', label: 'Adquisición', fmt: formatFecha },
               { key: 'valorAdquisicion', label: 'Costo', align: 'right', fmt: formatCLP },
               { key: 'metodo', label: 'Método', fmt: (v, a) => (v === 'sin' ? 'No deprecia' : `${v} · ${a.vidaMeses / 12} años`) },
@@ -101,8 +101,8 @@ const AuxiliarActivoFijo = ({ empresaId, rango }) => {
               { key: 'depAcumulada', label: 'Dep. acumulada', align: 'right', fmt: formatCLP, total: (l) => formatCLP(l.filter((a) => a.vigente).reduce((s, a) => s + a.depAcumulada, 0)) },
               { key: 'valorLibro', label: 'Valor libro', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b>, total: true },
               { key: 'acc', label: '', align: 'right', fmt: (_, a) => (a.dadoDeBaja
-                ? <span className="text-[10px]">baja {formatFecha(a.fechaBaja)} · {a.motivoBaja} · <button type="button" className="underline" onClick={() => ejecutar(() => bajaActivoApi(user.sessionId, empresaId, a.id, { fechaBaja: null }), 'Baja revertida')}>revertir</button></span>
-                : <span className="flex gap-2 justify-end text-[10px]">
+                ? <span className="text-xs">baja {formatFecha(a.fechaBaja)} · {a.motivoBaja} · <button type="button" className="underline" onClick={() => ejecutar(() => bajaActivoApi(user.sessionId, empresaId, a.id, { fechaBaja: null }), 'Baja revertida')}>revertir</button></span>
+                : <span className="flex gap-2 justify-end text-xs">
                     <button type="button" className="text-amber-700 underline" onClick={() => setBaja({ ...a, fechaBaja: hoyChile(), motivoBaja: '' })}>dar de baja</button>
                     <button type="button" className="text-slate-400 hover:text-red-600 underline" onClick={() => { if (window.confirm(`¿Eliminar ${a.codigo}? Úsalo solo si se registró por error; si el bien se vendió o se perdió, dalo de baja.`)) ejecutar(() => eliminarActivoApi(user.sessionId, empresaId, a.id), 'Bien eliminado'); }}>eliminar</button>
                   </span>) },

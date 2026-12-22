@@ -45,7 +45,7 @@ const ESTADOS = {
 const COLORES = ['#199b4d', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ef4444', '#ec4899', '#64748b'];
 
 const inp = 'w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500';
-const etiqueta = 'text-[9px] font-black text-slate-400 uppercase tracking-widest';
+const etiqueta = 'text-xs font-semibold text-slate-400';
 
 const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: '2-digit' }) : null;
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
@@ -91,10 +91,10 @@ const ProyectoModal = ({ proyecto, usuarios, onClose, onGuardado }) => {
     };
 
     return (
-        <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="ventana fixed inset-0 z-[120] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5 max-h-[90dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">
+                    <h3 className="text-sm font-semibold text-slate-900">
                         {editando ? 'Editar proyecto' : 'Nuevo proyecto'}
                     </h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
@@ -129,7 +129,7 @@ const ProyectoModal = ({ proyecto, usuarios, onClose, onGuardado }) => {
                     </div>
 
                     {fechasAlReves && (
-                        <p className="text-[10px] font-bold text-red-600 flex items-center gap-1">
+                        <p className="text-xs font-bold text-red-600 flex items-center gap-1">
                             <AlertTriangle size={11} /> El término no puede ser anterior al inicio.
                         </p>
                     )}
@@ -147,7 +147,7 @@ const ProyectoModal = ({ proyecto, usuarios, onClose, onGuardado }) => {
                     </div>
 
                     <button onClick={guardar} disabled={saving || fechasAlReves}
-                        className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg h-10 text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg h-10 text-xs font-semibold flex items-center justify-center gap-2">
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                         {editando ? 'Guardar cambios' : 'Crear proyecto'}
                     </button>
@@ -196,13 +196,13 @@ const IntegrantesModal = ({ proyecto, usuarios, onClose, onCambio }) => {
     };
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
             <div className="w-full max-w-md bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-1">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Integrantes</h3>
+                    <h3 className="text-sm font-semibold text-slate-900">Integrantes</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
                 </div>
-                <p className="text-[11px] text-slate-500 mb-4">
+                <p className="text-xs text-slate-500 mb-4">
                     Solo estas personas ven <b>{proyecto.nombre}</b> y sus tareas. Ni siquiera un
                     administrador lo ve si no está en la lista.
                 </p>
@@ -210,12 +210,12 @@ const IntegrantesModal = ({ proyecto, usuarios, onClose, onCambio }) => {
                 <div className="flex flex-col gap-1.5 mb-4 max-h-56 overflow-y-auto">
                     {integrantes.map(i => (
                         <div key={i.id} className="flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5">
-                            <span className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-[9px] font-black text-slate-600 shrink-0">
+                            <span className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-xs font-semibold text-slate-600 shrink-0">
                                 {iniciales(i.nombre)}
                             </span>
                             <span className="text-xs font-bold text-slate-700 truncate flex-1">{i.nombre}</span>
                             {i.rol === 'responsable' && (
-                                <span className="text-[8px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                <span className="text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                                     Responsable
                                 </span>
                             )}
@@ -236,13 +236,13 @@ const IntegrantesModal = ({ proyecto, usuarios, onClose, onCambio }) => {
                                 {disponibles.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
                             </select>
                             <button onClick={invitar} disabled={!aInvitar || trabajando}
-                                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg px-3 text-[10px] font-black uppercase tracking-widest">
+                                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg px-3 text-xs font-semibold">
                                 {trabajando ? <Loader2 size={14} className="animate-spin" /> : 'Agregar'}
                             </button>
                         </div>
-                    ) : <p className="text-[11px] text-slate-400 italic">Ya están todos los de tu organización.</p>
+                    ) : <p className="text-xs text-slate-400 italic">Ya están todos los de tu organización.</p>
                 ) : (
-                    <p className="text-[11px] text-slate-400 italic">
+                    <p className="text-xs text-slate-400 italic">
                         Solo el responsable del proyecto puede agregar o quitar personas.
                     </p>
                 )}
@@ -291,16 +291,16 @@ const NodoTarea = ({ t, nivel = 0 }) => {
                 </span>
 
                 {t.empresaNombre && (
-                    <span className="text-[9px] text-slate-400 truncate max-w-[140px] shrink-0">{t.empresaNombre}</span>
+                    <span className="text-xs text-slate-400 truncate max-w-[140px] shrink-0">{t.empresaNombre}</span>
                 )}
                 {hijas.length > 0 && (
-                    <span className="text-[9px] font-bold text-slate-400 shrink-0 tabular-nums">
+                    <span className="text-xs font-medium text-slate-400 shrink-0 tabular-nums">
                         {hijas.filter(h => h.estado === 'completada').length}/{hijas.length}
                     </span>
                 )}
                 {t.responsableNombre && (
                     <span title={t.responsableNombre}
-                        className="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[8px] font-black text-slate-600 shrink-0">
+                        className="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-xs font-semibold text-slate-600 shrink-0">
                         {iniciales(t.responsableNombre)}
                     </span>
                 )}
@@ -337,17 +337,17 @@ const ArbolModal = ({ proyecto, onClose, onAbrirTareas }) => {
     const tareas = datos?.tareas || [];
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col max-h-[85vh]"
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col max-h-[85dvh]"
                 onClick={(e) => e.stopPropagation()}>
                 <div className="p-5 pb-3 border-b border-[#efe8dd]">
                     <div className="flex items-center justify-between mb-1">
-                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest truncate">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">
                             {proyecto.nombre}
                         </h3>
                         <button onClick={onClose} className="text-slate-400 hover:text-red-500 shrink-0"><X size={18} /></button>
                     </div>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500">
                         {cargando ? 'Cargando...' : (
                             <>
                                 {tareas.length} {tareas.length === 1 ? 'tarea' : 'tareas'}
@@ -366,9 +366,9 @@ const ArbolModal = ({ proyecto, onClose, onAbrirTareas }) => {
                             <Loader2 size={18} className="animate-spin" />
                         </div>
                     )}
-                    {error && <p className="text-[11px] text-red-600 py-6">{error}</p>}
+                    {error && <p className="text-xs text-red-600 py-6">{error}</p>}
                     {!cargando && !error && tareas.length === 0 && (
-                        <p className="text-[11px] text-slate-400 italic py-6">
+                        <p className="text-xs text-slate-400 italic py-6">
                             Este proyecto todavía no tiene tareas. Se le asignan desde la ficha de
                             cada tarea, con el selector de proyecto.
                         </p>
@@ -378,7 +378,7 @@ const ArbolModal = ({ proyecto, onClose, onAbrirTareas }) => {
 
                 <div className="p-4 border-t border-[#efe8dd] flex justify-end">
                     <button onClick={() => { onClose(); onAbrirTareas(proyecto); }}
-                        className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-900">
                         Abrir en el panel de tareas
                     </button>
                 </div>
@@ -401,9 +401,9 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
                 <span className="w-3 h-3 rounded-full shrink-0 mt-1" style={{ backgroundColor: color }} />
                 <div className="min-w-0 flex-1">
                     <button onClick={() => onAbrirTareas(p)} className="text-left w-full">
-                        <h3 className="text-sm font-black text-slate-900 truncate hover:text-emerald-600">{p.nombre}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900 truncate hover:text-emerald-600">{p.nombre}</h3>
                     </button>
-                    {p.descripcion && <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{p.descripcion}</p>}
+                    {p.descripcion && <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">{p.descripcion}</p>}
                 </div>
                 {puedeAdministrar && (
                     <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -414,17 +414,17 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-[9px] font-black px-2 py-0.5 rounded border uppercase tracking-wider ${estado.c}`}>{estado.label}</span>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${estado.c}`}>{estado.label}</span>
                 {p.responsableNombre && (
-                    <span className="text-[10px] text-slate-500 font-bold truncate max-w-[10rem]">{p.responsableNombre}</span>
+                    <span className="text-xs text-slate-500 font-medium truncate max-w-[10rem]">{p.responsableNombre}</span>
                 )}
             </div>
 
             {/* Avance */}
             <div>
                 <div className="flex items-center justify-between mb-1">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Avance</span>
-                    <span className="text-[11px] font-black text-slate-700">{p.avance}%</span>
+                    <span className="text-xs font-medium text-slate-400">Avance</span>
+                    <span className="text-xs font-semibold text-slate-700">{p.avance}%</span>
                 </div>
                 <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
                     <div className="h-full rounded-full transition-all" style={{ width: `${p.avance}%`, backgroundColor: color }} />
@@ -433,7 +433,7 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
 
             {/* Conteos. El de tareas abre el árbol: es donde uno mira cuando la
                 pregunta es «¿de qué se compone este proyecto?». */}
-            <div className="flex items-center gap-3 flex-wrap text-[10px]">
+            <div className="flex items-center gap-3 flex-wrap text-xs">
                 <button onClick={() => onVerArbol(p)}
                     title="Ver las tareas y subtareas de este proyecto"
                     className="text-slate-500 hover:text-slate-900 font-medium flex items-center gap-1 underline decoration-dotted underline-offset-2">
@@ -450,11 +450,11 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
             <div className="flex items-end justify-between gap-2 pt-1 border-t border-[#f5f0e8]">
                 <div className="min-w-0">
                     {(p.fechaInicio || p.fechaTermino) ? (
-                        <span className={`text-[10px] flex items-center gap-1 ${vencido ? 'text-red-600 font-bold' : 'text-slate-500'}`}>
+                        <span className={`text-xs flex items-center gap-1 ${vencido ? 'text-red-600 font-bold' : 'text-slate-500'}`}>
                             <Calendar size={10} />
                             {fechaCorta(p.fechaInicio) || '—'} → {fechaCorta(p.fechaTermino) || '—'}
                         </span>
-                    ) : <span className="text-[10px] text-slate-300 italic">Sin fechas</span>}
+                    ) : <span className="text-xs text-slate-300 italic">Sin fechas</span>}
                 </div>
 
                 {/* Integrantes: quiénes ven este proyecto. Se pulsa para administrarlos. */}
@@ -463,17 +463,17 @@ const TarjetaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTar
                     className="flex items-center -space-x-1.5 shrink-0 hover:opacity-80 transition-opacity">
                     {(p.integrantes || []).slice(0, 4).map(i => (
                         <span key={i.id}
-                            className={`w-6 h-6 rounded-full border-2 border-white flex items-center justify-center text-[8px] font-black ${i.rol === 'responsable' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                            className={`w-6 h-6 rounded-full border-2 border-white flex items-center justify-center text-xs font-semibold ${i.rol === 'responsable' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
                             {iniciales(i.nombre)}
                         </span>
                     ))}
                     {(p.integrantes || []).length > 4 && (
-                        <span className="w-6 h-6 rounded-full bg-slate-800 border-2 border-white flex items-center justify-center text-[8px] font-black text-white">
+                        <span className="w-6 h-6 rounded-full bg-slate-800 border-2 border-white flex items-center justify-center text-xs font-semibold text-white">
                             +{p.integrantes.length - 4}
                         </span>
                     )}
                     {(p.integrantes || []).length === 0 && (
-                        <span className="text-[10px] text-slate-300 italic flex items-center gap-1"><Users size={10} /> Sin integrantes</span>
+                        <span className="text-xs text-slate-300 italic flex items-center gap-1"><Users size={10} /> Sin integrantes</span>
                     )}
                     {p.puedoAdministrar && <span className="w-6 h-6 rounded-full bg-white border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400"><Plus size={11} /></span>}
                 </button>
@@ -507,11 +507,11 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
                     <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style={{ backgroundColor: color }} />
                     <div className="min-w-0">
                         <button onClick={() => onAbrirTareas(p)}
-                            className="text-left text-xs font-black text-slate-900 hover:text-emerald-600 truncate block max-w-[16rem]">
+                            className="text-left text-xs font-semibold text-slate-900 hover:text-emerald-600 truncate block max-w-[16rem]">
                             {p.nombre}
                         </button>
                         {p.descripcion && (
-                            <p className="text-[10px] text-slate-400 truncate max-w-[16rem]">{p.descripcion}</p>
+                            <p className="text-xs text-slate-400 truncate max-w-[16rem]">{p.descripcion}</p>
                         )}
                     </div>
                 </div>
@@ -519,14 +519,14 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
 
             {/* Estado */}
             <td className="px-3 py-2.5">
-                <span className={`text-[9px] font-black px-2 py-0.5 rounded border uppercase tracking-wider whitespace-nowrap ${estado.c}`}>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded border whitespace-nowrap ${estado.c}`}>
                     {estado.label}
                 </span>
             </td>
 
             {/* Responsable */}
             <td className="px-3 py-2.5">
-                <span className="text-[11px] text-slate-600 font-bold truncate block max-w-[9rem]">
+                <span className="text-xs text-slate-600 font-bold truncate block max-w-[9rem]">
                     {p.responsableNombre || <span className="text-slate-300 italic font-normal">Sin responsable</span>}
                 </span>
             </td>
@@ -538,13 +538,13 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
                     <div className="h-1.5 w-16 bg-slate-100 rounded-full overflow-hidden shrink-0">
                         <div className="h-full rounded-full" style={{ width: `${p.avance}%`, backgroundColor: color }} />
                     </div>
-                    <span className="text-[11px] font-black text-slate-700 tabular-nums">{p.avance}%</span>
+                    <span className="text-xs font-semibold text-slate-700 tabular-nums">{p.avance}%</span>
                 </div>
             </td>
 
             {/* Tareas */}
             <td className="px-3 py-2.5">
-                <div className="flex items-center gap-2 text-[10px] whitespace-nowrap">
+                <div className="flex items-center gap-2 text-xs whitespace-nowrap">
                     <button onClick={() => onVerArbol(p)}
                         title="Ver las tareas y subtareas de este proyecto"
                         className="text-slate-500 tabular-nums hover:text-slate-900 underline decoration-dotted underline-offset-2">
@@ -563,10 +563,10 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
             {/* Fechas */}
             <td className="px-3 py-2.5">
                 {(p.fechaInicio || p.fechaTermino) ? (
-                    <span className={`text-[10px] whitespace-nowrap ${vencido ? 'text-red-600 font-bold' : 'text-slate-500'}`}>
+                    <span className={`text-xs whitespace-nowrap ${vencido ? 'text-red-600 font-bold' : 'text-slate-500'}`}>
                         {fechaCorta(p.fechaInicio) || '—'} → {fechaCorta(p.fechaTermino) || '—'}
                     </span>
-                ) : <span className="text-[10px] text-slate-300 italic">Sin fechas</span>}
+                ) : <span className="text-xs text-slate-300 italic">Sin fechas</span>}
             </td>
 
             {/* Integrantes */}
@@ -576,17 +576,17 @@ const FilaProyecto = ({ p, puedeAdministrar, onEditar, onEliminar, onAbrirTareas
                     className="flex items-center -space-x-1.5 hover:opacity-80 transition-opacity">
                     {(p.integrantes || []).slice(0, 3).map(i => (
                         <span key={i.id}
-                            className={`w-5 h-5 rounded-full border-2 border-white flex items-center justify-center text-[7px] font-black ${i.rol === 'responsable' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                            className={`w-5 h-5 rounded-full border-2 border-white flex items-center justify-center text-xs font-semibold ${i.rol === 'responsable' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
                             {iniciales(i.nombre)}
                         </span>
                     ))}
                     {(p.integrantes || []).length > 3 && (
-                        <span className="w-5 h-5 rounded-full bg-slate-800 border-2 border-white flex items-center justify-center text-[7px] font-black text-white">
+                        <span className="w-5 h-5 rounded-full bg-slate-800 border-2 border-white flex items-center justify-center text-xs font-semibold text-white">
                             +{p.integrantes.length - 3}
                         </span>
                     )}
                     {(p.integrantes || []).length === 0 && (
-                        <span className="text-[10px] text-slate-300 italic flex items-center gap-1"><Users size={10} /> —</span>
+                        <span className="text-xs text-slate-300 italic flex items-center gap-1"><Users size={10} /> —</span>
                     )}
                 </button>
             </td>
@@ -618,7 +618,7 @@ const ListaProyectos = ({ lista, ...props }) => (
             <thead className="bg-slate-50 sticky top-0 z-10">
                 <tr className="text-left">
                     {['Proyecto', 'Estado', 'Responsable', 'Avance', 'Tareas', 'Fechas', 'Integrantes', ''].map((h, i) => (
-                        <th key={i} className="px-3 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest whitespace-nowrap border-b border-[#efe8dd]">
+                        <th key={i} className="px-3 py-2 text-xs font-medium text-slate-400 whitespace-nowrap border-b border-[#efe8dd]">
                             {h}
                         </th>
                     ))}
@@ -721,34 +721,34 @@ const ProyectosPanel = () => {
         <div className="flex-1 min-h-0 flex flex-col gap-3">
             {/* Barra */}
             <div className="flex items-center justify-between flex-wrap gap-2 flex-shrink-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="fila-desliza flex items-center gap-1.5 md:flex-wrap max-w-full">
                     {FILTROS.map(([k, label]) => (
                         <button key={k} onClick={() => setFiltroEstado(k)}
-                            className={`px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider ${filtroEstado === k ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
+                            className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg border text-xs font-semibold ${filtroEstado === k ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                             {label}
                         </button>
                     ))}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full md:w-auto">
                     {/* Tarjetas / Listado */}
                     <div className="flex items-center bg-white border border-[#efe8dd] rounded-lg p-0.5">
                         {[['tarjetas', LayoutGrid, 'Tarjetas'], ['lista', List, 'Listado']].map(([id, Icono, label]) => (
                             <button key={id} onClick={() => cambiarVista(id)} title={label}
-                                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[10px] font-black uppercase tracking-wider transition-colors ${
-                                    vista === id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-700'}`}>
+                                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                                    vista === id ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-700'}`}>
                                 <Icono size={13} />
                                 <span className="hidden sm:inline">{label}</span>
                             </button>
                         ))}
                     </div>
-                    <div className="relative">
+                    <div className="relative flex-1 min-w-0 md:flex-none">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                        <input value={busq} onChange={(e) => setBusq(e.target.value)} placeholder="Buscar proyecto..."
-                            className="w-48 bg-white border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-500" />
+                        <input value={busq} onChange={(e) => setBusq(e.target.value)} placeholder="Buscar proyecto…"
+                            className="w-full md:w-48 bg-white border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-xs outline-none focus:border-emerald-500" />
                     </div>
                     {puedeAdministrar && (
                         <button onClick={() => setModal({})}
-                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-2 text-[10px] font-black uppercase tracking-widest">
+                            className="shrink-0 flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2 text-xs font-semibold">
                             <Plus size={14} /> Proyecto
                         </button>
                     )}

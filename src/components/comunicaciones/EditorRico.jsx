@@ -195,7 +195,7 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
                 <Separador />
                 <Boton onClick={ponerEnlace} title="Insertar enlace"><Link2 size={14} /></Boton>
                 <select aria-label="Insertar un bloque" title="Insertar un bloque" value="" onMouseDown={recordar} onChange={(e) => ponerBloque(e.target.value)}
-                    className="h-7 text-[11px] text-slate-600 bg-transparent border border-[#efe8dd] rounded-md px-1">
+                    className="h-7 text-xs text-slate-600 bg-transparent border border-[#efe8dd] rounded-md px-1">
                     <option value="">Bloque</option><option value="boton">Botón</option><option value="destacado">Texto destacado</option><option value="separador">Línea</option>
                 </select>
                 <Boton onClick={() => cmd('removeFormat')} title="Quitar formato"><Eraser size={14} /></Boton>

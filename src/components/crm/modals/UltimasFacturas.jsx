@@ -61,17 +61,17 @@ const UltimasFacturas = ({ empresaId, limite = 3 }) => {
     useEffect(() => { cargar(); }, [cargar]);
 
     if (cargando) return (
-        <div className="flex items-center gap-2 text-[11px] text-slate-400 py-2">
+        <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
             <Loader2 size={12} className="animate-spin" /> Cargando facturas…
         </div>
     );
     if (error) return (
-        <p className="text-[11px] text-amber-700 flex items-center gap-1.5 py-2">
+        <p className="text-xs text-amber-700 flex items-center gap-1.5 py-2">
             <AlertTriangle size={12} /> {error}
         </p>
     );
     if (!facturas.length) return (
-        <p className="text-[11px] text-slate-400 py-2">
+        <p className="text-xs text-slate-400 py-2">
             Todavía no se le ha emitido ninguna factura.
         </p>
     );
@@ -84,41 +84,41 @@ const UltimasFacturas = ({ empresaId, limite = 3 }) => {
                     <div key={f.id}
                          className={`flex items-center gap-2.5 bg-white border rounded-lg px-2.5 py-1.5 ${
                             f.anulada ? 'border-red-200' : 'border-[#efe8dd]'}`}>
-                        <FileText size={12} className={f.anulada ? 'text-red-400 shrink-0' : 'text-slate-300 shrink-0'} />
+                        <FileText size={12} className={f.anulada ? 'text-red-700 shrink-0' : 'text-slate-300 shrink-0'} />
 
                         <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5">
                                 {/* El folio tachado dice de un vistazo que esa
                                     factura ya no vale: hubo nota de crédito. */}
-                                <span className={`font-mono text-[11px] font-bold ${
+                                <span className={`font-mono text-xs font-bold ${
                                     f.anulada ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
                                     {f.folio ? `N° ${f.folio}` : 'Sin folio'}
                                 </span>
-                                <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${e.c}`}>
+                                <span className={`text-xs font-medium px-1.5 py-0.5 rounded border ${e.c}`}>
                                     {e.txt}
                                 </span>
                             </span>
                             <span className="flex items-center gap-2 mt-0.5 flex-wrap">
-                                <span className="text-[11.5px] text-slate-400">
+                                <span className="text-xs text-slate-400">
                                     Emitida {fecha(f.fechaEmision)}
                                 </span>
                                 {/* Quién pagó: la respuesta a «¿quién me pagó por
                                     esa factura?». Solo aparece si se registró. */}
                                 {f.pagadoPor && (
-                                    <span className="text-[11.5px] text-emerald-700 flex items-center gap-0.5">
+                                    <span className="text-xs text-emerald-700 flex items-center gap-0.5">
                                         <User size={8} /> {f.pagadoPor}
                                         {f.medioPago && <span className="text-slate-400"> · {f.medioPago}</span>}
                                     </span>
                                 )}
                                 {f.anulada && f.montoAnulado > 0 && (
-                                    <span className="text-[11.5px] text-red-600">
+                                    <span className="text-xs text-red-600">
                                         Nota de crédito {pesos(f.montoAnulado)}
                                     </span>
                                 )}
                             </span>
                         </span>
 
-                        <span className={`font-mono text-[11px] font-bold shrink-0 ${
+                        <span className={`font-mono text-xs font-bold shrink-0 ${
                             f.anulada ? 'text-slate-400 line-through' : 'text-slate-700'}`}>
                             {pesos(f.montoFacturado || f.montoEsperado)}
                         </span>

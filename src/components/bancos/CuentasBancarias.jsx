@@ -66,7 +66,7 @@ const CuentasBancarias = ({
                     <span className="h-7 w-7 rounded-md bg-slate-100 text-slate-600 flex items-center justify-center"><Layers size={14} /></span>
                     <div className="min-w-0">
                         <div className="text-sm font-medium text-slate-900">Todas las cuentas</div>
-                        <div className="text-[11px] text-slate-500">{cuentas.length} cuentas · {totalMovimientos} movimientos</div>
+                        <div className="text-xs text-slate-500">{cuentas.length} cuentas · {totalMovimientos} movimientos</div>
                     </div>
                 </div>
             </Tarjeta>
@@ -78,19 +78,19 @@ const CuentasBancarias = ({
             const atraso = diasDesde(c.hasta);
             return (
                 <Tarjeta key={c.id} activa={seleccion === c.id} onClick={() => onSeleccionar(c.id)} className="w-[760px] max-w-full">
-                    <div className="flex items-center gap-3">
-                        <span className={`h-7 w-7 shrink-0 rounded-md text-[10px] font-bold flex items-center justify-center ${COLORES[c.banco] || 'bg-slate-100 text-slate-600'}`}>{sigla(c.banco)}</span>
+                    <div className="flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-2">
+                        <span className={`h-7 w-7 shrink-0 rounded-md text-xs font-bold flex items-center justify-center ${COLORES[c.banco] || 'bg-slate-100 text-slate-600'}`}>{sigla(c.banco)}</span>
 
                         {/* Renglón 1: banco y número. Renglón 2: cómo se actualiza y la última vez. */}
                         <div className="min-w-0 flex-1">
                             <div className="text-sm text-slate-900 truncate" title={[c.alias || c.bancoNombre, vistaGlobal && c.razonSocial].filter(Boolean).join(' · ')}>
                                 <span className="font-medium">{c.alias || c.bancoNombre}</span>
-                                <span className="text-[11px] text-slate-500">
+                                <span className="text-xs text-slate-500">
                                     {' · '}{c.alias ? `${c.bancoNombre} · ` : ''}{tipoTexto[c.tipo] || 'Cuenta'}{c.numeroCuenta ? ` ${c.numeroCuenta}` : ' · sin número'}
                                     {vistaGlobal && c.razonSocial ? ` · ${c.razonSocial}` : ''}
                                 </span>
                             </div>
-                            <div className="text-[11px] truncate"
+                            <div className="text-xs truncate"
                                 title={[c.usuarioMascara ? `Usuario ${c.usuarioMascara}` : null, c.automatica ? 'Se descarga sola cada 3 horas, de 08:00 a 23:00. «Actualizar» trae ahora mismo los movimientos hasta hoy.' : null,
                                     c.ultimoResultado ? `${hace(c.ultimaSincronizacion)} · ${c.ultimoResultado}` : null].filter(Boolean).join('\n') || undefined}>
                                 {enCurso ? (
@@ -111,13 +111,13 @@ const CuentasBancarias = ({
                         {/* Saldo y de cuándo es. */}
                         <div className="shrink-0 text-right leading-tight">
                             <div className="text-sm font-semibold tabular-nums text-slate-900">{s ? clp(s.saldo) : '—'}</div>
-                            <div className={`text-[11px] tabular-nums ${atraso > 10 ? 'text-amber-700' : 'text-slate-500'}`}
+                            <div className={`text-xs tabular-nums ${atraso > 10 ? 'text-amber-700' : 'text-slate-500'}`}
                                 title={atraso > 10 ? `La última cartola es de hace ${atraso} días: falta cargar lo más reciente para conciliar.` : undefined}>
                                 {c.hasta ? <>{atraso > 10 && <AlertTriangle size={11} className="inline mr-0.5 -mt-px" />}al {dia(hastaHoy(c.hasta))}</> : 'sin movimientos'}
                             </div>
                         </div>
 
-                        <div className="shrink-0 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        <div className="w-full md:w-auto shrink-0 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                             {c.tieneRobot && (
                                 <button type="button" disabled={Boolean(sincronizando)} onClick={() => onSincronizar(c)} className={BOTON}>
                                     {enCurso ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}

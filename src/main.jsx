@@ -8,11 +8,14 @@ import { AuthProvider } from '@/hooks/useAuth.jsx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { recargarPorVersionNueva } from '@/lib/versionNueva';
 import { BASE_APP } from '@/lib/rutaApp';
+import { estaAdelantando } from '@/routes/secciones';
 
 // Vite avisa con este evento cuando no pudo bajar un archivo que la sección
 // necesita (típico: se publicó una versión nueva y el viejo ya no existe).
 // Ver lib/versionNueva.js.
 window.addEventListener('vite:preloadError', (event) => {
+  // Era solo un adelanto: nadie está esperando esa sección (routes/secciones.js).
+  if (estaAdelantando()) { event.preventDefault(); return; }
   if (recargarPorVersionNueva()) event.preventDefault();
 });
 
@@ -39,6 +42,9 @@ const queryClient = new QueryClient({
       refetchOnReconnect: true,
       retry: 1,
       staleTime: 1000 * 30,
+      // Volver a una pantalla dentro de los 15 minutos la muestra al tiro con lo
+      // último que se vio, mientras se pregunta por lo nuevo (22-12-2026).
+      gcTime: 1000 * 60 * 15,
     },
   },
 });

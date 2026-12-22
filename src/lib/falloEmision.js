@@ -4,7 +4,7 @@
 // red ni siquiera hay respuesta. Esto arma un texto que dice qué pasó, si se
 // reintentó solo y qué hacer. Lo usan los modales de factura, exenta y notas.
 
-const REVISAR = 'Antes de volver a intentar, revisa en Cobro del Mes (o en el SII) si el documento alcanzó a emitirse.';
+const REVISAR = 'Antes de volver a intentar, revisa en Cobranza (o en el SII) si el documento alcanzó a emitirse.';
 
 /** Para el `catch` de un fetch que no llegó a responder. */
 export const falloDeConexion = () => new Error(`Se cortó la conexión con el servidor mientras se emitía. ${REVISAR}`);

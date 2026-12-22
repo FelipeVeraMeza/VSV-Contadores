@@ -23,14 +23,57 @@ export async function estadoDelMes(cuenta, periodo) {
     `SELECT COALESCE(sum(d.debe - d.haber), 0)::float8 AS saldo, count(*)::int AS lineas
        FROM comprobantes_detalle d JOIN comprobantes c ON c.id = d.comprobante_id
       WHERE c.empresa_id = $1::uuid AND d.cuenta_codigo = $2 AND c.fecha < ($3 || '-01')::date + interval '1 month'`, [cuenta.empresa_id, BANCO, periodo])
-  const cerrado = await hayTesoreria() ? (await pool.query(
+  const hay = await hayTesoreria()
+  const cerrado = hay ? (await pool.query(
     'SELECT cerrado_nombre AS nombre, cerrado_at AS at FROM banco_cierre WHERE cuenta_id = $1::uuid AND periodo = $2', [cuenta.id, periodo])).rows[0] || null : null
+  // CONCILIACIÓN DEL MES · 21-12-2026: cuánto está explicado y qué falta para cerrar.
+  const categorias = hay ? new Map((await pool.query(
+    'SELECT movimiento_id AS id, categoria FROM movimiento_detalle WHERE movimiento_id = ANY($1::uuid[])', [delMes.map((m) => m.id)])).rows.map((r) => [r.id, r.categoria])) : new Map()
+  for (const m of delMes) m.categoria = categorias.get(m.id) || null
+  const abonosMes = delMes.filter((m) => m.abono > 0)
+  const cargosMes = delMes.filter((m) => m.cargo > 0)
+  const flow = await flowDelMes(cuenta, periodo)
+  const porRevisar = abonosMes.filter((m) => m.estado === 'PENDIENTE').length
+  const sinCategoria = cargosMes.filter((m) => !m.categoria).length
+  const contabilidad = { saldo: Math.round(mayor.saldo), diferencia: Math.round(mes.saldoFinal - mayor.saldo), conAsientos: mayor.lineas > 0 }
+  const lista = [
+    { clave: 'cuadra', ok: mes.cuadraMes, texto: mes.cuadraMes ? 'La cartola cuadra: saldo inicial + entradas − salidas = saldo final.' : `La cartola no cuadra${mes.cortes?.find((c) => !c.hueco) ? ` desde el ${String(mes.cortes.find((c) => !c.hueco).fecha).split('-').reverse().join('-')}` : ''}: falta un movimiento.` },
+    { clave: 'abonos', ok: porRevisar === 0, texto: porRevisar ? `${porRevisar} entrada${porRevisar === 1 ? '' : 's'} sin explicar (Pagos por aprobar).` : 'Todas las entradas están explicadas.' },
+    { clave: 'gastos', ok: sinCategoria === 0, texto: sinCategoria ? `${sinCategoria} salida${sinCategoria === 1 ? '' : 's'} sin categoría (Gastos).` : 'Todas las salidas tienen categoría.' },
+    { clave: 'flow', ok: flow.sinDeposito === 0, texto: flow.sinDeposito ? `${flow.sinDeposito} pago${flow.sinDeposito === 1 ? '' : 's'} de Flow sin su depósito en la cartola.` : 'Los pagos de Flow del mes están en sus depósitos.' },
+    ...(contabilidad.conAsientos ? [{ clave: 'contabilidad', ok: contabilidad.diferencia === 0, texto: contabilidad.diferencia === 0 ? 'Contabilidad dice lo mismo que el banco.' : `Contabilidad difiere del banco en ${clp(contabilidad.diferencia)}.` }] : []),
+  ]
   return {
     periodo, cerrado, cuadra: mes.cuadraMes, saldoInicial: mes.saldoInicial, saldoFinal: mes.saldoFinal, abonos: mes.abonos, cargos: mes.cargos,
-    movimientos: delMes.length, porRevisar: delMes.filter((m) => m.abono > 0 && m.estado === 'PENDIENTE').length,
-    contabilidad: { saldo: Math.round(mayor.saldo), diferencia: Math.round(mes.saldoFinal - mayor.saldo), conAsientos: mayor.lineas > 0 },
+    movimientos: delMes.length, porRevisar,
+    cortes: (mes.cortes || []).filter((c) => !c.hueco),
+    avance: {
+      entradas: { total: abonosMes.length, explicadas: abonosMes.length - porRevisar },
+      salidas: { total: cargosMes.length, conCategoria: cargosMes.length - sinCategoria },
+    },
+    flow,
+    lista, listo: lista.every((x) => x.ok),
+    contabilidad,
     detalle: delMes,
   }
+}
+
+/** Los pagos de Flow del mes: cuántos, cuánto, la comisión y si llegaron al banco. */
+async function flowDelMes(cuenta, periodo) {
+  const { rows: [e] } = await pool.query('SELECT organizacion_id, es_principal FROM empresa WHERE id = $1::uuid', [cuenta.empresa_id])
+  const vacio = { pagos: 0, monto: 0, comision: 0, conDeposito: 0, sinDeposito: 0, automaticos: 0 }
+  if (!e?.es_principal) return vacio
+  const { rows: [f] } = await pool.query(
+    `SELECT count(*)::int AS pagos, COALESCE(sum(monto), 0)::float8 AS monto,
+            COALESCE(sum(COALESCE(comision, 0) + COALESCE(impuesto, 0)), 0)::float8 AS comision,
+            count(*) FILTER (WHERE deposito_movimiento_id IS NOT NULL)::int AS "conDeposito",
+            -- Solo cuenta lo que Flow ya debió depositar en un mes con cartola.
+            count(*) FILTER (WHERE deposito_movimiento_id IS NULL AND fecha_deposito IS NOT NULL AND fecha_deposito < current_date - 4
+                               AND to_char(fecha_deposito, 'YYYY-MM') = $2)::int AS "sinDeposito",
+            count(*) FILTER (WHERE revisado_nombre = 'Sistema · pago por link de Flow')::int AS automaticos
+       FROM pago_flow WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado'
+        AND to_char(fecha_pago AT TIME ZONE 'America/Santiago', 'YYYY-MM') = $2`, [e.organizacion_id, periodo])
+  return f || vacio
 }
 
 export async function cerrarMes({ cuenta, periodo, usuario, aunque = false }) {
@@ -77,6 +120,17 @@ export async function informeDelMes({ cuenta, periodo, empresa }) {
   fila('La cartola cuadra', e.cuadra ? 'Sí' : 'No: falta un movimiento')
   fila('Abonos sin revisar', String(e.porRevisar))
   fila('Estado del mes', e.cerrado ? `Cerrado por ${e.cerrado.nombre || 'el sistema'}` : 'Abierto')
+  fila('Entradas explicadas', `${e.avance.entradas.explicadas} de ${e.avance.entradas.total}`)
+  fila('Salidas con categoría', `${e.avance.salidas.conCategoria} de ${e.avance.salidas.total}`)
+  if (e.flow.pagos) {
+    doc.moveDown(0.5).font('Helvetica-Bold').fontSize(11).fillColor('#111827').text('Flow', 48).moveDown(0.3)
+    fila('Pagos recibidos por Flow', `${e.flow.pagos} · ${clp(e.flow.monto)}`)
+    fila('Comisión de Flow (con IVA)', clp(-e.flow.comision))
+    fila('Pagos ya en un depósito de la cartola', `${e.flow.conDeposito} de ${e.flow.pagos}`)
+    fila('Aprobados solos (pago por link)', String(e.flow.automaticos))
+  }
+  doc.moveDown(0.5).font('Helvetica-Bold').fontSize(11).fillColor('#111827').text(e.listo ? 'Listo para cerrar' : 'Falta para cerrar', 48).moveDown(0.3)
+  for (const x of e.lista) fila(x.texto, x.ok ? 'Listo' : 'Pendiente')
   const tabla = (titulo, lista, campo) => {
     if (!lista.length) return
     doc.moveDown().font('Helvetica-Bold').fontSize(11).fillColor('#111827').text(titulo, 48).moveDown(0.3)

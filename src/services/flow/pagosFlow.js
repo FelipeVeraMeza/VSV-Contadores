@@ -42,6 +42,11 @@ const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const RUT_PROPIO = () => process.env.RUT_EMPRESA_EMISORA || '78306207-0'
 const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`
 
+// La firma de lo aprobado solo y la marca de lo que se deshizo a mano (21-12-2026,
+// services/flow/pagoPorEnlace.js). Viven aquí para no importar ese archivo.
+export const FIRMA_LINK = 'Sistema · pago por link de Flow'
+export const NOTA_DESHECHO = 'Deshecho a mano: ya no se aprueba solo.'
+
 export class ErrorPago extends Error {
   constructor(mensaje, status = 400) { super(mensaje); this.status = status }
 }
@@ -150,7 +155,38 @@ export async function correosPorEmpresa(organizacionId, cliente = pool) {
     if (!mapa.has(r.correo)) mapa.set(r.correo, new Set())
     mapa.get(r.correo).add(r.empresa_id)
   }
+  // Lo aprendido de pagos anteriores (21-12-2026). Sin la tabla, nada.
+  try {
+    const { rows: [t] } = await cliente.query("SELECT to_regclass('public.pagador_conocido') IS NOT NULL AS hay")
+    if (t?.hay && organizacionId) {
+      const { rows: a } = await cliente.query(
+        `SELECT substr(llave, 8) AS correo, empresa_id FROM pagador_conocido WHERE organizacion_id = $1::uuid AND llave LIKE 'correo:%'`, [organizacionId])
+      for (const r of a) {
+        if (!mapa.has(r.correo)) mapa.set(r.correo, new Set())
+        mapa.get(r.correo).add(r.empresa_id)
+      }
+    }
+  } catch { /* sin aprendidos: queda lo del CRM */ }
   return mapa
+}
+
+// CORREOS APRENDIDOS · 21-12-2026. pagador_conocido con llave «correo:…»: el
+// correo de un pago de Flow que una persona (o el link) ya ligó a su empresa.
+export const LLAVE_CORREO = (c) => `correo:${String(c || '').trim().toLowerCase()}`.slice(0, 80)
+const CORREO_OK = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+export async function aprenderCorreoFlow({ organizacionId, correo, empresaIds, usuario }) {
+  try {
+    const c = String(correo || '').trim().toLowerCase()
+    if (!organizacionId || !CORREO_OK.test(c) || !empresaIds?.length) return 0
+    const { rows: [t] } = await pool.query("SELECT to_regclass('public.pagador_conocido') IS NOT NULL AS hay")
+    if (!t.hay) return 0
+    const { rowCount } = await pool.query(
+      `INSERT INTO pagador_conocido (organizacion_id, llave, empresa_id, creado_nombre)
+       SELECT $1::uuid, $2, x, $4 FROM unnest($3::uuid[]) x
+       ON CONFLICT (organizacion_id, llave, empresa_id) DO UPDATE SET usos = pagador_conocido.usos + 1, updated_at = now()`,
+      [organizacionId, LLAVE_CORREO(c), [...new Set(empresaIds)], usuario?.nombre || null])
+    return rowCount
+  } catch (e) { console.warn(`⚠️  No se pudo recordar el correo del pago: ${e.message}`); return 0 }
 }
 
 // Nombre de quien paga, para leer «Humberto León · humbrtoleon@gmail.com» y no
@@ -214,7 +250,7 @@ const FILA = `*, to_char(fecha_pago AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD
  */
 export async function registrarDesdeFlow(p, { organizacionId = null } = {}, cliente = pool) {
   if (!p?.commerceOrder) throw new ErrorPago('Flow no informó el número de orden.')
-  const { rows: [antes] } = await cliente.query(`SELECT estado FROM pago_flow WHERE commerce_order = $1`, [p.commerceOrder])
+  const { rows: [antes] } = await cliente.query(`SELECT estado, revision FROM pago_flow WHERE commerce_order = $1`, [p.commerceOrder])
   const { rows: [fila] } = await cliente.query(
     `INSERT INTO pago_flow
         (organizacion_id, commerce_order, flow_order, origen, asunto, monto, email, estado, medio, pagador,
@@ -236,7 +272,18 @@ export async function registrarDesdeFlow(p, { organizacionId = null } = {}, clie
      RETURNING ${FILA}, (xmax = 0) AS insertado`,
     [organizacionId || null, p.commerceOrder, p.flowOrder, p.asunto, p.monto, p.pagador, p.estado, p.medio,
      p.fechaPago || null, p.comision, p.impuesto, p.neto, p.fechaDeposito])
-  return { pago: fila, nuevo: Boolean(fila.insertado), recienPagado: fila.estado === 'pagado' && antes?.estado !== 'pagado' }
+  return {
+    pago: fila, nuevo: Boolean(fila.insertado), recienPagado: fila.estado === 'pagado' && antes?.estado !== 'pagado',
+    // Figuraba pagado y Flow ahora dice otra cosa (anulación, contracargo): se
+    // avisa, nada se deshace solo (21-12-2026, pagoPorEnlace.avisarReversion).
+    revertido: antes?.estado === 'pagado' && fila.estado !== 'pagado',
+  }
+}
+
+/** Aviso a los administradores de un pago revertido. Nunca lanza. */
+export async function avisarSiRevirtio(r) {
+  if (!r?.revertido) return false
+  try { return await (await import('./pagoPorEnlace.js')).avisarReversion(r.pago) } catch { return false }
 }
 
 /** Aviso de Flow (urlConfirmation) o retorno del cliente: el token y nada más. */
@@ -253,18 +300,19 @@ export async function sincronizar({ organizacionId, desde, hasta }, { pagosDelDi
   if (Number.isNaN(d0) || Number.isNaN(d1) || d1 < d0) throw new ErrorPago('Rango de fechas inválido.')
   const dias = Math.round((d1 - d0) / 864e5) + 1
   if (dias > 92) throw new ErrorPago('Trae como máximo 92 días por vez.')
-  let leidos = 0; let nuevos = 0; let pagados = 0
+  let leidos = 0; let nuevos = 0; let pagados = 0; let revertidos = 0
   for (let i = 0; i < dias; i++) {
     const dia = new Date(d0.getTime() + i * 864e5).toISOString().slice(0, 10)
     for (const p of await pagosDelDia(dia)) {
       leidos++
-      const { nuevo, recienPagado } = await registrarDesdeFlow(p, { organizacionId })
-      if (nuevo) nuevos++
-      if (recienPagado) pagados++
+      const r = await registrarDesdeFlow(p, { organizacionId })
+      if (r.nuevo) nuevos++
+      if (r.recienPagado) pagados++
+      if (r.revertido) { revertidos++; await avisarSiRevirtio(r) }
     }
   }
   const enlaces = await revisarEnlacesPorAnular(organizacionId, { estado })
-  return { dias, leidos, nuevos, pagados, enlaces }
+  return { dias, leidos, nuevos, pagados, enlaces, ...(revertidos ? { revertidos } : {}) }
 }
 
 // ---------------------------------------------------------------------------
@@ -456,6 +504,33 @@ export async function enlaceDeCobro({ organizacionId, cobroId, creadoPor = null,
   })
 }
 
+/**
+ * UN SOLO ENLACE POR TODO LO QUE DEBE · 21-12-2026. Quien debe tres meses recibe
+ * un enlace por el total, no tres. El asunto nombra cada folio: con eso «Pagos
+ * por aprobar» propone repartirlo entre esas facturas. No marca nada pagado.
+ */
+export async function enlaceDeDeuda({ organizacionId, empresaId, cobroIds = null, creadoPor = null }) {
+  const { rows } = await pool.query(
+    `SELECT cm.id, TRIM(cm.folio) AS folio, cm.monto_esperado, cm.monto_facturado, cm.monto_anulado, cm.tipo_dte::text AS tipo_dte, cm.estado,
+            COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS abonado, e.razon_social, e.email_corporativo
+       FROM cobro_mensual cm JOIN empresa e ON e.id = cm.empresa_id
+      WHERE cm.empresa_id = $1::uuid AND cm.organizacion_id IS NOT DISTINCT FROM $2::uuid AND cm.estado = 'PENDIENTE_PAGO' AND cm.es_prueba IS NOT TRUE
+        AND NULLIF(TRIM(cm.folio), '') IS NOT NULL AND ($3::uuid[] IS NULL OR cm.id = ANY($3)) ORDER BY cm.fecha_vencimiento, cm.folio`,
+    [empresaId, organizacionId || null, cobroIds])
+  const facturas = rows.map((c) => ({ id: c.id, folio: c.folio, saldo: saldoDeCobro({
+    estado: c.estado, montoEsperado: Number(c.monto_esperado) || 0, montoFacturado: c.monto_facturado === null ? null : Number(c.monto_facturado),
+    montoAnulado: Number(c.monto_anulado) || 0, tipoDte: c.tipo_dte, montoPagado: Number(c.abonado) || 0 }).falta })).filter((f) => f.saldo > 0)
+  if (!facturas.length) throw new ErrorPago('Ese cliente no tiene facturas por pagar.')
+  if (facturas.length === 1) return { ...await enlaceDeCobro({ organizacionId, cobroId: facturas[0].id, creadoPor }), folios: [facturas[0].folio] }
+  const correo = String(rows[0].email_corporativo || '').split(/[;,\s]+/).find((x) => CORREO_VALIDO.test(x)) || await correoDeContacto(empresaId)
+  const r = await crearEnlace({
+    organizacionId, origen: 'cobro', empresaId, creadoPor, email: correo,
+    asunto: `Facturas N° ${facturas.map((f) => f.folio).join(', ')} · ${rows[0].razon_social}`,
+    monto: facturas.reduce((a, f) => a + f.saldo, 0), detalle: { cobros: facturas.map((f) => f.id), folios: facturas.map((f) => f.folio) },
+  })
+  return { ...r, folios: facturas.map((f) => f.folio) }
+}
+
 // Flow exige un correo para crear el cobro. Si la ficha de la empresa no tiene
 // uno, sirve el de un contacto activo (31-10-2026): sin esto, una empresa sin
 // correo corporativo quedaba sin enlace aunque se le hubiera mandado la factura
@@ -562,6 +637,25 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
       WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
       ORDER BY fecha_pago DESC NULLS LAST LIMIT 500`, [organizacionId || null])
   const masAntiguo = pagos.reduce((m, p) => (p.dia_pago && p.dia_pago < m ? p.dia_pago : m), inicio)
+  // FACTURA RESERVADA POR SU LINK · 21-12-2026. Una factura que el cliente ya pagó
+  // por su link (aunque falte aprobarlo) no se propone para otro pago: un cliente
+  // pagó una por link el 28-11 y su pago del 21-12 salía propuesto a la misma.
+  // Factura → los pagos por link que la nombran: cada uno sigue viendo la suya
+  // (dos pagos por link a la misma factura son un pago doble y ambos deben verse).
+  const reservadas = new Map()
+  for (const p of pagos) {
+    if (p.origen !== 'cobro') continue
+    for (const id of [p.cobro_id, ...(Array.isArray(p.detalle?.cobros) ? p.detalle.cobros : [])].filter(Boolean)) {
+      if (!reservadas.has(id)) reservadas.set(id, new Set())
+      reservadas.get(id).add(p.id)
+    }
+  }
+  const datosPara = (pagoId) => {
+    if (!reservadas.size) return datos
+    return { ...datos, cobros: cobros.filter((c) => !reservadas.has(c.id) || reservadas.get(c.id).has(pagoId)) }
+  }
+  let motivosAuto = new Map()
+  try { motivosAuto = await (await import('./pagoPorEnlace.js')).motivosParaBandeja(organizacionId, pagos) } catch (e) { console.warn('⚠️ [Pagos] Motivo automático:', e.message) }
   const gemelos = pagos.length ? await gemelosFlow(organizacionId, masAntiguo) : new Map()
 
   // Abonos de la cartola de la oficina aún sin conciliar.
@@ -638,10 +732,12 @@ export async function bandeja(organizacionId, { desde = null } = {}) {
     posibleDoble: gemelos.get(p.id) || null,
     propuesta: conCandidatas(proponer(
       { monto: p.monto, fecha: p.dia_pago, pagador: p.pagador, cobroOrdenId: p.cobro_id, texto: p.asunto },
-      datos)),
+      datosPara(p.id))),
+    // Pago por link: si se aprueba solo o por qué no (21-12-2026).
+    automatico: motivosAuto.get(p.id) || null,
   }))
 
-  const sueltos = abonos.filter((a) => !depositos.has(a.id)).map((a) => ({ a, ...proponerBanco(a, datos, pagadores) }))
+  const sueltos = abonos.filter((a) => !depositos.has(a.id)).map((a) => ({ a, ...proponerBanco(a, datosPara(null), pagadores) }))
   const avisos = await avisosDelAbono(organizacionId, sueltos, { historia, pagadores })
   // Contratos de trabajo (RRHH, 16-12-2026): el abono que es de una empresa con
   // contratos por pagar y calza peso a peso sale propuesto; se aprueba acá.
@@ -729,7 +825,12 @@ export async function aprobar(datos) {
   if (datos.origen === 'banco' && r.empresaIds.length) {
     await aprenderPagador({ organizacionId: datos.organizacionId, glosa: r.glosa, empresaIds: r.empresaIds, usuario: datos.usuario })
   }
-  const { glosa, empresaIds, ...resultado } = r
+  // El correo con que se pagó por Flow (21-12-2026): si no estaba en el CRM, la
+  // próxima vez ese pago sale con su cliente en vez de «no se sabe quién pagó».
+  if (datos.origen === 'flow' && r.empresaIds.length) {
+    await aprenderCorreoFlow({ organizacionId: datos.organizacionId, correo: r.pagador, empresaIds: r.empresaIds, usuario: datos.usuario })
+  }
+  const { glosa, empresaIds, pagador, ...resultado } = r
   return resultado
 }
 
@@ -824,7 +925,7 @@ async function aprobarPago({ organizacionId, usuario, origen, id, aplicaciones =
                 conciliado_nombre = $3, nota_conciliacion = $4 WHERE id = $1::uuid`,
         [id, usuario?.id || null, usuario?.nombre || null, notaFinal])
     }
-    return { aplicado: resultado, sobra: sobra > 1 ? sobra : 0, ventaNueva: !lista.length, glosa: pago.fila.descripcion, empresaIds }
+    return { aplicado: resultado, sobra: sobra > 1 ? sobra : 0, ventaNueva: !lista.length, glosa: pago.fila.descripcion, empresaIds, pagador: pago.pagador }
   })
 }
 
@@ -860,10 +961,13 @@ export async function deshacer({ organizacionId, origen, id }) {
     }
     await c.query(`DELETE FROM conciliacion_pago WHERE ${col} = $1::uuid`, [id])
     if (origen === 'flow') {
+      // Deshacer uno aprobado solo (21-12-2026): queda anotado y la pasada ya no
+      // lo vuelve a aprobar; espera el visto bueno de una persona.
+      const eraAutomatico = rows.some((r) => r.aprobado_nombre === FIRMA_LINK)
       const { rowCount } = await c.query(
         `UPDATE pago_flow SET revision = 'por_revisar', revisado_por = NULL, revisado_nombre = NULL,
-                revisado_at = NULL, nota_revision = NULL, updated_at = now()
-          WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, organizacionId || null])
+                revisado_at = NULL, nota_revision = $3, updated_at = now()
+          WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, organizacionId || null, eraAutomatico ? NOTA_DESHECHO : null])
       if (!rowCount) throw new ErrorPago('No existe ese pago.', 404)
     } else {
       const propia = await empresaPropia(organizacionId, c)
@@ -1330,7 +1434,7 @@ export async function pagarCobro({
   organizacionId, usuario, cobroId, medio, pago = null, fecha = null, pagadoPor = null, nota = null, aceptarDiferencia = false,
   otrasFacturas = [],
   // Desde dónde se ligó, para la nota del abono (11-12-2026: también al emitir).
-  desde = 'el Cobro del Mes',
+  desde = 'Cobranza',
 }) {
   const textoNota = String(nota || '').trim().slice(0, 500) || null
   const quien = String(pagadoPor || '').trim().slice(0, 150) || null

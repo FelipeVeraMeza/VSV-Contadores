@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet';
+import { LogoOctopusCompleto } from '@/components/armazon/MarcaOctopus';
+import { vestirPestana } from '@/lib/instalarApp';
 import { motion } from 'framer-motion';
 import { 
   Fingerprint,
@@ -7,7 +9,7 @@ import {
   Eye, 
   EyeOff, 
   Loader2, 
-  ShieldCheck,
+
   ArrowRight,
   Clock
 } from 'lucide-react';
@@ -110,43 +112,33 @@ const LoginPage = ({ onLogin }) => {
     }
   };
 
+  useEffect(() => { vestirPestana('octopus'); }, []);
+
   return (
     <>
       <Helmet>
         <title>Acceso - Octopus</title>
       </Helmet>
       
-      <div className="min-h-screen w-full flex items-center justify-center bg-[#fbfaf7] p-4 font-sans relative overflow-hidden">
-        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-emerald-200/50 blur-[120px] rounded-full" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-green-200/50 blur-[120px] rounded-full" />
+      <div className="min-h-[100dvh] w-full flex items-center justify-center bg-[#fbfaf7] p-4 font-sans relative overflow-hidden">
+        {/* Dos manchas suaves de fondo. Van como degradé y no como desenfoque: en un
+            teléfono el `blur` de 120 px se notaba al escribir. */}
+        <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(50% 40% at 0% 0%, rgba(179,230,198,.45), transparent), radial-gradient(50% 40% at 100% 100%, rgba(179,230,198,.45), transparent)' }} />
 
         <div className="w-full max-w-md relative z-10">
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="bg-white border border-[#efe8dd] rounded-[2rem] shadow-xl shadow-black/[0.06] overflow-hidden"
+            transition={{ duration: 0.25 }}
+            className="bg-white border border-[#efe8dd] rounded-2xl shadow-xl shadow-black/[0.06] overflow-hidden"
           >
-            <div className="p-8 md:p-10">
-              <div className="flex flex-col items-center mb-10">
-                <motion.div 
-                  whileHover={{ scale: 1.05 }}
-                  className="w-16 h-16 bg-[#199b4d] rounded-2xl flex items-center justify-center mb-5 shadow-lg shadow-emerald-600/30"
-                >
-                  <ShieldCheck className="h-9 w-9 text-white" />
-                </motion.div>
-                <h1 className="text-4xl font-black text-[#1a1c1e] text-center tracking-tighter uppercase italic leading-none">
-                  OCTO<span className="text-[#199b4d]">PUS</span>
-                </h1>
-                <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.4em] mt-3">
-                  Sistema de Gestión Central
-                </p>
-              </div>
+            <div className="p-6 sm:p-10">
+              <h1 className="mx-auto mb-8 w-full max-w-[280px]"><LogoOctopusCompleto /></h1>
 
               {sesionExpiro && (
                 <div className="mb-5 flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
                   <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-amber-800 leading-snug">
+                  <p className="text-xs text-amber-800 leading-snug">
                     <b>Tu sesión expiró.</b> Por seguridad se cierra sola tras un rato
                     sin usarla. Vuelve a entrar para seguir donde ibas.
                   </p>
@@ -155,11 +147,11 @@ const LoginPage = ({ onLogin }) => {
 
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="space-y-2">
-                  <Label htmlFor="identificador" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">
+                  <Label htmlFor="identificador" className="text-xs font-bold text-slate-600 ml-1">
                     RUT
                   </Label>
                   <div className="relative group">
-                    <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                    <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                     <Input
                       id="identificador"
                       type="text"
@@ -168,21 +160,21 @@ const LoginPage = ({ onLogin }) => {
                       placeholder="18358147"
                       value={formData.identificador}
                       onChange={handleChange}
-                      className="pl-12 !bg-white !border-[#e5ddd0] !text-slate-900 placeholder:!text-slate-400 focus:!border-[#199b4d] focus:!ring-2 focus:!ring-[#199b4d]/20 transition-all h-12 rounded-xl font-mono tracking-wide"
+                      className="pl-12 !bg-white !border-[#e5ddd0] !text-slate-900 placeholder:!text-slate-400 focus:!border-[#199b4d] focus:!ring-2 focus:!ring-[#199b4d]/20 transition-all h-12 rounded-xl font-mono"
                       required
                     />
                   </div>
-                  <p className="text-[11px] text-slate-400 font-medium ml-1">
+                  <p className="text-xs text-slate-400 font-medium ml-1">
                     Sin puntos y <span className="font-bold text-slate-500">sin el dígito verificador</span>.
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="clave" className="text-xs font-bold text-slate-600 uppercase tracking-wider ml-1">
+                  <Label htmlFor="clave" className="text-xs font-bold text-slate-600 ml-1">
                     Contraseña
                   </Label>
                   <div className="relative group">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                     <Input
                       id="clave"
                       type={showPassword ? 'text' : 'password'}
@@ -200,13 +192,13 @@ const LoginPage = ({ onLogin }) => {
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors"
+                      className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"
                     >
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
                   {mayusculas && (
-                    <p className="text-[11px] font-medium text-amber-700 ml-1" role="status" data-testid="aviso-mayusculas">
+                    <p className="text-xs font-medium text-amber-700 ml-1" role="status" data-testid="aviso-mayusculas">
                       Tienes activadas las mayúsculas (Bloq Mayús).
                     </p>
                   )}
@@ -216,7 +208,7 @@ const LoginPage = ({ onLogin }) => {
                   <Button 
                     type="submit" 
                     disabled={isLoading} 
-                    className="w-full h-12 bg-[#199b4d] hover:bg-[#147a3d] text-white rounded-xl font-bold uppercase text-sm tracking-widest shadow-lg shadow-emerald-600/25 transition-all"
+                    className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-lg transition-all"
                   >
                     {isLoading ? (
                       <div className="flex items-center gap-3">
@@ -225,7 +217,7 @@ const LoginPage = ({ onLogin }) => {
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <span>Entrar al Sistema</span>
+                        <span>Entrar</span>
                         <ArrowRight size={18} />
                       </div>
                     )}
@@ -233,10 +225,10 @@ const LoginPage = ({ onLogin }) => {
                 </motion.div>
               </form>
 
-              <div className="text-center mt-10 space-y-4">
+              <div className="mt-8 space-y-4 text-center">
                 <p className="text-slate-500 text-xs font-medium">
                   ¿Aún no tienes cuenta?{' '}
-                  <Link to="/register" className="text-[#199b4d] hover:text-[#147a3d] transition-colors font-bold underline underline-offset-4">
+                  <Link to="/register" className="text-emerald-600 hover:text-emerald-700 transition-colors font-bold underline underline-offset-4">
                     Regístrate aquí
                   </Link>
                 </p>
@@ -245,7 +237,7 @@ const LoginPage = ({ onLogin }) => {
                 <button
                   type="button"
                   onClick={() => navigate('/recuperar-clave')}
-                  className="block w-full text-slate-400 hover:text-slate-600 text-[10px] font-bold uppercase tracking-widest transition-colors"
+                  className="block min-h-[40px] w-full text-[13px] font-medium text-slate-500 hover:text-slate-700"
                 >
                   ¿Olvidaste tu clave?
                 </button>
@@ -253,11 +245,6 @@ const LoginPage = ({ onLogin }) => {
             </div>
           </motion.div>
           
-          <div className="mt-8 flex items-center justify-center gap-4 text-[9px] text-slate-400 font-bold uppercase tracking-[0.3em]">
-             <span>Octopus v2.0</span>
-             <div className="w-1 h-1 bg-slate-300 rounded-full" />
-             <span>Secure Access</span>
-          </div>
         </div>
       </div>
     </>

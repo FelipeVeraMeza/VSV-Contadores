@@ -475,15 +475,15 @@ const DocumentosDTE = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-2xl border border-[#efe8dd]">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 md:bg-white md:p-4 rounded-2xl md:border border-[#efe8dd]">
         <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-500/10 rounded-xl border border-blue-500/20 text-blue-600">
+            <div className="hidden md:block p-3 bg-emerald-50 rounded-xl text-emerald-700">
                 <FileText size={20} />
             </div>
             <div>
-                <h2 className="text-slate-900 font-black uppercase tracking-tighter text-lg">Documentos tributarios</h2>
-                <p className="text-[10px] text-emerald-600 font-bold uppercase tracking-widest">
-                    {isModoGlobalActivo ? '🌐 TODAS LAS EMPRESAS' : formatDisplay(selectedCompany?.razon_social || selectedCompany?.razonSocial)}
+                <h2 className="text-slate-900 font-semibold tracking-tight text-lg">Documentos tributarios</h2>
+                <p className="text-xs text-slate-500">
+                    {isModoGlobalActivo ? 'Todas las empresas' : formatDisplay(selectedCompany?.razon_social || selectedCompany?.razonSocial)}
                 </p>
             </div>
         </div>
@@ -494,7 +494,7 @@ const DocumentosDTE = () => {
               <Button
                   onClick={() => setVistaGlobal(!vistaGlobal)}
                   variant="outline" 
-                  className={`h-10 text-[10px] font-black uppercase tracking-widest ${vistaGlobal ? 'bg-indigo-600/20 text-indigo-400 border-indigo-500/30' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
+                  className={`h-10 text-xs font-semibold ${vistaGlobal ? 'bg-emerald-600/20 text-emerald-700 border-emerald-500/30' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
               >
                   <Globe size={14} className="mr-2" /> {vistaGlobal ? 'Ocultar Global' : 'Modo Global'}
               </Button>
@@ -503,16 +503,16 @@ const DocumentosDTE = () => {
             <div className="flex bg-slate-50 p-1 rounded-xl border border-[#efe8dd] w-full sm:w-auto h-10">
                 <button
                     onClick={() => setTipoVista('VENTAS')}
-                    className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                        tipoVista === 'VENTAS' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'text-slate-400 hover:text-slate-600'
+                    className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 rounded-lg text-xs font-semibold transition-all ${
+                        tipoVista === 'VENTAS' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-600'
                     }`}
                 >
                     <ArrowUpRight size={14} /> Ventas
                 </button>
                 <button
                     onClick={() => setTipoVista('COMPRAS')}
-                    className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                        tipoVista === 'COMPRAS' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/20' : 'text-slate-400 hover:text-slate-600'
+                    className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 rounded-lg text-xs font-semibold transition-all ${
+                        tipoVista === 'COMPRAS' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:text-slate-600'
                     }`}
                 >
                     <ArrowDownLeft size={14} /> Compras
@@ -521,16 +521,16 @@ const DocumentosDTE = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-4 rounded-2xl border border-[#efe8dd]">
+      <div className="barra-filtros grid grid-cols-1 md:grid-cols-4 gap-3 md:bg-white md:p-4 rounded-2xl md:border border-[#efe8dd]">
         
         {/* ========================================================== */}
         {/* BUSCADOR PROFESIONAL (DISEÑO ULTRA-MODERNO) */}
         {/* ========================================================== */}
         <div className="relative group z-50">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors" size={15} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-700 transition-colors" size={15} />
           <input 
             type="text"
-            placeholder="Buscar por Nombre, RUT o Folio..."
+            placeholder="Buscar por nombre, RUT o folio"
             value={searchTerm}
             onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -551,7 +551,7 @@ const DocumentosDTE = () => {
                 className="absolute top-full left-0 right-0 mt-2 bg-white border border-[#efe8dd] rounded-xl shadow-lg z-50 overflow-hidden"
               >
                 <div className="px-4 py-2 border-b border-[#efe8dd] bg-slate-50">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">Sugerencias</span>
+                  <span className="text-xs font-medium text-slate-400">Sugerencias</span>
                 </div>
                 <div className="p-1.5">
                   {sugerenciasBusqueda.map((ent) => (
@@ -576,7 +576,7 @@ const DocumentosDTE = () => {
                           {formatDisplay(ent.nombre)}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 font-mono tabular-nums flex-shrink-0 ml-2 group-hover:text-slate-600 transition-colors">
+                      <span className="text-xs text-slate-400 font-mono tabular-nums flex-shrink-0 ml-2 group-hover:text-slate-600 transition-colors">
                         {formatDisplay(ent.rut)}
                       </span>
                     </div>
@@ -587,52 +587,52 @@ const DocumentosDTE = () => {
           </AnimatePresence>
         </div>
 
-        <div className="relative">
+        <div className="entera relative">
             <select value={filterTipo} onChange={(e) => setFilterTipo(e.target.value)} className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
-                <option value="TODOS">Todos los Tipos</option>
+                <option value="TODOS">Todos los tipos</option>
                 {tiposPresentes.map((t) => (
                   <option key={t} value={String(t)}>{NOMBRES_DTE[t] || 'DTE'} ({t})</option>
                 ))}
             </select>
         </div>
         <select value={filterMes} onChange={(e) => setFilterMes(e.target.value)} className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
-          <option value="TODOS">Todos los Meses</option>
+          <option value="TODOS">Todos los meses</option>
           {["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"].map((m, i) => (
             <option key={m} value={(i + 1).toString()}>{m}</option>
           ))}
         </select>
         <select value={filterAnio} onChange={(e) => setFilterAnio(e.target.value)} className="bg-slate-50 border border-[#efe8dd] rounded-xl px-4 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none cursor-pointer">
-          <option value="TODOS">Todos los Años</option>
+          <option value="TODOS">Todos los años</option>
           {aniosPresentes.map((a) => <option key={a} value={String(a)}>{a}</option>)}
         </select>
       </div>
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-2">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 md:px-2">
         {/* Conteo + TOTALES del filtro (neto / IVA / total) */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className={`text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${tipoVista === 'VENTAS' ? 'text-blue-500' : 'text-emerald-500'}`}>
-            <FileText size={12} /> {documentosFiltrados.length} {tipoVista} encontradas
+          <span className="text-xs font-semibold flex items-center gap-2 text-slate-900">
+            <FileText size={12} /> {documentosFiltrados.length.toLocaleString('es-CL')} {tipoVista === 'VENTAS' ? 'ventas' : 'compras'}
           </span>
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Neto <b className="text-slate-700 font-mono normal-case">${totales.neto.toLocaleString('es-CL')}</b></span>
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">IVA <b className="text-slate-700 font-mono normal-case">${totales.iva.toLocaleString('es-CL')}</b></span>
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Total <b className={`font-mono normal-case ${tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}>${totales.total.toLocaleString('es-CL')}</b></span>
+          <span className="text-xs font-medium text-slate-400">Neto <b className="text-slate-700 font-mono normal-case">${totales.neto.toLocaleString('es-CL')}</b></span>
+          <span className="text-xs font-medium text-slate-400">IVA <b className="text-slate-700 font-mono normal-case">${totales.iva.toLocaleString('es-CL')}</b></span>
+          <span className="text-xs font-medium text-slate-400">Total <b className="font-mono normal-case text-slate-900">${totales.total.toLocaleString('es-CL')}</b></span>
           {totales.notas > 0 && (
-            <span className="text-[10px] text-slate-400" title="Las notas de crédito restan del neto, el IVA y el total">
+            <span className="text-xs text-slate-400" title="Las notas de crédito restan del neto, el IVA y el total">
               descontadas {totales.notas} nota{totales.notas === 1 ? '' : 's'} de crédito
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="fila-desliza flex items-center gap-2">
           {/* Exportar el filtro actual a Excel (CSV) */}
           <Button
             onClick={exportarCSV}
             disabled={documentosFiltrados.length === 0}
             variant="outline"
             size="sm"
-            className="text-[10px] font-black uppercase tracking-widest border bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-100 border-[#efe8dd] disabled:opacity-50"
+            className="shrink-0 whitespace-nowrap text-xs font-semibold border bg-slate-50 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border-[#efe8dd] disabled:opacity-50"
           >
-            <Download size={14} className="mr-2 text-emerald-600" /> Exportar Excel
+            <Download size={14} className="mr-2 text-emerald-600" /> Excel
           </Button>
 
           {/* CUÁNTO HISTORIAL SE BAJA · se elige acá, al lado del botón.
@@ -652,7 +652,7 @@ const DocumentosDTE = () => {
             onChange={(e) => setMeses(Number(e.target.value))}
             disabled={sync.activo}
             title="Cuántos meses hacia atrás bajar del SII"
-            className="bg-slate-50 border border-[#efe8dd] rounded-md px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-600 cursor-pointer focus:outline-none focus:border-slate-400 disabled:opacity-50"
+            className="bg-slate-50 border border-[#efe8dd] rounded-md px-2 py-2 text-xs font-bold text-slate-600 cursor-pointer focus:outline-none focus:border-slate-400 disabled:opacity-50"
           >
             <option value={1}>Último mes</option>
             <option value={2}>2 meses</option>
@@ -671,16 +671,16 @@ const DocumentosDTE = () => {
             title={sync.activo
               ? 'El robot está trabajando en el servidor. Puedes irte de esta pantalla.'
               : `Baja del SII las ventas y compras de ${meses === 1 ? 'el último mes' : `los últimos ${meses} meses`}. Tarda varios minutos.`}
-            className={`text-[10px] font-black uppercase tracking-widest transition-all border ${
+            className={`shrink-0 whitespace-nowrap text-xs font-semibold transition-all border ${
                 sync.activo
-                ? 'bg-indigo-50 text-indigo-600 border-indigo-200 cursor-wait'
+                ? 'bg-emerald-50 text-emerald-600 border-emerald-200 cursor-wait'
                 : 'bg-slate-50 text-slate-500 hover:text-slate-900 hover:bg-slate-100 border-[#efe8dd]'
             }`}
           >
             {sync.activo ? (
                 <><Loader2 size={14} className="mr-2 animate-spin" /> Sincronizando {sync.paso}/{sync.total}</>
             ) : (
-                <><Globe size={14} className="mr-2 text-indigo-400" /> Sincronizar el SII</>
+                <><Globe size={14} className="mr-2 text-emerald-700" /> Sincronizar el SII</>
             )}
           </Button>
           </>)}
@@ -691,46 +691,46 @@ const DocumentosDTE = () => {
           está haciendo, y deja claro que uno se puede ir: el trabajo es del
           servidor, no de esta pestaña. */}
       {sync.activo && (
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50">
-          <Loader2 size={15} className="animate-spin text-indigo-600 shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50">
+          <Loader2 size={15} className="animate-spin text-emerald-600 shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2">
-              <span className="text-xs font-semibold text-indigo-900">
+              <span className="text-xs font-semibold text-emerald-900">
                 Sincronizando con el SII · paso {sync.paso} de {sync.total}
                 {sync.meses ? ` · ${sync.meses === 1 ? 'último mes' : `${sync.meses} meses`}` : ''}
               </span>
-              <span className="text-[11px] text-indigo-700 truncate">{sync.mensaje}</span>
+              <span className="text-xs text-emerald-700 truncate">{sync.mensaje}</span>
             </div>
-            <div className="mt-1.5 h-1 bg-indigo-100 rounded-full overflow-hidden">
-              <div className="h-full bg-indigo-500 transition-all duration-500"
+            <div className="mt-1.5 h-1 bg-emerald-100 rounded-full overflow-hidden">
+              <div className="h-full bg-emerald-500 transition-all duration-500"
                    style={{ width: `${Math.round((sync.paso / (sync.total || 2)) * 100)}%` }} />
             </div>
           </div>
-          <span className="text-[10px] text-indigo-600 shrink-0 hidden sm:block">
+          <span className="text-xs text-emerald-600 shrink-0 hidden sm:block">
             Puedes seguir trabajando
           </span>
         </div>
       )}
 
-      <div ref={tableContainerRef} className="overflow-hidden rounded-2xl border border-[#efe8dd] bg-slate-50 flex flex-col pt-2 scroll-mt-24">
+      <div ref={tableContainerRef} className="overflow-hidden rounded-2xl border border-[#efe8dd] bg-white flex flex-col scroll-mt-24">
         <div className="overflow-x-auto custom-scrollbar w-full">
-          <table className="w-full text-left border-collapse min-w-[900px]">
+          <table className="tarjetas w-full text-left border-collapse min-w-[900px]">
             <thead className="bg-slate-50 border-b border-[#efe8dd]">
               <tr>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 tracking-widest">Documento</th>
-                <th onClick={() => cambiarOrden('folio')} className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 tracking-widest cursor-pointer select-none hover:text-slate-800 transition-colors">
+                <th className="px-5 py-3 text-xs font-medium text-slate-500">Documento</th>
+                <th onClick={() => cambiarOrden('folio')} className="px-5 py-3 text-xs font-semibold text-slate-500 cursor-pointer select-none hover:text-slate-800 transition-colors">
                   Folio {orden.col === 'folio' ? (orden.dir === 'asc' ? '▲' : '▼') : ''}
                 </th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 tracking-widest">
+                <th className="px-5 py-3 text-xs font-medium text-slate-500">
                     {tipoVista === 'VENTAS' ? 'Cliente' : 'Proveedor'}
                 </th>
-                <th onClick={() => cambiarOrden('fecha')} className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 tracking-widest cursor-pointer select-none hover:text-slate-800 transition-colors">
+                <th onClick={() => cambiarOrden('fecha')} className="px-5 py-3 text-xs font-semibold text-slate-500 cursor-pointer select-none hover:text-slate-800 transition-colors">
                   Emisión {orden.col === 'fecha' ? (orden.dir === 'asc' ? '▲' : '▼') : ''}
                 </th>
-                <th onClick={() => cambiarOrden('monto')} className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 tracking-widest text-right cursor-pointer select-none hover:text-slate-800 transition-colors">
+                <th onClick={() => cambiarOrden('monto')} className="px-5 py-3 text-xs font-semibold text-slate-500 text-right cursor-pointer select-none hover:text-slate-800 transition-colors">
                   Monto {orden.col === 'monto' ? (orden.dir === 'asc' ? '▲' : '▼') : ''}
                 </th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-500 text-center">PDF</th>
+                <th className="px-5 py-3 text-xs font-medium text-slate-500 text-center">PDF</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -738,8 +738,8 @@ const DocumentosDTE = () => {
                 {loading ? (
                   <motion.tr key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                     <td colSpan={6} className="py-24 text-center">
-                      <Loader2 className={`h-10 w-10 animate-spin mx-auto mb-4 ${tipoVista === 'VENTAS' ? 'text-blue-500' : 'text-emerald-500'}`} />
-                      <p className={`text-[10px] font-black uppercase tracking-widest animate-pulse italic ${tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}>
+                      <Loader2 className="h-10 w-10 animate-spin mx-auto mb-4 text-slate-900" />
+                      <p className="text-xs font-semibold animate-pulse text-slate-900">
                         Cargando documentos {isModoGlobalActivo ? 'de todas las empresas' : 'de la empresa'}...
                       </p>
                     </td>
@@ -766,46 +766,44 @@ const DocumentosDTE = () => {
                     return (
                         <motion.tr
                           key={dte.id || `dte-${idx}-${dte.folio}`}
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: idx * 0.02 }}
+                          initial={false}
                           onClick={abrirFicha}
                           onKeyDown={(e) => { if (e.key === 'Enter') abrirFicha(); }}
                           tabIndex={0}
                           title={`Ver el detalle del folio ${dte.folio}`}
-                          className={`hover:bg-white group transition-colors border-b border-[#efe8dd] last:border-none cursor-pointer focus:outline-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-300 ${docAbierto === dte.id ? 'bg-white' : ''}`}
+                          className={`hover:bg-white group transition-colors border-b border-[#efe8dd] last:border-none cursor-pointer focus:outline-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-300 ${docAbierto === dte.id ? 'bg-white' : ''}`}
                         >
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase border ${
-                                tipoVista === 'VENTAS' ? 'bg-blue-500/10 border-blue-500/20 text-blue-600' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600'
+                          <td className="px-5 py-2.5 whitespace-nowrap">
+                            <span className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
+                                tipoVista === 'VENTAS' ? 'bg-slate-50 border-[#efe8dd] text-slate-700' : 'bg-slate-50 border-[#efe8dd] text-slate-700'
                             }`}>
                               {NOMBRES_DTE[dte.tipo_dte] || `DTE ${dte.tipo_dte}`}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-sm font-bold text-slate-900 italic tracking-tighter whitespace-nowrap">
-                            <span className="group-hover:text-blue-600 group-hover:underline underline-offset-2">#{dte.folio}</span>
+                          <td className="px-5 py-2.5 text-sm font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                            <span className="group-hover:text-emerald-700 group-hover:underline underline-offset-2">#{dte.folio}</span>
                           </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
+                          <td data-titulo className="px-5 py-2.5 whitespace-nowrap">
                             <div className="flex flex-col">
                                 <span className="text-xs text-slate-700 font-medium truncate max-w-[200px]" title={nombreContraparte}>
                                     {formatDisplay(nombreContraparte)}
                                 </span>
-                                <span className="text-[9px] text-slate-400 font-mono">
+                                <span className="text-xs text-slate-400 font-mono">
                                     {formatDisplay(rutContraparte)}
                                 </span>
                             </div>
                           </td>
-                          <td className="px-6 py-4 text-xs text-slate-500 font-medium whitespace-nowrap">
+                          <td className="px-5 py-2.5 text-xs text-slate-500 font-medium whitespace-nowrap">
                             {partesFecha(dte.fecha_emision)?.texto || 'Sin Fecha'}
                           </td>
-                          <td className="px-6 py-4 text-right whitespace-nowrap">
+                          <td className="px-5 py-2.5 text-right whitespace-nowrap">
                             <div className="flex flex-col items-end">
-                                <span className={`text-sm font-black font-mono tracking-tighter ${esNotaCredito ? 'text-red-600' : tipoVista === 'VENTAS' ? 'text-blue-600' : 'text-emerald-600'}`}
+                                <span className={`text-sm font-semibold font-mono tracking-tight ${esNotaCredito ? 'text-red-600' : 'text-slate-900'}`}
                                       title={esNotaCredito ? 'Nota de crédito: resta del total' : undefined}>
                                     {esNotaCredito ? '-' : ''}${totalDte.toLocaleString('es-CL')}
                                 </span>
                                 {ivaDte > 0 && (
-                                    <span className="text-[9px] text-slate-400 uppercase tracking-widest mt-0.5">
+                                    <span className="text-xs text-slate-400 mt-0.5">
                                         Neto ${netoDte.toLocaleString('es-CL')} · IVA ${ivaDte.toLocaleString('es-CL')}
                                     </span>
                                 )}
@@ -815,7 +813,7 @@ const DocumentosDTE = () => {
                               al SII en el momento. Por eso ya no existe el "Sin
                               PDF": cualquier documento emitido se puede bajar,
                               solo que hay que esperar a que el robot lo traiga. */}
-                          <td className="px-6 py-4 text-center whitespace-nowrap">
+                          <td className="px-5 py-2.5 text-center whitespace-nowrap">
                             {/* Los botones hacen lo suyo sin abrir la ficha de la fila. */}
                             <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                             {/* Solo en VENTAS: una factura que nos emitieron (compra)
@@ -835,7 +833,7 @@ const DocumentosDTE = () => {
                               className="inline-flex items-center justify-center h-9 w-9 rounded-xl bg-slate-50 text-slate-600 border border-[#efe8dd] hover:bg-white hover:text-black transition-all shadow-lg active:scale-90 disabled:opacity-60 disabled:cursor-wait"
                             >
                               {bajando === String(dte.folio)
-                                ? <Loader2 size={16} className="animate-spin text-blue-600" />
+                                ? <Loader2 size={16} className="animate-spin text-emerald-700" />
                                 : <Download size={16} />}
                             </button>}
                             </div>
@@ -847,10 +845,10 @@ const DocumentosDTE = () => {
                   <motion.tr key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                     <td colSpan={6} className="py-24 text-center">
                       <FileWarning size={56} className="text-slate-600 mx-auto mb-4" />
-                      <p className="text-slate-900 font-black uppercase tracking-tighter italic text-xl">
+                      <p className="text-slate-900 font-semibold tracking-tight text-xl">
                         No hay documentos
                       </p>
-                      <p className="text-xs text-slate-400 max-w-[300px] mx-auto uppercase tracking-widest mt-2 leading-relaxed">
+                      <p className="text-xs text-slate-400 max-w-[300px] mx-auto mt-2 leading-relaxed">
                         {searchTerm
                           ? `No se encontraron resultados para "${searchTerm}". Intenta con otro término o limpia los filtros.`
                           : 'No hay documentos con estos filtros.'}
@@ -865,8 +863,8 @@ const DocumentosDTE = () => {
 
         {/* CONTROLES DE PAGINACIÓN */}
         {!loading && documentosFiltrados.length > 0 && (
-          <div className="flex items-center justify-between px-6 py-4 bg-white border-t border-[#efe8dd] relative z-30">
-            <div className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+          <div className="flex items-center justify-between px-5 py-2.5 bg-white border-t border-[#efe8dd] relative z-30">
+            <div className="text-xs text-slate-400 font-medium">
               Mostrando {(currentPage - 1) * ITEMS_PER_PAGE + 1} - {Math.min(currentPage * ITEMS_PER_PAGE, documentosFiltrados.length)} de {documentosFiltrados.length}
             </div>
             
@@ -881,7 +879,7 @@ const DocumentosDTE = () => {
                 <ChevronLeft size={14} className="mr-1" /> Ant
               </Button>
               
-              <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2">
+              <div className="text-xs font-medium text-slate-500 px-2">
                 Pág {currentPage} de {totalPages}
               </div>
               

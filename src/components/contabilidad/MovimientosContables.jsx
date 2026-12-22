@@ -84,7 +84,7 @@ const SelectorDocAfectado = ({ doc, clase, empresaId, sessionId, valor, onChange
 
   return (
     <div className="px-5 py-3 border-b border-[#efe8dd] bg-amber-500/[0.04]" onClick={e => e.stopPropagation()}>
-      <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">
+      <label className="block text-xs font-medium text-slate-400 mb-1.5">
         ¿A qué documento afecta esta nota?
       </label>
       <select
@@ -105,7 +105,7 @@ const SelectorDocAfectado = ({ doc, clase, empresaId, sessionId, valor, onChange
         ))}
       </select>
       {!isFetching && afectables.length === 0 && (
-        <p className="text-[10px] text-amber-600/80 mt-1.5">
+        <p className="text-xs text-amber-600/80 mt-1.5">
           No hay documentos anteriores de este mismo RUT para afectar.
         </p>
       )}
@@ -136,7 +136,7 @@ const fechaEnPalabras = (iso) => {
 
 // Una sola acción fuerte por pantalla; las demás, en blanco.
 const BOTON = 'h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-50';
-const BOTON_FUERTE = 'bg-emerald-700 text-white hover:bg-emerald-800';
+const BOTON_FUERTE = 'bg-emerald-600 text-white hover:bg-emerald-700';
 const BOTON_SUAVE = 'border border-[#e6dccb] bg-white text-slate-800 hover:bg-slate-50';
 const mesCorto = (p) => `${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 
@@ -178,19 +178,19 @@ const SelectorCuenta = ({ opciones, actual, onElegir, onCerrar }) => {
           else if (e.key === 'ArrowUp') { e.preventDefault(); setI(x => Math.max(x - 1, 0)); }
           else if (e.key === 'Enter' && lista[i]) { e.preventDefault(); onElegir(lista[i].codigo); }
         }}
-        className="w-full bg-white border border-blue-400 rounded-md px-2 py-1 text-[11px] text-slate-900 focus:outline-none" />
+        className="w-full bg-white border border-blue-400 rounded-md px-2 py-1 text-xs text-slate-900 focus:outline-none" />
       <ul className="mt-1 border border-slate-200 rounded-md max-h-48 overflow-y-auto bg-white">
         {lista.map((c, k) => (
           <li key={c.codigo}>
             <button type="button" onMouseDown={(e) => { e.preventDefault(); onElegir(c.codigo); }}
-              className={`w-full text-left px-2 py-1 text-[11px] flex gap-2 ${k === i ? 'bg-blue-50' : 'hover:bg-slate-50'}`}>
+              className={`w-full text-left px-2 py-1 text-xs flex gap-2 ${k === i ? 'bg-blue-50' : 'hover:bg-slate-50'}`}>
               <span className="font-mono text-slate-500 shrink-0">{c.codigo}</span>
               <span className="text-slate-800 truncate">{c.descripcion}</span>
-              {c.codigo === actual && <span className="ml-auto text-[10px] text-slate-400 shrink-0">actual</span>}
+              {c.codigo === actual && <span className="ml-auto text-xs text-slate-400 shrink-0">actual</span>}
             </button>
           </li>
         ))}
-        {!lista.length && <li className="px-2 py-1.5 text-[11px] text-slate-400">Ninguna cuenta con «{q}».</li>}
+        {!lista.length && <li className="px-2 py-1.5 text-xs text-slate-400">Ninguna cuenta con «{q}».</li>}
       </ul>
     </div>
   );
@@ -252,12 +252,12 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
               title={marcado !== false ? 'Quitar del lote' : 'Volver a incluir'}
               className="h-3.5 w-3.5 shrink-0 accent-emerald-600 cursor-pointer" />
           )}
-          <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap ${
+          <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
             esCompra ? 'bg-red-500/10 text-red-600 border-red-500/20' : 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'}`}>
             {TIPO_DTE_MAP[doc.tipo_dte] || `Tipo ${doc.tipo_dte}`}
           </span>
-          <span className="text-[11px] font-black text-slate-900 tabular-nums">#{doc.folio}</span>
-          <span className="text-[10px] text-slate-500 truncate max-w-[15rem]">{quien}</span>
+          <span className="text-xs font-semibold text-slate-900 tabular-nums">#{doc.folio}</span>
+          <span className="text-xs text-slate-500 truncate max-w-[15rem]">{quien}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {/* EL SEMÁFORO DE LA CUENTA DE GASTO (17-11-2026): dice si la
@@ -266,23 +266,23 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
             const n = NIVEL_CUENTA[editada ? 'manual' : r.propuesta.nivel];
             return (
               <span title={editada ? 'Cuenta elegida en esta revisión' : `Propuesta: ${r.propuesta.motivo}`}
-                className={`flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap ${n.tono}`}>
+                className={`flex items-center gap-1 text-xs px-1.5 py-0.5 rounded border whitespace-nowrap ${n.tono}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${n.punto}`} /> {n.t}
               </span>
             );
           })()}
           {editada && (
             <button onClick={() => onDeshacer?.(doc, tipoMov)} title="Volver a la cuenta propuesta"
-              className="text-[8px] font-black uppercase tracking-wider text-blue-700 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded hover:bg-blue-500/20">
+              className="text-xs font-semibold text-blue-700 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded hover:bg-blue-500/20">
               Editado · deshacer
             </button>
           )}
           {esNotaDoc && (
-            <span className="text-[8px] font-black uppercase tracking-wider text-amber-700 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">
+            <span className="text-xs font-semibold text-amber-700 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">
               Nota
             </span>
           )}
-          <span className="text-[10px] text-slate-400 tabular-nums">{String(doc.fecha_emision || '').slice(0, 10)}</span>
+          <span className="text-xs text-slate-400 tabular-nums">{String(doc.fecha_emision || '').slice(0, 10)}</span>
         </div>
       </div>
 
@@ -291,7 +291,7 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[24rem]">
           <thead>
-            <tr className="text-[8px] font-black uppercase tracking-widest text-slate-300">
+            <tr className="text-xs font-semibold text-slate-300">
               <th className="px-3 pt-2 text-left">Cuenta</th>
               <th className="px-2 pt-2 text-left" />
               <th className="px-2 pt-2 text-right">Debe</th>
@@ -314,15 +314,15 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       <button onClick={() => setEditando(i)}
                         title="Cambiar la cuenta de esta línea"
-                        className="font-mono text-[11px] font-bold text-slate-700 hover:text-blue-600 hover:underline decoration-dotted underline-offset-2">
+                        className="font-mono text-xs font-bold text-slate-700 hover:text-blue-600 hover:underline decoration-dotted underline-offset-2">
                         {l.cuenta || '— elegir —'}
                       </button>
                     </td>
-                    <td className="px-2 py-1.5 text-[10px] text-slate-500">{l.nombre || getNombre(l.cuenta)}</td>
+                    <td className="px-2 py-1.5 text-xs text-slate-500">{l.nombre || getNombre(l.cuenta)}</td>
                   </>
                 )}
-                <td className="px-2 py-1.5 text-[11px] text-right tabular-nums text-slate-700 whitespace-nowrap">{l.debe ? formatCLP(l.debe) : ''}</td>
-                <td className="px-3 py-1.5 text-[11px] text-right tabular-nums text-slate-700 whitespace-nowrap">{l.haber ? formatCLP(l.haber) : ''}</td>
+                <td className="px-2 py-1.5 text-xs text-right tabular-nums text-slate-700 whitespace-nowrap">{l.debe ? formatCLP(l.debe) : ''}</td>
+                <td className="px-3 py-1.5 text-xs text-right tabular-nums text-slate-700 whitespace-nowrap">{l.haber ? formatCLP(l.haber) : ''}</td>
               </tr>
             ))}
           </tbody>
@@ -331,7 +331,7 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
 
       {/* Por qué se propuso esa cuenta, cuando no es la de siempre. */}
       {r.propuesta && !editada && r.propuesta.nivel !== 'aprendida' && (
-        <p className={`px-3 py-1 text-[10px] border-t ${r.propuesta.nivel === 'sin'
+        <p className={`px-3 py-1 text-xs border-t ${r.propuesta.nivel === 'sin'
           ? 'text-red-700 bg-red-50/60 border-red-100' : 'text-amber-800 bg-amber-50/60 border-amber-100'}`}>
           {r.propuesta.nivel === 'sin'
             ? <>No se sabe a qué va este gasto: pulsa el código de la cuenta de gasto y escribe qué es (arriendo, luz, bencina…). Se aplica a todas las de este proveedor.</>
@@ -342,7 +342,7 @@ const AsientoRevision = React.memo(({ r, plan = [], getNombre, onCambiarCuenta, 
       {/* Un asiento descuadrado lo rechaza el servidor. Mejor verlo acá que
           contarlo como «1 con error» al final del lote. */}
       {!cuadra && (
-        <p className="px-3 py-1.5 text-[10px] font-bold text-red-600 bg-red-500/5 border-t border-red-500/20 flex items-center gap-1">
+        <p className="px-3 py-1.5 text-xs font-bold text-red-600 bg-red-500/5 border-t border-red-500/20 flex items-center gap-1">
           <AlertCircle className="h-3 w-3 shrink-0" /> No cuadra: debe {formatCLP(debe)} ≠ haber {formatCLP(haber)}
         </p>
       )}
@@ -1547,12 +1547,12 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
             <div className="flex items-center bg-slate-50 border border-[#efe8dd] rounded-xl px-1 py-1 flex-shrink-0">
               <div className="flex items-center pl-3 pr-1"><CalendarDays className="h-4 w-4 text-blue-600" /></div>
               <select value={mes} onChange={e => setMes(e.target.value)}
-                className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors">
+                className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors">
                 {MESES.map(m => <option key={m.value} value={m.value} className="bg-white text-slate-700">{m.label}</option>)}
               </select>
               <span className="text-slate-700/20 font-light mx-1">/</span>
               <select value={anio} onChange={e => setAnio(e.target.value)}
-                className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors">
+                className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600 transition-colors">
                 {ANIOS.map(a => <option key={a} value={a} className="bg-white text-slate-700">{a}</option>)}
               </select>
               <div className="pr-3 pl-1 pointer-events-none"><ChevronDown className="h-4 w-4 text-slate-400" /></div>
@@ -1632,11 +1632,11 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           de apretar: desde qué día hasta qué día, cuántos documentos, y de qué
           tipo. Un «AGOSTO / 2026» no responde la primera. */}
       {panelContab && !isContabilizando && (
-        <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        <div className="ventana fixed inset-0 z-[100] bg-slate-900/45 flex items-center justify-center p-4"
              onClick={cerrarPanel}>
           {/* La revisión necesita más ancho: son asientos con cuatro columnas.
               El paso de configuración se queda angosto, que es lo que pide. */}
-          <div className={`w-full bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92vh] ${
+          <div className={`w-full bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] ${
                  pasoPanel === 'revision' ? 'max-w-3xl' : 'max-w-lg'}`}
                onClick={(e) => e.stopPropagation()}>
 
@@ -1647,10 +1647,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   {pasoPanel === 'revision' ? <FileCheck size={20} /> : <Bot size={20} />}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-sm font-black text-slate-900 uppercase tracking-tight">
+                  <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
                     {pasoPanel === 'revision' ? 'Revisar antes de contabilizar' : 'Contabilizar'}
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {pasoPanel === 'revision'
                       ? 'Pulsa cualquier cuenta para cambiarla antes de guardar'
                       : 'Primero lo básico. Después revisas todo, y recién ahí se guarda.'}
@@ -1679,11 +1679,11 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                       ref={el => { if (el) el.indeterminate = excluidos.size > 0 && marcadosTotal > 0; }}
                       onChange={() => setExcluidos(excluidos.size === 0 ? new Set(clavesDelAlcance) : new Set())}
                       className="h-4 w-4 accent-emerald-600 cursor-pointer" />
-                    <span className="text-[11px] font-bold text-slate-700">
+                    <span className="text-xs font-bold text-slate-700">
                       {excluidos.size === 0 ? 'Todos marcados' : 'Marcar todos'}
                     </span>
                   </label>
-                  <p className="text-[11px] text-slate-600 tabular-nums">
+                  <p className="text-xs text-slate-600 tabular-nums">
                     <b className={marcadosTotal === 0 ? 'text-red-600' : 'text-slate-900'}>{formatNum(marcadosTotal)}</b>
                     {' '}de {formatNum(totalAlcance)} entran al lote
                   </p>
@@ -1694,7 +1694,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     quien aprieta tiene que saber que está firmando. */}
                 <div className="flex items-center gap-2.5 rounded-xl border border-[#efe8dd] bg-slate-50 px-4 py-2.5">
                   <Award className="h-4 w-4 text-slate-400 shrink-0" />
-                  <p className="text-[11px] text-slate-600 leading-tight">
+                  <p className="text-xs text-slate-600 leading-tight">
                     {marcadosTotal === 0
                       ? <>No hay ningún documento marcado: no se va a contabilizar nada.</>
                       : <>Los {formatNum(marcadosTotal)} asientos marcados van a quedar a nombre de{' '}
@@ -1706,12 +1706,12 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     única forma de saber qué se tocó sin recorrerlos de nuevo. */}
                 {Object.keys(edicionRevision).length > 0 && (
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-2">
-                    <p className="text-[11px] text-blue-900">
+                    <p className="text-xs text-blue-900">
                       <b>{Object.keys(edicionRevision).length}</b>{' '}
                       {Object.keys(edicionRevision).length === 1 ? 'asiento corregido' : 'asientos corregidos'} a mano
                     </p>
                     <button onClick={() => setEdicionRevision({})}
-                      className="text-[9px] font-black uppercase tracking-widest text-blue-700 hover:text-blue-900">
+                      className="text-xs font-semibold text-blue-700 hover:text-blue-900">
                       Deshacer todo
                     </button>
                   </div>
@@ -1743,7 +1743,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                         iban a Gastos generales; ahora cada compra trae la cuenta
                         de su proveedor y acá se cuenta cuántas son seguras. */}
                     <div className="rounded-xl border border-[#efe8dd] bg-white px-3 py-2 mb-2 space-y-1.5">
-                      <p className="text-[11px] text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+                      <p className="text-xs text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
                         {[['aprendida', 'con la cuenta de siempre del proveedor'], ['sugerida', 'sugeridas por el nombre: revísalas'],
                           ['sin', 'sin cuenta conocida'], ['manual', 'elegidas a mano']]
                           .filter(([k]) => semaforoLote[k] > 0)
@@ -1755,7 +1755,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                           ))}
                       </p>
                       {semaforoLote.rojasFuera.length > 0 && (
-                        <p className="text-[11px] text-red-700 leading-relaxed">
+                        <p className="text-xs text-red-700 leading-relaxed">
                           Las <b>{formatNum(semaforoLote.rojasFuera.length)}</b> sin cuenta quedan <b>fuera del lote</b> hasta que les elijas una:
                           pulsa el código de la línea del gasto y escribe qué es. Se aplica a todas las del mismo proveedor y la próxima vez saldrán en verde.{' '}
                           <button onClick={incluirRojas} className="underline underline-offset-2 font-medium hover:text-red-900">
@@ -1801,7 +1801,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                           ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300 shadow-sm'
                           : 'bg-white border-[#efe8dd] hover:border-amber-300 hover:bg-amber-50/30'}`}>
                       <span className={`block text-xs font-bold ${alcance === id ? 'text-amber-800' : 'text-slate-700'}`}>{titulo}</span>
-                      <span className="block text-[10px] text-slate-400 leading-tight mt-0.5">{ayuda}</span>
+                      <span className="block text-xs text-slate-400 leading-tight mt-0.5">{ayuda}</span>
                     </button>
                   ))}
                 </div>
@@ -1812,7 +1812,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               {alcance === 'meses' && (
                 <div className="flex items-center gap-2 flex-wrap bg-slate-50 border border-[#efe8dd] rounded-xl px-3 py-2.5">
                   <CalendarDays className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span className="text-[11px] text-slate-500">Desde</span>
+                  <span className="text-xs text-slate-500">Desde</span>
                   <select value={mesDesde} onChange={e => setMesDesde(e.target.value)}
                     className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer">
                     {MESES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
@@ -1821,7 +1821,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer">
                     {ANIOS.map(a => <option key={a} value={a}>{a}</option>)}
                   </select>
-                  <span className="text-[11px] text-slate-500 ml-1">hasta</span>
+                  <span className="text-xs text-slate-500 ml-1">hasta</span>
                   <select value={mesHasta} onChange={e => setMesHasta(e.target.value)}
                     className="bg-transparent text-xs font-bold text-slate-700 focus:outline-none cursor-pointer">
                     {MESES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
@@ -1867,7 +1867,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     // dentro contabilizaría un período que nadie eligió.
                     <>
                       <p className="text-[13px] font-bold text-red-700 leading-snug">La fecha de término es anterior a la de inicio</p>
-                      <p className="text-[11px] text-red-600/80 mt-0.5 leading-tight">
+                      <p className="text-xs text-red-600/80 mt-0.5 leading-tight">
                         Corrige el «hasta» para poder seguir.
                       </p>
                     </>
@@ -1877,7 +1877,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                       al <b className="text-slate-900">{fechaEnPalabras(rangoAlcance.hasta)}</b>
                     </p>
                   ) : (
-                    <p className="text-[13px] font-bold text-slate-400">Falta indicar las fechas</p>
+                    <p className="text-[13px] font-medium text-slate-400">Falta indicar las fechas</p>
                   )}
                 </div>
               </div>
@@ -1901,7 +1901,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   <p className="text-sm font-bold text-slate-800 mb-1">
                     ¿Contra qué cuenta van las ventas?
                   </p>
-                  <p className="text-[11px] text-slate-500 mb-2">
+                  <p className="text-xs text-slate-500 mb-2">
                     {formatNum(docsDelAlcance.ventas.length)}{' '}
                     {docsDelAlcance.ventas.length === 1 ? 'venta' : 'ventas'} en este lote ·
                     puedes cambiarla
@@ -1934,7 +1934,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   <p className="text-sm font-bold text-slate-800 mb-1">
                     Las compras sin cuenta conocida, ¿contra qué cuenta van?
                   </p>
-                  <p className="text-[11px] text-slate-500 mb-2">
+                  <p className="text-xs text-slate-500 mb-2">
                     {formatNum(docsDelAlcance.compras.length)}{' '}
                     {docsDelAlcance.compras.length === 1 ? 'compra' : 'compras'} en este lote.
                     Las de proveedores ya contabilizados usan su cuenta de siempre; las demás se revisan en el paso siguiente.
@@ -1963,7 +1963,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               )}
 
               {(docsDelAlcance.ventas.length > 0 || docsDelAlcance.compras.length > 0) && (
-                <p className="text-[11px] text-slate-500 -mt-1 leading-relaxed">
+                <p className="text-xs text-slate-500 -mt-1 leading-relaxed">
                   Es el punto de partida. En el paso siguiente puedes cambiársela a cualquiera, una por una.
                 </p>
               )}
@@ -1974,8 +1974,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   Una sola frase dice lo mismo y se lee de un vistazo. */}
               <div className="rounded-2xl border border-[#efe8dd] bg-slate-50 px-4 py-4 flex items-center gap-4">
                 <div className="text-center shrink-0">
-                  <p className="text-3xl font-black text-slate-900 tabular-nums leading-none">{formatNum(totalAlcance)}</p>
-                  <p className="text-[10px] text-slate-400 mt-1">
+                  <p className="text-3xl font-semibold text-slate-900 tabular-nums leading-none">{formatNum(totalAlcance)}</p>
+                  <p className="text-xs text-slate-400 mt-1">
                     {totalAlcance === 1 ? 'documento' : 'documentos'}
                   </p>
                 </div>
@@ -1987,7 +1987,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     <b className="text-red-600">{formatNum(docsDelAlcance.compras.length)}</b>{' '}
                     {docsDelAlcance.compras.length === 1 ? 'compra' : 'compras'}
                   </p>
-                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     Solo los que están pendientes. Lo ya contabilizado no se toca ni se duplica.
                   </p>
                 </div>
@@ -1995,7 +1995,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
               {/* La advertencia de las notas de crédito, más corta y aparte: es
                   una excepción, no parte de lo que hay que decidir acá. */}
-              <p className="text-[11px] text-slate-400 leading-relaxed">
+              <p className="text-xs text-slate-400 leading-relaxed">
                 Las notas de crédito cuyo documento afectado no se pueda deducir quedan fuera del lote;
                 esas se asignan a mano desde su fila.
               </p>
@@ -2013,7 +2013,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     Cancelar
                   </Button>
                   <Button onClick={irARevision} disabled={totalAlcance === 0}
-                    className="bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold h-10 rounded-xl px-4 whitespace-nowrap shrink-0 flex-1 sm:flex-none">
+                    className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold h-10 rounded-xl px-4 whitespace-nowrap shrink-0 flex-1 sm:flex-none">
                     <Eye className="h-4 w-4 mr-2" />
                     {totalAlcance === 0 ? 'Nada pendiente' : `Veamos cómo quedan`}
                   </Button>
@@ -2049,10 +2049,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
           const cm = COLOR_MAP[id];
           return (
             <button key={id} onClick={() => setActiveTab(id)}
-              className={`flex items-center gap-2 px-6 py-3.5 font-black uppercase text-[10px] tracking-widest transition-all ${isActive ? cm.active : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'}`}>
+              className={`flex items-center gap-2 px-6 py-3.5 font-semibold text-xs transition-all ${isActive ? cm.active : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'}`}>
               <Icon className="h-3.5 w-3.5" />
               {label}
-              <span className={`text-[9px] px-1.5 py-0.5 rounded font-black ${isActive ? cm.badge : 'bg-slate-50 text-slate-400'}`}>{count}</span>
+              <span className={`text-xs px-1.5 py-0.5 rounded font-semibold ${isActive ? cm.badge : 'bg-slate-50 text-slate-400'}`}>{count}</span>
             </button>
           );
         })}
@@ -2104,7 +2104,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
         ) : (
           <>
             <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-sm text-slate-600 min-w-[900px]">
+              <table className="tarjetas w-full text-left text-sm text-slate-600 min-w-[900px]">
                 <thead className="border-b border-[#efe8dd] text-[13px] text-slate-500">
                   <tr className="[&>th]:px-5 [&>th]:py-3 [&>th]:font-medium">
                     <th>Emisión</th>
@@ -2136,7 +2136,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                       <React.Fragment key={doc.id || idx}>
                         {/* FILA PRINCIPAL */}
                         <motion.tr
-                          initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: idx * 0.02 }}
+                          initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}
                           className={`border-b transition-colors group cursor-pointer ${isExpanded ? 'bg-slate-50 border-[#efe8dd]' : 'hover:bg-white border-[#efe8dd]'}`}
                           onClick={() => toggleRow(doc.id || idx, doc)}
                         >
@@ -2148,7 +2148,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                               {TIPO_DTE_MAP[doc.tipo_dte] || `Tipo ${doc.tipo_dte}`}
                             </span>
                           </td>
-                          <td className="px-5 py-3 max-w-[340px]">
+                          <td data-titulo className="px-5 py-3 max-w-[340px]">
                             <span className="text-sm text-slate-900 truncate block" title={razon}>{razon || 'Sin razón social'}</span>
                             <div className="mt-0.5 flex items-center gap-3 min-w-0 text-xs text-slate-500">
                             {rut && <span className="shrink-0 tabular-nums">{formatRut(rut)}</span>}
@@ -2339,7 +2339,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                       {/* Tabla editable */}
                                       <div className="px-5 py-3">
                                         {/* Header columnas */}
-                                        <div className="grid grid-cols-[1fr_130px_130px_32px] gap-3 mb-2 px-1">
+                                        <div className="grid grid-cols-[1fr_1fr_36px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_32px] gap-2 sm:gap-3 mb-2 px-1">
                                           <span className="text-[13px] text-slate-500">Cuenta</span>
                                           <span className="text-[13px] text-slate-500 text-right">Debe</span>
                                           <span className="text-[13px] text-slate-500 text-right">Haber</span>
@@ -2349,7 +2349,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                         {/* Líneas */}
                                         <div className="space-y-2">
                                           {editLineas.map((l, li) => (
-                                            <div key={li} className="grid grid-cols-[1fr_130px_130px_32px] gap-3 items-center" onClick={e => e.stopPropagation()}>
+                                            <div key={li} className="grid grid-cols-[1fr_1fr_36px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_32px] gap-2 sm:gap-3 items-center" onClick={e => e.stopPropagation()}>
                                               <div>
                                                 <Select value={l.cuenta} onValueChange={val => updateLinea(rowId, li, 'cuenta', val)}>
                                                   <SelectTrigger className="bg-white border-[#efe8dd] text-[13px] text-slate-900 h-9 w-full">
@@ -2388,7 +2388,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                                         </div>
 
                                         {/* Totales */}
-                                        <div className="grid grid-cols-[1fr_130px_130px_32px] gap-3 mt-3 pt-3 border-t border-[#efe8dd]">
+                                        <div className="grid grid-cols-[1fr_1fr_36px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_32px] gap-2 sm:gap-3 mt-3 pt-3 border-t border-[#efe8dd]">
                                           <span className="text-[13px] text-slate-500 px-1">Totales</span>
                                           <span className="text-right tabular-nums text-[13px] text-slate-900">{tDebe > 0 ? formatCLP(tDebe) : '—'}</span>
                                           <span className="text-right tabular-nums text-[13px] text-slate-900">{tHaber > 0 ? formatCLP(tHaber) : '—'}</span>
@@ -2433,26 +2433,26 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
       <Dialog open={isLibroModalOpen} onOpenChange={setIsLibroModalOpen}>
         <DialogContent className="sm:max-w-[820px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-3 text-lg font-black uppercase tracking-tight text-purple-600">
+            <DialogTitle className="flex items-center gap-3 text-lg font-semibold tracking-tight text-emerald-600">
               <BookCopy className="h-5 w-5" />
               Centralización Contable
             </DialogTitle>
           </DialogHeader>
 
-          <div className="max-h-[65vh] overflow-y-auto custom-scrollbar pr-1 space-y-4 mt-2">
+          <div className="max-h-[65dvh] overflow-y-auto custom-scrollbar pr-1 space-y-4 mt-2">
             {/* Resumen del período a centralizar */}
             <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-4 space-y-3">
               {/* Tipo de período: solo cuando NO hay rango global activo */}
               {!rango?.desde && (
                 <div>
-                  <p className="text-[9px] font-black uppercase tracking-widest text-blue-700 mb-2 flex items-center gap-2">
+                  <p className="text-xs font-semibold text-blue-700 mb-2 flex items-center gap-2">
                     <CalendarDays className="h-3.5 w-3.5" /> Tipo de Período
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[{v:'diario',l:'Diario'},{v:'mensual',l:'Mensual'},{v:'trimestral',l:'Trimestral'},{v:'anual',l:'Anual'}].map(({v,l}) => (
                       <button key={v} onClick={() => setTipoPeriodoLibro(v)}
-                        className={`py-2 px-3 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                          tipoPeriodoLibro === v ? 'bg-purple-600 text-white shadow-lg' : 'bg-slate-50 text-slate-400 hover:text-slate-900 hover:bg-slate-100/50 border border-[#efe8dd]'
+                        className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
+                          tipoPeriodoLibro === v ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-400 hover:text-slate-900 hover:bg-slate-100/50 border border-[#efe8dd]'
                         }`}>
                         {l}
                       </button>
@@ -2460,9 +2460,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                   </div>
                   {tipoPeriodoLibro === 'diario' && (
                     <div className="mt-3">
-                      <label className="text-[9px] font-bold uppercase text-slate-400 mb-1.5 block">Día</label>
+                      <label className="text-xs font-medium text-slate-400 mb-1.5 block">Día</label>
                       <select value={diaLibro} onChange={e => setDiaLibro(e.target.value)}
-                        className="w-28 bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-purple-500">
+                        className="w-28 bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500">
                         {diasDelMes.map(d => <option key={d} value={d} className="bg-white">{d}</option>)}
                       </select>
                     </div>
@@ -2472,14 +2472,14 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
               {/* Chips de resumen */}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-purple-700 bg-purple-500/10 border border-purple-500/20 px-2.5 py-1.5 rounded-lg">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded-lg">
                   <CalendarDays className="h-3 w-3" /> {libroPeriodo}
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded-lg">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 rounded-lg">
                   <CheckCircle className="h-3 w-3" /> {libroVentasGuardadas.length + libroComprasGuardadas.length} contabilizado{(libroVentasGuardadas.length + libroComprasGuardadas.length) !== 1 ? 's' : ''} a centralizar
                 </span>
                 {libroPendientesTotal > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-700 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5 rounded-lg">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5 rounded-lg">
                     <AlertCircle className="h-3 w-3" /> {libroPendientesTotal} sin contabilizar (excluido{libroPendientesTotal !== 1 ? 's' : ''})
                   </span>
                 )}
@@ -2487,7 +2487,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
 
               {/* Nota cuando hay pendientes */}
               {libroPendientesTotal > 0 && (
-                <p className="text-[9px] text-amber-500/70 leading-relaxed">
+                <p className="text-xs text-amber-500/70 leading-relaxed">
                   Solo se centraliza lo que está contabilizado. Los documentos sin contabilizar quedan fuera —
                   contabilízalos primero (desde el listado o "Contabilizar Todo") si quieres incluirlos.
                 </p>
@@ -2498,8 +2498,8 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
             {libroAsientos.length === 0 ? (
               <div className="text-center py-12 flex flex-col items-center gap-2">
                 <AlertCircle className="h-8 w-8 text-amber-600/40" />
-                <p className="text-slate-600 font-black uppercase text-xs tracking-widest">Nada que centralizar</p>
-                <p className="text-slate-400 text-[10px] max-w-sm leading-relaxed">
+                <p className="text-slate-600 font-semibold text-xs">Nada que centralizar</p>
+                <p className="text-slate-400 text-xs max-w-sm leading-relaxed">
                   No hay documentos <span className="text-emerald-600">contabilizados</span> en este período.
                   Contabiliza compras o ventas primero y vuelve a centralizar.
                 </p>
@@ -2511,10 +2511,10 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               const cuadrado = lineas.length > 0 && Math.abs(debe-haber) < 1;
               return (
                 <div className="bg-slate-50 rounded-xl border border-[#efe8dd] overflow-hidden">
-                  <div className="px-4 py-2.5 border-b border-[#efe8dd] flex items-center justify-between bg-purple-900/10">
-                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Asiento Centralizado</span>
+                  <div className="px-4 py-2.5 border-b border-[#efe8dd] flex items-center justify-between bg-emerald-900/10">
+                    <span className="text-xs font-medium text-slate-500">Asiento Centralizado</span>
                     {cuadrado && (
-                      <span className="flex items-center gap-1 text-[9px] font-black uppercase text-emerald-600">
+                      <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
                         <CheckCircle className="h-3 w-3" /> Cuadrado
                       </span>
                     )}
@@ -2523,14 +2523,14 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     <thead>
                       <tr className="bg-slate-50">
                         {['Código','Descripción','Debe','Haber'].map(h => (
-                          <th key={h} className={`px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500 ${h==='Debe'||h==='Haber'?'text-right':'text-left'}`}>{h}</th>
+                          <th key={h} className={`px-4 py-3 text-xs font-semibold text-slate-500 ${h==='Debe'||h==='Haber'?'text-right':'text-left'}`}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
                       {libroAsientos.map((linea, idx) => linea.tipo === 'header' ? (
-                        <tr key={idx} className="bg-purple-900/20">
-                          <td colSpan={4} className="px-4 py-2 text-xs font-black text-purple-600 uppercase">{linea.glosa}</td>
+                        <tr key={idx} className="bg-emerald-900/20">
+                          <td colSpan={4} className="px-4 py-2 text-xs font-semibold text-emerald-600">{linea.glosa}</td>
                         </tr>
                       ) : (
                         <tr key={idx} className="hover:bg-white">
@@ -2543,9 +2543,9 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
                     </tbody>
                     <tfoot className="bg-slate-50">
                       <tr>
-                        <td colSpan={2} className="px-4 py-3 text-[10px] font-black uppercase text-slate-500">Totales</td>
-                        <td className="px-4 py-3 text-right font-mono text-xs font-black text-emerald-600">{formatCLP(debe)}</td>
-                        <td className="px-4 py-3 text-right font-mono text-xs font-black text-orange-600">{formatCLP(haber)}</td>
+                        <td colSpan={2} className="px-4 py-3 text-xs font-medium text-slate-500">Totales</td>
+                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-emerald-600">{formatCLP(debe)}</td>
+                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-orange-600">{formatCLP(haber)}</td>
                       </tr>
                     </tfoot>
                   </table>
@@ -2559,7 +2559,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
               Cancelar
             </Button>
             <Button onClick={handleEnviarLibroDiario} disabled={libroAsientos.length === 0}
-              className="bg-purple-600 hover:bg-purple-500 font-black uppercase text-xs tracking-widest disabled:opacity-40">
+              className="bg-emerald-600 hover:bg-emerald-700 font-semibold text-xs disabled:opacity-40">
               <Send className="h-4 w-4 mr-2" /> Enviar al Libro Diario
             </Button>
           </DialogFooter>

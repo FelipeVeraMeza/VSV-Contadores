@@ -15,6 +15,8 @@
 // PARA NO BLOQUEAR LA CLAVE
 //   · Si el banco RECHAZA la clave, no se insiste: queda detenida hasta que
 //     alguien la pruebe a mano con «Actualizar».
+//   · Una falla que no es de la clave se reintenta UNA vez, a los 10 minutos
+//     (21-12-2026): casi siempre es el portal del banco que estaba lento.
 //   · Con 2 fallas seguidas de otro tipo, se vuelve a probar al día siguiente.
 //   · Si alguien actualizó hace menos de una hora, esa vuelta se salta.
 //
@@ -61,6 +63,11 @@ export const motivoDeSalto = (cuenta, ahora = new Date(), seguidas = fallas.get(
     if (!esError && !/^Cartola Excel/.test(r) && haceMin < 60) return 'recién actualizada';
     return null;
 };
+
+/** ¿Vale la pena reintentar a los 10 minutos? Nunca si el problema es la clave. */
+export const REINTENTO_MS = 10 * 60_000;
+export const mereceReintento = (r) => Array.isArray(r?.errores) && r.errores.length > 0
+    && r.errores.every((e) => !/rechazó el ingreso|clave|curso/i.test(e.error));
 
 let corriendo = false;
 let estado = { activa: false, ultima: null };
@@ -125,7 +132,13 @@ export function iniciarSincronizacionBanco() {
         console.log('🏦 Cartola bancaria automática: apagada en este proceso (BANCO_AUTO=1 la prende).');
         return;
     }
-    tarea = cron.schedule(HORARIO, () => { pasadaBanco(); }, { timezone: 'America/Santiago' });
+    tarea = cron.schedule(HORARIO, async () => {
+        const r = await pasadaBanco();
+        if (mereceReintento(r)) {
+            console.log('🏦 Cartola automática: se reintenta en 10 minutos.');
+            setTimeout(() => { pasadaBanco(); }, REINTENTO_MS).unref?.();
+        }
+    }, { timezone: 'America/Santiago' });
     estado = { ...estado, activa: true };
     console.log(`🏦 Cartola bancaria automática: ${CADA}.`);
 }

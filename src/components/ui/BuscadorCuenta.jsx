@@ -115,7 +115,7 @@ export function BuscadorCuenta({
                     // quedarían pegados y se leerían como un solo dato.
                     <span className="flex min-w-0 items-baseline gap-2">
                         <span className="truncate text-slate-700">{seleccionada.descripcion}</span>
-                        <span className="shrink-0 font-mono text-[10px] text-slate-400">· {seleccionada.codigo}</span>
+                        <span className="shrink-0 font-mono text-xs text-slate-400">· {seleccionada.codigo}</span>
                     </span>
                 ) : (
                     <span className="text-slate-400">Seleccionar cuenta…</span>
@@ -124,7 +124,7 @@ export function BuscadorCuenta({
                     de pantalla: es la señal de que la cuenta se puede tocar, y
                     esconderla en el caso angosto vacía de sentido el cambio.
                     El nombre de la cuenta ya trunca si falta espacio. */}
-                <span className="flex shrink-0 items-center gap-1 text-[10px] text-slate-400 group-hover:text-emerald-600">
+                <span className="flex shrink-0 items-center gap-1 text-xs text-slate-400 group-hover:text-emerald-600">
                     Cambiar
                     <ChevronDown className="h-4 w-4" />
                 </span>
@@ -166,7 +166,7 @@ export function BuscadorCuenta({
                                         }`}
                                     />
                                     <span className="truncate text-slate-700">{c.descripcion}</span>
-                                    <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-400">
+                                    <span className="ml-auto shrink-0 font-mono text-xs text-slate-400">
                                         · {c.codigo}
                                     </span>
                                 </button>
@@ -175,7 +175,7 @@ export function BuscadorCuenta({
                     </div>
 
                     {q && filtradas.length > 0 && (
-                        <p className="border-t border-[#efe8dd] px-3 py-1.5 text-[10px] text-slate-400">
+                        <p className="border-t border-[#efe8dd] px-3 py-1.5 text-xs text-slate-400">
                             {filtradas.length} de {cuentas.length} cuentas
                         </p>
                     )}

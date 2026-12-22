@@ -177,15 +177,15 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
     const porInvitar = (usuarios || []).filter(u => !yaInvitado.has(u.id));
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={cerrar}>
-            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90vh] flex flex-col"
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4" onClick={cerrar}>
+            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90dvh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
 
                 {/* Encabezado */}
                 <div className="flex items-start gap-2 px-5 pt-5 pb-3 shrink-0">
                     <div className="min-w-0 flex-1">
-                        <h3 className="text-sm font-black text-slate-900 truncate">{r.titulo}</h3>
-                        <div className="flex items-center gap-3 mt-0.5 text-[11px] text-slate-500 flex-wrap">
+                        <h3 className="text-sm font-semibold text-slate-900 truncate">{r.titulo}</h3>
+                        <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-500 flex-wrap">
                             {r.personaNombre && <span className="flex items-center gap-1 truncate"><Building2 size={11} /> {r.personaNombre}</span>}
                             {r.iniciadaAt && <span className="flex items-center gap-1"><Clock size={11} /> empezó {hora(r.iniciadaAt)}</span>}
                             {r.terminadaAt && <span className="flex items-center gap-1">· terminó {hora(r.terminadaAt)}</span>}
@@ -193,7 +193,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                     </div>
                     {viva && (
                         <button onClick={() => onEntrar(r)}
-                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5 text-[11px] font-black uppercase tracking-widest shrink-0">
+                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0">
                             <Video size={13} /> Entrar
                         </button>
                     )}
@@ -204,7 +204,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
 
                     {/* ── 1 · QUIÉNES ─────────────────────────────────────── */}
                     <section>
-                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                        <p className="text-xs font-medium text-slate-400 mb-1.5 flex items-center gap-1.5">
                             <Users size={11} /> Invitados · {invitados.length}
                         </p>
                         <div className="border border-[#efe8dd] rounded-xl overflow-hidden">
@@ -216,8 +216,8 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                                         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${entro ? 'bg-emerald-500' : 'bg-slate-300'}`}
                                             title={entro ? 'Estuvo en la reunión' : 'No ha entrado'} />
                                         <span className="text-xs text-slate-700 flex-1 truncate">{p.nombre}</span>
-                                        {esElDueno && <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">convocó</span>}
-                                        {entro && <span className="text-[10px] text-slate-400 tabular-nums">{hora(p.entroAt)}</span>}
+                                        {esElDueno && <span className="text-xs font-medium text-slate-400">convocó</span>}
+                                        {entro && <span className="text-xs text-slate-400 tabular-nums">{hora(p.entroAt)}</span>}
                                         {/* Sacar solo lo puede quien convocó, y solo a quien
                                             todavía no ha entrado: la asistencia es un hecho
                                             registrado, no una invitación que se deshaga. */}
@@ -231,19 +231,19 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                                 );
                             })}
                             {invitados.length === 0 && (
-                                <p className="px-3 py-3 text-[11px] text-slate-400 italic">Nadie invitado todavía.</p>
+                                <p className="px-3 py-3 text-xs text-slate-400 italic">Nadie invitado todavía.</p>
                             )}
                         </div>
 
                         {porInvitar.length > 0 && (
                             <>
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-3 mb-1.5 flex items-center gap-1.5">
+                                <p className="text-xs font-medium text-slate-400 mt-3 mb-1.5 flex items-center gap-1.5">
                                     <UserPlus size={11} /> Sumar a la reunión
                                 </p>
                                 <div className="flex flex-wrap gap-1.5">
                                     {porInvitar.map(u => (
                                         <button key={u.id} onClick={() => invitar(u.id)} disabled={ocupado === u.id}
-                                            className="flex items-center gap-1.5 text-[10px] font-bold px-2 py-1 rounded-lg border border-[#efe8dd] bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-700 transition-colors">
+                                            className="flex items-center gap-1.5 text-xs font-bold px-2 py-1 rounded-lg border border-[#efe8dd] bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-700 transition-colors">
                                             {ocupado === u.id ? <Loader2 size={11} className="animate-spin" /> : <UserPlus size={11} />}
                                             {u.nombre}
                                         </button>
@@ -256,22 +256,22 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                     {/* ── 2 · ENLACE ──────────────────────────────────────── */}
                     {r.enlace && viva && (
                         <section>
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                            <p className="text-xs font-medium text-slate-400 mb-1.5 flex items-center gap-1.5">
                                 <Link2 size={11} /> Enlace de la sala
                             </p>
                             <div className="flex items-center gap-2">
                                 <input readOnly value={r.enlace} onFocus={(e) => e.target.select()}
-                                    className="flex-1 min-w-0 bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-[11px] text-slate-600 outline-none" />
+                                    className="flex-1 min-w-0 bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-600 outline-none" />
                                 <button onClick={copiarEnlace}
-                                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold shrink-0 transition-colors ${
-                                        copiado ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white hover:bg-slate-800'}`}>
+                                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold shrink-0 transition-colors ${
+                                        copiado ? 'bg-emerald-600 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}>
                                     {copiado ? <Check size={13} /> : <Copy size={13} />}
                                     {copiado ? 'Copiado' : 'Copiar'}
                                 </button>
                             </div>
                             {/* Decirlo claro es parte de la función: quien manda el
                                 enlace tiene que saber que está entregando la llave. */}
-                            <p className="flex items-start gap-1.5 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
+                            <p className="flex items-start gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
                                 <ShieldAlert size={12} className="shrink-0 mt-px" />
                                 <span>Sirve para invitar a alguien de fuera —un cliente— sin que tenga cuenta.
                                     Cualquiera con este enlace entra a la sala, así que mándalo solo a quien corresponde.</span>
@@ -287,7 +287,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
 
                     {/* ── 4 · LO ACORDADO EN GENERAL ──────────────────────── */}
                     <section>
-                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                        <p className="text-xs font-medium text-slate-400 mb-1.5 flex items-center gap-1.5">
                             <StickyNote size={11} /> Lo que se acordó
                         </p>
                         <textarea rows={4} value={notas} onChange={(e) => setNotas(e.target.value)}
@@ -295,7 +295,7 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                             className="w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 resize-none" />
                         {notas !== (r.notas || '') && (
                             <button onClick={guardarNotas} disabled={guardando}
-                                className="mt-1.5 flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5 text-[11px] font-bold">
+                                className="mt-1.5 flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-bold">
                                 {guardando ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Guardar nota
                             </button>
                         )}
@@ -312,22 +312,22 @@ const DetalleReunion = ({ reunion, usuarios, onCerrar, onCambio, onEntrar }) => 
                                 {r.estado === 'agendada' && (
                                     <button onClick={reagendar}
                                         title="Mover a otra fecha, conservando invitados y notas"
-                                        className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-emerald-700">
+                                        className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-emerald-700">
                                         <CalendarClock size={13} /> Reagendar
                                     </button>
                                 )}
                                 <button onClick={cancelar}
-                                    className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-amber-700">
+                                    className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-amber-700">
                                     <CalendarX2 size={13} /> Cancelar la reunión
                                 </button>
                             </>
                         ) : (
                             <button onClick={eliminar}
-                                className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400 hover:text-red-600">
+                                className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-red-600">
                                 <Trash2 size={13} /> Borrar del historial
                             </button>
                         )}
-                        <span className="text-[10px] text-slate-400 ml-auto">
+                        <span className="text-xs text-slate-400 ml-auto">
                             {viva ? 'Se avisa a los invitados' : 'No se puede deshacer'}
                         </span>
                     </div>

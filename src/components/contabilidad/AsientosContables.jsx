@@ -157,19 +157,19 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
       {/* FILTRO PERÍODO */}
       <div className="flex items-center justify-between gap-4">
         {rango?.desde ? (
-          <div className="text-[10px] font-black uppercase tracking-widest text-blue-600">
-            Rango: {rango.desde} → {rango.hasta}
+          <div className="text-xs font-medium text-slate-500">
+            Del {rango.desde.split('-').reverse().join('-')} al {rango.hasta.split('-').reverse().join('-')}
           </div>
         ) : (
           <div className="flex items-center bg-slate-50 border border-[#efe8dd] rounded-xl px-1 py-1">
             <div className="flex items-center pl-3 pr-1"><CalendarDays className="h-4 w-4 text-blue-600"/></div>
             <select value={mes} onChange={e => { setMes(e.target.value); setCurrentPage(1); }}
-              className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600">
+              className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600">
               {MESES.map(m => <option key={m.v} value={m.v} className="bg-white">{m.l}</option>)}
             </select>
             <span className="text-slate-700/20 mx-1">/</span>
             <select value={anio} onChange={e => { setAnio(e.target.value); setCurrentPage(1); }}
-              className="bg-transparent text-slate-700 text-xs font-black uppercase tracking-widest px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600">
+              className="bg-transparent text-slate-700 text-xs font-semibold px-2 py-2 focus:outline-none appearance-none cursor-pointer hover:text-blue-600">
               {ANIOS.map(a => <option key={a} value={a} className="bg-white">{a}</option>)}
             </select>
           </div>
@@ -178,26 +178,26 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
         {/* Stats del período */}
         <div className="flex items-center gap-4">
           <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Comprobantes</p>
-            <p className="text-lg font-black text-slate-900">{comprobantes.length}</p>
+            <p className="text-xs font-medium text-slate-400">Comprobantes</p>
+            <p className="text-lg font-semibold text-slate-900">{comprobantes.length}</p>
           </div>
           <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Total Debe</p>
-            <p className="text-sm font-black text-emerald-600">{formatCLP(totalesPeriodo.debe)}</p>
+            <p className="text-xs font-medium text-slate-400">Total Debe</p>
+            <p className="text-sm font-semibold text-emerald-600">{formatCLP(totalesPeriodo.debe)}</p>
           </div>
           <div className="text-center">
-            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Total Haber</p>
-            <p className="text-sm font-black text-orange-600">{formatCLP(totalesPeriodo.haber)}</p>
+            <p className="text-xs font-medium text-slate-400">Total Haber</p>
+            <p className="text-sm font-semibold text-orange-600">{formatCLP(totalesPeriodo.haber)}</p>
           </div>
         </div>
       </div>
 
       {/* TABLA */}
-      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden shadow-2xl">
+      <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden shadow-sm">
         {isLoading ? (
           <div className="py-16 flex flex-col items-center gap-3">
             <Loader2 className="h-8 w-8 text-blue-500 animate-spin opacity-40"/>
-            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Cargando Libro Diario...</p>
+            <p className="text-xs font-medium text-slate-400">Cargando Libro Diario...</p>
           </div>
         ) : comprobantes.length === 0 ? (
           <div className="py-20 flex flex-col items-center gap-4">
@@ -205,8 +205,8 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
               <BookOpen className="h-8 w-8 text-slate-400"/>
             </div>
             <div className="text-center">
-              <p className="text-slate-900 font-black uppercase text-sm">Sin comprobantes</p>
-              <p className="text-slate-400 text-[10px] mt-1 uppercase tracking-widest font-bold">
+              <p className="text-slate-900 font-semibold text-sm">Sin comprobantes</p>
+              <p className="text-slate-400 text-xs mt-1 font-medium">
                 No hay asientos guardados para {MESES.find(m=>m.v===mes)?.l} {anio}
               </p>
             </div>
@@ -217,9 +217,9 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                 Se agregó la columna «Revisión»: la de «Estado» solo decía si el
                 asiento cuadraba, que es otra cosa. Un asiento puede estar
                 perfectamente cuadrado y no haberlo revisado nadie. */}
-            <div className="grid grid-cols-[60px_100px_80px_1fr_100px_60px_130px_40px] bg-slate-50 border-b border-[#efe8dd] px-5 py-3">
+            <div className="grid min-w-[820px] grid-cols-[60px_100px_80px_1fr_100px_60px_130px_40px] bg-slate-50 border-b border-[#efe8dd] px-5 py-3">
               {['N°','Fecha','Tipo','Glosa','Monto','Cuadra','Revisión',''].map((h,i) => (
-                <span key={i} className="text-[10px] font-black uppercase tracking-widest text-slate-500">{h}</span>
+                <span key={i} className="text-xs font-medium text-slate-500">{h}</span>
               ))}
             </div>
 
@@ -239,17 +239,17 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                   <div key={comp.id}>
                     {/* Fila principal */}
                     <div
-                      className="grid grid-cols-[60px_100px_80px_1fr_100px_60px_130px_40px] items-center px-5 py-3 hover:bg-white cursor-pointer transition-colors group"
+                      className="grid min-w-[820px] grid-cols-[60px_100px_80px_1fr_100px_60px_130px_40px] items-center px-5 py-3 hover:bg-white cursor-pointer transition-colors group"
                       onClick={() => toggleExpanded(comp.id)}
                     >
-                      <span className="font-mono text-xs text-slate-400 font-bold">#{comp.numeroComprobante ?? comp.numero_comprobante ?? '—'}</span>
+                      <span className="font-mono text-xs text-slate-400 font-medium">#{comp.numeroComprobante ?? comp.numero_comprobante ?? '—'}</span>
                       <span className="text-xs text-slate-600">{fecha}</span>
-                      <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border w-fit ${tipoColor}`}>
+                      <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border w-fit ${tipoColor}`}>
                         {tipoLabel}
                       </span>
                       <span className="text-xs text-slate-700 font-semibold truncate pr-4">{comp.glosa}</span>
                       <span className="text-xs font-mono font-bold text-emerald-600">{formatCLP(totalDebe)}</span>
-                      <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border w-fit ${cuadrado ? 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20' : 'text-amber-600 bg-amber-500/10 border-amber-500/20'}`}>
+                      <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border w-fit ${cuadrado ? 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20' : 'text-amber-600 bg-amber-500/10 border-amber-500/20'}`}>
                         {cuadrado ? '✓' : '!'}
                       </span>
 
@@ -261,7 +261,7 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                       <div onClick={e => e.stopPropagation()} className="flex items-center gap-1">
                         {comp.estado === 'Aprobado' ? (
                           <span title={`Aprobado por ${comp.aprobadoPor || comp.aprobado_por || '—'}`}
-                            className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded border w-fit text-emerald-700 bg-emerald-500/10 border-emerald-500/20 truncate">
+                            className="text-xs font-semibold px-1.5 py-0.5 rounded border w-fit text-emerald-700 bg-emerald-500/10 border-emerald-500/20 truncate">
                             ✓ {(comp.aprobadoPor || comp.aprobado_por || '').split(' ')[0] || 'Aprobado'}
                           </span>
                         ) : comp.estado === 'Rechazado' ? (
@@ -274,12 +274,12 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                                 que atender. */}
                             <span title={`Devuelto por ${comp.aprobadoPor || comp.aprobado_por || '—'}`
                                    + (comp.motivoRechazo || comp.motivo_rechazo ? ` · ${comp.motivoRechazo || comp.motivo_rechazo}` : '')}
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded border w-fit text-red-700 bg-red-500/10 border-red-500/20">
+                              className="text-xs font-semibold px-1.5 py-0.5 rounded border w-fit text-red-700 bg-red-500/10 border-red-500/20">
                               Devuelto
                             </span>
                             <button onClick={() => revisar(comp, 'aprobar')} disabled={revisandoId === comp.id}
                               title="Ya se corrigió: aprobarlo"
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded border text-emerald-700 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40">
+                              className="text-xs font-semibold px-1.5 py-0.5 rounded border text-emerald-700 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40">
                               {revisandoId === comp.id ? '…' : 'Aprobar'}
                             </button>
                           </>
@@ -287,12 +287,12 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                           <>
                             <button onClick={() => revisar(comp, 'aprobar')} disabled={revisandoId === comp.id}
                               title="Aprobar este asiento"
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded border text-emerald-700 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40">
+                              className="text-xs font-semibold px-1.5 py-0.5 rounded border text-emerald-700 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20 disabled:opacity-40">
                               {revisandoId === comp.id ? '…' : 'Aprobar'}
                             </button>
                             <button onClick={() => revisar(comp, 'rechazar')} disabled={revisandoId === comp.id}
                               title="Devolverlo con un motivo"
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded border text-red-600 bg-red-500/10 border-red-500/30 hover:bg-red-500/20 disabled:opacity-40">
+                              className="text-xs font-semibold px-1.5 py-0.5 rounded border text-red-600 bg-red-500/10 border-red-500/30 hover:bg-red-500/20 disabled:opacity-40">
                               Rechazar
                             </button>
                           </>
@@ -318,35 +318,35 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                             que arreglar. */}
                         {comp.estado === 'Rechazado' && (comp.motivoRechazo || comp.motivo_rechazo) && (
                           <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
-                            <p className="text-[9px] font-black uppercase tracking-widest text-red-700">
+                            <p className="text-xs font-semibold text-red-700">
                               Devuelto por {(comp.aprobadoPor || comp.aprobado_por || 'alguien').split(' ')[0]}
                             </p>
-                            <p className="text-[11px] text-red-900 mt-0.5">{comp.motivoRechazo || comp.motivo_rechazo}</p>
+                            <p className="text-xs text-red-900 mt-0.5">{comp.motivoRechazo || comp.motivo_rechazo}</p>
                           </div>
                         )}
-                        <div className="grid grid-cols-[1fr_120px_120px] gap-2 mb-1.5 px-1">
-                          <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Cuenta</span>
-                          <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest text-right">Debe</span>
-                          <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest text-right">Haber</span>
+                        <div className="grid grid-cols-2 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px] gap-2 mb-1.5 px-1">
+                          <span className="text-xs font-medium text-slate-400">Cuenta</span>
+                          <span className="text-xs font-medium text-slate-400 text-right">Debe</span>
+                          <span className="text-xs font-medium text-slate-400 text-right">Haber</span>
                         </div>
                         {lineas.map((l, i) => (
-                          <div key={i} className="grid grid-cols-[1fr_120px_120px] gap-2 py-1 border-b border-white/[0.04] last:border-0">
+                          <div key={i} className="grid grid-cols-2 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px] gap-2 py-1 border-b border-white/[0.04] last:border-0">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono text-[10px] text-blue-600 font-bold flex-shrink-0">{l.cuentaCodigo || l.cuenta_codigo}</span>
-                              <span className="text-[10px] text-slate-500 truncate">{l.descripcion}</span>
+                              <span className="font-mono text-xs text-blue-600 font-bold flex-shrink-0">{l.cuentaCodigo || l.cuenta_codigo}</span>
+                              <span className="text-xs text-slate-500 truncate">{l.descripcion}</span>
                             </div>
-                            <span className="text-right font-mono text-[10px] text-emerald-600 font-bold">
+                            <span className="text-right font-mono text-xs text-emerald-600 font-bold">
                               {Number(l.debe)>0 ? formatCLP(l.debe) : <span className="text-slate-600">—</span>}
                             </span>
-                            <span className="text-right font-mono text-[10px] text-orange-600 font-bold">
+                            <span className="text-right font-mono text-xs text-orange-600 font-bold">
                               {Number(l.haber)>0 ? formatCLP(l.haber) : <span className="text-slate-600">—</span>}
                             </span>
                           </div>
                         ))}
-                        <div className="grid grid-cols-[1fr_120px_120px] gap-2 pt-2 mt-1">
-                          <span className="text-[9px] font-black uppercase text-slate-400">Totales</span>
-                          <span className="text-right font-mono text-[10px] font-black text-emerald-600">{formatCLP(totalDebe)}</span>
-                          <span className="text-right font-mono text-[10px] font-black text-orange-600">{formatCLP(totalHaber)}</span>
+                        <div className="grid grid-cols-2 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px] gap-2 pt-2 mt-1">
+                          <span className="text-xs font-medium text-slate-400">Totales</span>
+                          <span className="text-right font-mono text-xs font-semibold text-emerald-600">{formatCLP(totalDebe)}</span>
+                          <span className="text-right font-mono text-xs font-semibold text-orange-600">{formatCLP(totalHaber)}</span>
                         </div>
                       </div>
                     )}
@@ -358,7 +358,7 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
             {/* Paginación */}
             {totalPages > 1 && (
               <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-t border-[#efe8dd]">
-                <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
+                <span className="text-xs font-medium text-slate-400">
                   {comprobantes.length} comprobantes
                 </span>
                 <div className="flex items-center gap-2">
@@ -366,7 +366,7 @@ const AsientosContables = ({ empresaId, mes: mesProp, anio: anioProp, setMes: se
                     className="h-8 text-slate-500 hover:text-slate-900 disabled:opacity-20">
                     <ChevronLeft className="h-4 w-4"/>
                   </Button>
-                  <span className="text-[10px] font-black text-blue-600 uppercase tracking-widest px-2">
+                  <span className="text-xs font-semibold text-blue-600 px-2">
                     {currentPage} / {totalPages}
                   </span>
                   <Button variant="ghost" size="sm" disabled={currentPage===totalPages} onClick={() => setCurrentPage(p=>p+1)}

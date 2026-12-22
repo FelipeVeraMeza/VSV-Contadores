@@ -108,7 +108,7 @@ const CrmTableList = ({
 
     const SortIcon = ({ col }) => {
         if (sortBy !== col) return <ChevronDown size={11} className="opacity-30" />;
-        return sortDir === 'asc' ? <ChevronUp size={11} className="text-[#199b4d]" /> : <ChevronDown size={11} className="text-[#199b4d]" />;
+        return sortDir === 'asc' ? <ChevronUp size={11} className="text-emerald-600" /> : <ChevronDown size={11} className="text-emerald-600" />;
     };
 
     // --- Selección múltiple ---
@@ -379,8 +379,8 @@ const CrmTableList = ({
     // Clases que se repiten (16-12-2026). Una sola definición para que la
     // tabla y las tarjetas del teléfono no se separen con el tiempo.
     const SELECT = 'h-9 bg-white border border-[#e8e2d6] rounded-lg pl-3 pr-8 text-[13px] text-slate-700 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 appearance-none cursor-pointer max-w-full';
-    const TH = 'px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500 whitespace-nowrap';
-    const BOTON_TH = 'flex items-center gap-1 hover:text-slate-900 transition-colors uppercase tracking-[0.06em]';
+    const TH = 'px-2.5 min-[1500px]:px-4 py-2.5 text-xs font-medium text-slate-500 whitespace-nowrap';
+    const BOTON_TH = 'flex items-center gap-1 hover:text-slate-900 transition-colors';
     const contactoValido = (w) => w && w !== 'SIN_DATO' && w !== 'Sin Registro';
 
     // La completitud de la ficha en gris: es una tarea pendiente, no una
@@ -457,7 +457,7 @@ const CrmTableList = ({
 
                 {/* Los rótulos dicen exactamente qué miden: "Al Día" a secas se leía
                     como "no debe nada" cuando en realidad significaba "nada vencido". */}
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="fila-desliza flex items-center gap-1.5 md:flex-wrap">
                   <FilterChip label="Todos" value={stats?.total || 0} onClick={() => setStatusFilter('Todos')} active={statusFilter === 'Todos'} />
                   <FilterChip label="Con deuda vencida" punto="error" value={stats?.criticos || 0} onClick={() => setStatusFilter('Críticos')} active={statusFilter === 'Críticos'} />
                   <FilterChip label="F29 pendientes" punto="aviso" value={stats?.f29Pendientes || 0} onClick={() => setStatusFilter('F29 Pendientes')} active={statusFilter === 'F29 Pendientes'} />
@@ -476,7 +476,7 @@ const CrmTableList = ({
 
             {/* BÚSQUEDA + DESPLEGABLES. `flex-wrap`: no caben en una fila de
                 390 px; sin envolver, el último quedaba cortado contra el borde. */}
-            <div className="flex flex-wrap gap-2 flex-shrink-0">
+            <div className="barra-filtros flex flex-wrap gap-2 flex-shrink-0">
                 <div className="relative flex-1 min-w-[200px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                     <input
@@ -524,7 +524,7 @@ const CrmTableList = ({
                     usa: en la práctica no había forma de mirar la lista y ver de
                     quién es cada cliente. */}
                 {esAdminMaster && creadores.length > 1 && (
-                  <div className="relative shrink-0 max-w-full">
+                  <div className="entera relative shrink-0 max-w-full">
                       <select
                           value={creadorFilter}
                           onChange={(e) => setCreadorFilter(e.target.value)}
@@ -554,7 +554,7 @@ const CrmTableList = ({
                         </button>
                     ) : (
                         <>
-                            <button onClick={toggleAll} className="flex items-center gap-1.5 font-medium text-[#199b4d] hover:text-[#147f3f] transition-colors">
+                            <button onClick={toggleAll} className="flex items-center gap-1.5 font-medium text-emerald-600 hover:text-[#147f3f] transition-colors">
                                 <CheckSquare size={13} /> {allVisibleSelected ? 'Quitar todos' : 'Seleccionar todos'}
                             </button>
                             <button onClick={exitSelectMode} className="flex items-center gap-1 text-slate-500 hover:text-slate-900 transition-colors">
@@ -578,7 +578,7 @@ const CrmTableList = ({
                     {/* Registrar el pago marca los cobros pendientes del cliente.
                         "No pagado" ya no existe: un cliente debe o no debe según sus
                         cobros, no según lo que alguien apunte a mano. */}
-                    <button onClick={bulkPagar} className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-white bg-[#199b4d] hover:bg-[#147f3f] transition-colors">
+                    <button onClick={bulkPagar} className="flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium text-white bg-emerald-600 hover:bg-[#126535] transition-colors">
                         <CheckCircle2 size={14} /> Registrar pago
                     </button>
                     {/* ASIGNAR RESPONSABLE · 101 de 103 empresas no tenían uno
@@ -675,7 +675,7 @@ const CrmTableList = ({
                               <input type="checkbox" checked={selectedIds.has(client.id)} onChange={(e) => toggleRow(client.id, e)} onClick={(e) => e.stopPropagation()} className="w-3.5 h-3.5 mt-0.5 accent-[#199b4d] cursor-pointer" />
                             </td>
                           )}
-                          <td className="px-4 py-3">
+                          <td className="px-2.5 min-[1500px]:px-4 py-3">
                             <div className="flex flex-col min-w-0 gap-0.5">
                                <span className="font-medium text-slate-900 text-[13px] leading-snug truncate max-w-[210px] min-[1400px]:max-w-[280px]" title={razonSocial}>{razonSocial}</span>
                                <span className="text-[12px] text-slate-500 tabular-nums">{rut}</span>
@@ -683,7 +683,7 @@ const CrmTableList = ({
                                    datos de la oficina, no del cliente. Lo que no hay no
                                    ocupa lugar (97 de 99 empresas no tenían responsable). */}
                                {(responsableNombre || (!soloLectura && completitud < 100)) && (
-                                 <span className="flex items-center gap-2 text-[11.5px] text-slate-400 mt-0.5">
+                                 <span className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
                                    {responsableNombre && (
                                      <span className="truncate max-w-[140px]" title={`Responsable del servicio: ${responsableNombre}`}>{responsableNombre}</span>
                                    )}
@@ -694,11 +694,11 @@ const CrmTableList = ({
                             </div>
                           </td>
 
-                          <td className="px-4 py-3">
-                             <span className={`inline-block px-2 py-0.5 rounded-md text-[11.5px] font-medium border max-w-[140px] truncate ${getPlanColor(plan)}`} title={plan}>{plan}</span>
+                          <td className="px-2.5 min-[1500px]:px-4 py-3">
+                             <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-medium border max-w-[118px] min-[1500px]:max-w-[140px] truncate ${getPlanColor(plan)}`} title={plan}>{plan}</span>
                           </td>
 
-                          <td className="px-4 py-3">
+                          <td className="px-2.5 min-[1500px]:px-4 py-3">
                              <div className="flex flex-col items-start gap-1">
                                 {tieneImportante && (
                                     <span className="flex items-center gap-1 text-[12px] font-medium text-red-700 max-w-[200px]" title={importante}>
@@ -708,19 +708,19 @@ const CrmTableList = ({
                                 {/* Teléfono Y correo, no uno u otro: el correo es el dato
                                     con el que salen los recordatorios de pago. */}
                                 {contactoValido(whatsapp) && (
-                                    <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer" title="Abrir WhatsApp" className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-slate-700 hover:text-[#199b4d] transition-colors tabular-nums" onClick={(e) => e.stopPropagation()}>
-                                        <MessageSquare size={13} className="shrink-0 text-[#199b4d]" /> {whatsapp}
+                                    <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer" title="Abrir WhatsApp" className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-slate-700 hover:text-[#15803f] transition-colors tabular-nums" onClick={(e) => e.stopPropagation()}>
+                                        <MessageSquare size={13} className="shrink-0 text-emerald-600" /> {whatsapp}
                                     </a>
                                 )}
                                 {correo && correo !== 'SIN_DATO' ? (
-                                    <span className="flex items-center gap-1.5 group/mail max-w-[210px]">
+                                    <span className="flex items-center gap-1.5 group/mail max-w-[176px] min-[1500px]:max-w-[210px]">
                                         <Mail size={13} className="shrink-0 text-slate-400" />
                                         <span className="text-[12px] text-slate-500 truncate" title={correo}>{correo}</span>
                                         <button
                                             onClick={(e) => { e.stopPropagation(); copiar(correo, 'Correo copiado'); }}
                                             title="Copiar el correo"
                                             aria-label={`Copiar el correo de ${razonSocial}`}
-                                            className="shrink-0 text-slate-300 hover:text-[#199b4d] opacity-0 group-hover/mail:opacity-100 focus:opacity-100 transition-opacity">
+                                            className="shrink-0 text-slate-300 hover:text-[#15803f] opacity-0 group-hover/mail:opacity-100 focus:opacity-100 transition-opacity">
                                             <Copy size={12} />
                                         </button>
                                     </span>
@@ -734,7 +734,7 @@ const CrmTableList = ({
                               factura del mes pasado y el F29. Lo que está bien va
                               sin fondo (ver sistema/Estado.jsx): solo resalta lo
                               que pide hacer algo. */}
-                          <td className="px-4 py-3">
+                          <td className="px-2.5 min-[1500px]:px-4 py-3">
                              <div className="flex flex-col items-start gap-0.5">
                                 <Estado tono={pSt.tono} title={pSt.title}>{pSt.label}</Estado>
                                 <Estado tono={cSt.tono}
@@ -748,19 +748,19 @@ const CrmTableList = ({
                           {/* ÚLTIMA FACTURA · folio y cuándo se emitió. Si lleva más
                               de una este mes se dice al lado: desde que se permiten
                               varias por mes, el folio solo no lo dice. */}
-                          <td className="px-4 py-3">
+                          <td className="px-2.5 min-[1500px]:px-4 py-3">
                              {ultimoFolio ? (
                                 <div className="flex flex-col gap-0.5">
                                     <span className="text-[12.5px] font-medium text-slate-700 tabular-nums">
                                         N° {ultimoFolio}
                                         {facturasDelMes > 1 && (
-                                            <span className="ml-1.5 text-[11px] font-medium text-slate-500 bg-slate-100 rounded px-1 py-px"
+                                            <span className="ml-1.5 text-xs font-medium text-slate-500 bg-slate-100 rounded px-1 py-px"
                                                   title={`${facturasDelMes} facturas emitidas este mes`}>
                                                 +{facturasDelMes - 1}
                                             </span>
                                         )}
                                     </span>
-                                    <span className="text-[11.5px] text-slate-400 tabular-nums">
+                                    <span className="text-xs text-slate-400 tabular-nums">
                                         {ultimaEmision ? new Date(ultimaEmision).toLocaleDateString('es-CL') : ''}
                                     </span>
                                 </div>
@@ -769,17 +769,17 @@ const CrmTableList = ({
                              )}
                           </td>
 
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-2.5 min-[1500px]:px-4 py-3 text-right">
                              <div className="flex flex-col items-end gap-0.5">
                                  <span className={`text-[13px] font-semibold tabular-nums ${neto > 0 ? 'text-slate-900' : 'text-slate-400'}`}>${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}</span>
                                  {netoDelPlan && neto > 0 && (
-                                    <span className="text-[11.5px] text-slate-400" title="No tiene honorario pactado: el Cobro del Mes le cobra el precio de su plan">precio del plan</span>
+                                    <span className="text-xs text-slate-400" title="No tiene honorario pactado: Cobranza le cobra el precio de su plan">precio del plan</span>
                                  )}
                                  {/* Plan que no es mensual (Oficina Virtual): no paga cada
                                      mes, paga su plan cuando le toca. Se dice cuánto y cada
                                      cuánto, para que el $0 no parezca un cliente gratis. */}
                                  {netoDelPlan && !sumaAlMes(client.planPeriodicidad) && (
-                                    <span className="text-[11.5px] text-slate-500" title="Su plan no es mensual: el Cobro del Mes se lo factura una vez por período, contado desde la última factura">
+                                    <span className="text-xs text-slate-500" title="Su plan no es mensual: Cobranza se lo factura una vez por período, contado desde la última factura">
                                        plan {precioConPeriodicidad(client.planPrecioBase, client.planPeriodicidad)}
                                     </span>
                                  )}
@@ -809,7 +809,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
                             <Users size={22} className="text-slate-300" />
                             <p className="text-slate-500 text-[13px]">{mensajeVacio}</p>
                             {onCrear && vista === 'activos' && !searchTerm && (
-                              <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium transition-colors">
+                              <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-[#126535] text-white text-[13px] font-medium transition-colors">
                                 Crear el primer cliente
                               </button>
                             )}
@@ -857,7 +857,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
                           <p className={`text-[13.5px] font-semibold tabular-nums ${neto > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
                             ${(isNaN(neto) ? 0 : neto).toLocaleString('es-CL')}
                           </p>
-                          <p className="text-[11px] text-slate-400">neto mensual</p>
+                          <p className="text-xs text-slate-400">neto mensual</p>
                         </div>
                       </div>
 
@@ -870,7 +870,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
 
                       {/* Plan y estados: en una tarjeta no hay columnas */}
                       <div className="flex items-center gap-1 flex-wrap">
-                        <span className={`inline-block px-2 py-0.5 rounded-md text-[11.5px] font-medium border ${getPlanColor(plan)}`}>{plan}</span>
+                        <span className={`inline-block px-2 py-0.5 rounded-md text-xs font-medium border ${getPlanColor(plan)}`}>{plan}</span>
                         <Estado tono={pSt.tono} title={pSt.title}>{pSt.label}</Estado>
                         <Estado tono={cSt.tono} title={cSt.title}>{cSt.label}</Estado>
                         <Estado tono={fSt.tono} title={fSt.title}>{fSt.label}</Estado>
@@ -883,7 +883,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
                             <a href={enlaceWa(whatsapp) || undefined} target="_blank" rel="noreferrer"
                                onClick={(e) => e.stopPropagation()}
                                className="flex items-center gap-1.5 text-[12.5px] text-slate-700 tabular-nums">
-                              <MessageSquare size={13} className="shrink-0 text-[#199b4d]" /> {whatsapp}
+                              <MessageSquare size={13} className="shrink-0 text-emerald-600" /> {whatsapp}
                             </a>
                           )}
                           {correo && correo !== 'SIN_DATO' && (
@@ -898,7 +898,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
 
                       {/* Completitud de la ficha (solo para la oficina) */}
                       {!soloLectura && completitud < 100 && (
-                        <span className="text-[11.5px] text-slate-400">
+                        <span className="text-xs text-slate-400">
                           <FichaMini completitud={completitud} titulo={tituloFicha} ancho="w-16" />
                         </span>
                       )}
@@ -912,7 +912,7 @@ Abre la ficha para revisarlo: el precio no se cambia solo.`}>
                   <Users size={22} className="text-slate-300" />
                   <p className="text-slate-500 text-[13px]">{mensajeVacio}</p>
                   {onCrear && vista === 'activos' && !searchTerm && (
-                    <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium">
+                    <button onClick={onCrear} className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-[#126535] text-white text-[13px] font-medium">
                       Crear el primer cliente
                     </button>
                   )}

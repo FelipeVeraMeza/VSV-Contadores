@@ -54,7 +54,7 @@ const SECCIONES = {
 const SinPermiso = () => (
   <div className="flex flex-col items-center justify-center py-24 text-center gap-3">
     <ShieldAlert className="text-amber-500" size={34} />
-    <p className="text-sm font-black text-slate-600 uppercase tracking-widest">Sección reservada</p>
+    <p className="text-sm font-semibold text-slate-600">Sección reservada</p>
     <p className="text-xs text-slate-400 max-w-sm">
       El correo masivo va a los clientes de toda la firma y se apoya en los documentos del
       facturador, así que pide ser administrador y tener Facturación habilitada.
@@ -94,21 +94,21 @@ const Comunicaciones = () => {
         );
       // Viene de Facturación, donde se dibujaba dentro de una tarjeta blanca.
       // Se la conserva para que la pantalla se vea igual que antes de mudarse.
-      // Se mudó a Facturación → «Envío de facturas» (29-09-2026). El enlace
+      // Se mudó a Facturación → Cobranza (21-12-2026). El enlace
       // viejo lleva allá en vez de dejar una pantalla vacía.
       case 'masivo':
-        return puedeMasivo ? <Navigate to="/facturacion?sub=envios" replace /> : <SinPermiso />;
+        return puedeMasivo ? <Navigate to="/facturacion?sub=cobranza" replace /> : <SinPermiso />;
       // El cliente de correo completo: carpetas, bandeja, enviados y redactar.
       default: return <ClienteCorreo />;
     }
   };
 
   return (
-    <div className="h-full flex flex-col gap-3 lg:gap-5 relative">
+    <div className={`${sub === 'whatsapp' ? 'alto-modulo' : ''} md:h-full flex flex-col gap-3 lg:gap-5 relative`}>
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
         <div>
-          <h1 className="text-xl md:text-2xl font-black text-[#1a1c1e] uppercase tracking-tighter">{meta.titulo}</h1>
-          <p className="text-slate-500 text-xs mt-1 font-bold tracking-widest uppercase">{meta.bajada}</p>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">{meta.titulo}</h1>
+          <p className="text-slate-500 text-xs mt-1 font-medium">{meta.bajada}</p>
         </div>
       </div>
 

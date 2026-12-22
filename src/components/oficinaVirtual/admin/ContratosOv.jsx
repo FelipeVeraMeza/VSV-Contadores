@@ -91,7 +91,7 @@ export default function ContratosOv() {
           {[['renovar', 'Por renovar', alerta], ['contratos', 'Contratos hechos', null]].map(([v, t, n]) => (
             <button key={v} type="button" onClick={() => setPestana(v)}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] ${pestana === v ? 'bg-white font-medium text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
-              {t}{n ? <span className="rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white">{n}</span> : null}
+              {t}{n ? <span className="rounded-full bg-rose-500 px-1.5 text-xs font-semibold text-white">{n}</span> : null}
             </button>
           ))}
         </div>
@@ -104,7 +104,7 @@ export default function ContratosOv() {
         {lista === null ? <p className="flex items-center justify-center gap-2 py-12 text-[13px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Cargando…</p>
           : !lista.length ? <Vacio>Todavía no hay contratos hechos por el equipo. Empieza con «Nuevo contrato o renovación».</Vacio>
             : (
-              <table className="w-full text-[13px]">
+              <table className="tarjetas w-full text-[13px]">
                 <thead className="sticky top-0 bg-[#faf7f2] text-left text-[12px] text-slate-500">
                   <tr>{['Código', 'Empresa', 'Tipo', 'Plan y valor', 'Vigencia', 'Estado', 'Avance', 'Preparado', ''].map((h, i) => <th key={i} className="px-3 py-2 font-medium">{h}</th>)}</tr>
                 </thead>
@@ -114,7 +114,7 @@ export default function ContratosOv() {
                       <td className="px-3 py-2.5 font-mono text-[12px] text-slate-700">{c.codigo}</td>
                       <td className="px-3 py-2.5 font-medium text-slate-800">{c.razonSocial || '—'}</td>
                       <td className="px-3 py-2.5"><Motivo motivo={c.motivo} /></td>
-                      <td className="px-3 py-2.5 text-slate-700">{c.plan} · {pesos(c.monto)}{c.precioPactado && <span className="ml-1 text-[11px] text-amber-700">pactado</span>}</td>
+                      <td className="px-3 py-2.5 text-slate-700">{c.plan} · {pesos(c.monto)}{c.precioPactado && <span className="ml-1 text-xs text-amber-700">pactado</span>}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">{fechaCorta(c.inicio)} – {fechaCorta(c.fin)}</td>
                       <td className="px-3 py-2.5">{c.editable ? <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"><span className="h-2 w-2 rounded-full bg-slate-300" />Borrador</span> : <EstadoOv estado={c.estado} />}</td>
                       <td className="px-3 py-2.5"><Avance pagado={c.pagado} firmado={c.firmado} entregado={c.entregado} borrador={c.editable} /></td>
@@ -175,7 +175,7 @@ function PorRenovar({ venc, onRenovar }) {
       )}
       <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-[#efe8dd] bg-white">
         {!venc.lista.length ? <Vacio>No hay clientes con un plan de oficina virtual vigente en el CRM.</Vacio> : (
-          <table className="w-full text-[13px]">
+          <table className="tarjetas w-full text-[13px]">
             <thead className="sticky top-0 bg-[#faf7f2] text-left text-[12px] text-slate-500">
               <tr>{['Empresa', 'Plan que tiene', 'Vence', 'Estado', ''].map((h, i) => <th key={i} className="px-3 py-2 font-medium">{h}</th>)}</tr>
             </thead>
@@ -186,7 +186,7 @@ function PorRenovar({ venc, onRenovar }) {
                   <tr key={`${x.empresaId}-${x.plan}`} className="border-t border-[#f3eee6] align-top">
                     <td className="px-3 py-2.5">
                       <span className="font-medium text-slate-800">{x.razonSocial}</span>
-                      {!x.clienteActivo && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px text-[11px] text-slate-500">cliente de baja</span>}
+                      {!x.clienteActivo && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-px text-xs text-slate-500">cliente de baja</span>}
                     </td>
                     <td className="px-3 py-2.5 text-slate-700">
                       {x.plan}
@@ -194,8 +194,8 @@ function PorRenovar({ venc, onRenovar }) {
                     </td>
                     <td className="px-3 py-2.5">
                       <span className="whitespace-nowrap text-slate-800">{x.vence ? fechaCorta(x.vence) : '—'}</span>
-                      {x.fuente?.tipo === 'factura' && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-px text-[11px] text-amber-800">estimada</span>}
-                      <span className="block text-[11.5px] text-slate-400">{x.fuente?.texto}</span>
+                      {x.fuente?.tipo === 'factura' && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-px text-xs text-amber-800">estimada</span>}
+                      <span className="block text-xs text-slate-400">{x.fuente?.texto}</span>
                     </td>
                     <td className="px-3 py-2.5"><span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] ring-1 ${e.clase}`}>{e.texto}</span></td>
                     <td className="px-3 py-2.5 text-right">
@@ -215,7 +215,7 @@ function PorRenovar({ venc, onRenovar }) {
 }
 
 const Motivo = ({ motivo }) => (
-  <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${motivo === 'renovacion' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
+  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${motivo === 'renovacion' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'}`}>
     {motivo === 'renovacion' ? 'Renovación' : 'Nuevo'}
   </span>
 );
@@ -643,7 +643,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
               </label>
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#faf7f2] px-3 py-2 text-[12.5px] text-slate-700">
                 <span className="inline-flex items-center gap-1.5"><CalendarDays size={13} className="text-slate-400" /> Último día: <strong>{fin ? fechaCorta(fin) : '—'}</strong></span>
-                <span>Total con IVA: <strong>{pesos(plan.total)}</strong>{plan.pactado && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-px text-[11px] text-amber-800">pactado</span>}</span>
+                <span>Total con IVA: <strong>{pesos(plan.total)}</strong>{plan.pactado && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-px text-xs text-amber-800">pactado</span>}</span>
               </div>
             </fieldset>
           </Paso>
@@ -706,7 +706,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
             <textarea value={acuerdos} onChange={marcar(setAcuerdos)} disabled={!editable} rows={5} maxLength={MAX_ACUERDOS}
               placeholder="Ej.: Se mantiene el valor del período anterior por ser cliente desde 2024."
               className="w-full resize-y rounded-md border border-[#e5ddd0] bg-white px-2.5 py-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50" />
-            <p className="mt-1 text-right text-[11px] text-slate-400">{acuerdos.length} / {MAX_ACUERDOS}</p>
+            <p className="mt-1 text-right text-xs text-slate-400">{acuerdos.length} / {MAX_ACUERDOS}</p>
             {errores.acuerdos && <p className="text-[12px] text-rose-600">{errores.acuerdos}</p>}
           </Paso>
         </div>
@@ -720,11 +720,11 @@ function Paso({ n, titulo, listo, aviso, opcional, children }) {
     <section className="rounded-xl border border-[#efe8dd] bg-white p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-[13.5px] font-semibold text-slate-800">
-          <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${listo ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{listo ? <Check size={11} strokeWidth={3} /> : n}</span>
+          <span className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${listo ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{listo ? <Check size={11} strokeWidth={3} /> : n}</span>
           {titulo}
         </h3>
-        {aviso && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">{aviso}</span>}
-        {opcional && !aviso && <span className="text-[11px] text-slate-400">opcional</span>}
+        {aviso && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">{aviso}</span>}
+        {opcional && !aviso && <span className="text-xs text-slate-400">opcional</span>}
       </div>
       {children}
     </section>
@@ -736,7 +736,7 @@ function Campo({ etiqueta, ayuda, error, campo, falta, children }) {
     <label className="block min-w-0" data-campo={campo}>
       <span className="mb-1 block text-[12px] text-slate-500">{etiqueta}{falta && <span className="ml-1 font-medium text-rose-600">· falta</span>}</span>
       {children}
-      {error ? <span className="mt-0.5 block text-[11.5px] text-rose-600">{error}</span> : ayuda ? <span className="mt-0.5 block text-[11px] text-slate-400">{ayuda}</span> : null}
+      {error ? <span className="mt-0.5 block text-xs text-rose-600">{error}</span> : ayuda ? <span className="mt-0.5 block text-xs text-slate-400">{ayuda}</span> : null}
     </label>
   );
 }
@@ -772,9 +772,9 @@ function BuscadorEmpresa({ sid, elegida, onElegir, cargando }) {
                   className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#fbf9f5] ${elegida?.id === e.id ? 'bg-emerald-50' : ''}`}>
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-medium text-slate-800">{e.razonSocial}</span>
-                    <span className="block text-[11.5px] text-slate-500">{e.rut || 'sin RUT'}{e.finContrato ? ` · contrato hasta ${fechaCorta(e.finContrato)}` : ''}</span>
+                    <span className="block text-xs text-slate-500">{e.rut || 'sin RUT'}{e.finContrato ? ` · contrato hasta ${fechaCorta(e.finContrato)}` : ''}</span>
                   </span>
-                  {e.planOv && <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700">{e.planOv}</span>}
+                  {e.planOv && <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-700">{e.planOv}</span>}
                 </button>
               </li>
             ))}
@@ -853,11 +853,11 @@ function EstadoEnvio({ c, esAdmin = false, ocupado = false, onRegistrarPago, hoy
   const paso = (ok, titulo, detalle) => (
     <li className="flex items-start gap-2">
       {ok ? <CheckCircle2 size={15} className="mt-px shrink-0 text-emerald-600" /> : <CircleDashed size={15} className="mt-px shrink-0 text-slate-300" />}
-      <span><span className={`text-[13px] ${ok ? 'text-slate-800' : 'text-slate-500'}`}>{titulo}</span>{detalle && <span className="block text-[11.5px] text-slate-400">{detalle}</span>}</span>
+      <span><span className={`text-[13px] ${ok ? 'text-slate-800' : 'text-slate-500'}`}>{titulo}</span>{detalle && <span className="block text-xs text-slate-400">{detalle}</span>}</span>
     </li>
   );
   return (
-    <section className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5">
+    <section className="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5">
       <h3 className="mb-2 text-[13.5px] font-semibold text-slate-800">Enviado al cliente</h3>
       <ul className="space-y-1.5">
         {paso(true, c.pagoMedio === 'transferencia' ? 'Contrato enviado al cliente' : 'Contrato y enlace de pago enviados al cliente')}
@@ -870,7 +870,7 @@ function EstadoEnvio({ c, esAdmin = false, ocupado = false, onRegistrarPago, hoy
         <button type="button" onClick={() => setAbierto(true)} className={`${BTN.secundario} mt-3`}><Check size={13} /> Ya pagó por transferencia</button>
       )}
       {puedeRegistrar && abierto && (
-        <div className="mt-3 space-y-2 rounded-lg border border-violet-200 bg-white p-3">
+        <div className="mt-3 space-y-2 rounded-lg border border-sky-200 bg-white p-3">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[150px_1fr]">
             <Campo etiqueta="Fecha de la transferencia"><input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} /></Campo>
             <Campo etiqueta="Nota (opcional)"><input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} placeholder="Ej.: BCI, operación 123456" className={inputCls} /></Campo>
@@ -1010,10 +1010,10 @@ function PaginasPdf({ blob }) {
 
 function VistaContrato({ vista, faltan, pdf, onIr }) {
   return (
-    <div className="flex h-[65vh] min-w-0 flex-col rounded-xl border border-[#efe8dd] bg-[#f4f1ec] lg:h-auto lg:min-h-0">
+    <div className="flex h-[65dvh] min-w-0 flex-col rounded-xl border border-[#efe8dd] bg-[#f4f1ec] lg:h-auto lg:min-h-0">
       <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#e9e2d6] px-4 py-2">
         <p className="text-[12px] font-medium text-slate-600">Vista del contrato{vista?.version ? ` · versión ${vista.version}` : ''} · el PDF tal como sale</p>
-        <p className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
+        <p className="flex items-center gap-1.5 text-xs text-slate-500">
           {pdf.cargando ? <><Loader2 size={12} className="animate-spin" /> Actualizando…</> : pdf.blob ? <><CheckCircle2 size={12} className="text-emerald-600" /> Al día</> : null}
         </p>
       </div>

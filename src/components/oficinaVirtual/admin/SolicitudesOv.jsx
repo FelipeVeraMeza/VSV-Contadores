@@ -109,9 +109,9 @@ export default function SolicitudesOv() {
           </select>
         </div>
         <div className="flex w-full items-center gap-1.5 sm:w-auto">
-          <div className="flex-1 sm:w-36"><input type="date" value={f.desde} onChange={(e) => setF((x) => ({ ...x, desde: e.target.value }))} className={inputCls} aria-label="Desde" /></div>
+          <div className="flex-1 min-w-0 sm:w-40"><input type="date" value={f.desde} onChange={(e) => setF((x) => ({ ...x, desde: e.target.value }))} className={inputCls} aria-label="Desde" /></div>
           <span className="text-[12px] text-slate-400">al</span>
-          <div className="flex-1 sm:w-36"><input type="date" value={f.hasta} onChange={(e) => setF((x) => ({ ...x, hasta: e.target.value }))} className={inputCls} aria-label="Hasta" /></div>
+          <div className="flex-1 min-w-0 sm:w-40"><input type="date" value={f.hasta} onChange={(e) => setF((x) => ({ ...x, hasta: e.target.value }))} className={inputCls} aria-label="Hasta" /></div>
         </div>
         <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
           <input type="checkbox" checked={f.vencidas} onChange={(e) => setF((x) => ({ ...x, vencidas: e.target.checked }))} className="accent-slate-900" /> Ver vencidas
@@ -136,7 +136,7 @@ export default function SolicitudesOv() {
                     <EstadoOv estado={s.estado} />
                   </span>
                   <span className="mt-0.5 block truncate text-[13px] text-slate-700">{s.razonSocial || s.correo}</span>
-                  <span className="mt-0.5 flex justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="mt-0.5 flex justify-between gap-2 text-xs text-slate-500">
                     <span className="truncate">{s.canal} · {fechaHora(s.createdAt)}</span>
                     <span className="tabular-nums">{s.plan && s.plan !== 'Anual' ? `${s.plan} · ` : ''}{clp(s.monto)}</span>
                   </span>
@@ -164,14 +164,14 @@ export default function SolicitudesOv() {
                     <td className="whitespace-nowrap py-2.5 pl-4 pr-2 text-[13px] font-medium tabular-nums text-slate-900">{s.codigo}</td>
                     <td className="max-w-[220px] px-3 py-2.5">
                       <span className="block truncate text-[13px] text-slate-800" title={s.razonSocial || ''}>{s.razonSocial || <span className="text-slate-400">Sin datos aún</span>}</span>
-                      {s.tipoCliente && <span className="block text-[11px] text-slate-500">{s.tipoCliente === 'persona' ? 'Persona natural' : 'Empresa'}{s.altaAt ? ' · en el CRM' : ''}</span>}
+                      {s.tipoCliente && <span className="block text-xs text-slate-500">{s.tipoCliente === 'persona' ? 'Persona natural' : 'Empresa'}{s.altaAt ? ' · en el CRM' : ''}</span>}
                     </td>
                     <td className="max-w-[200px] truncate px-3 py-2.5 text-[13px] text-slate-600" title={s.correo}>{s.correo}</td>
                     <td className="px-3 py-2.5 text-[13px] text-slate-600">{s.canal}</td>
                     <td className="px-3 py-2.5"><EstadoOv estado={s.estado} /></td>
                     <td className={`whitespace-nowrap px-3 py-2.5 text-[12px] ${s.docEstado === 'error' ? 'font-medium text-rose-700' : 'text-slate-600'}`}>{textoDocumento(s.docTipo, s.docEstado, s.docFolio)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-[12px] text-slate-600">{fechaHora(s.createdAt)}</td>
-                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[13px] tabular-nums text-slate-900">{clp(s.monto)}{s.plan && s.plan !== 'Anual' && <span className="block text-[11px] font-normal text-slate-500">{s.plan}</span>}</td>
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[13px] tabular-nums text-slate-900">{clp(s.monto)}{s.plan && s.plan !== 'Anual' && <span className="block text-xs font-normal text-slate-500">{s.plan}</span>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -110,7 +110,7 @@ export default function SesionContacto({ cola, sessionId, hoy, titulo = 'Uno tra
           <p className="text-[12px] text-slate-500">{Math.min(i + 1, cola.length)} de {cola.length} · {hechosN} registrado{hechosN === 1 ? '' : 's'}</p>
         </div>
         <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden mx-2 hidden sm:block">
-          <div className="h-full bg-[#199b4d] rounded-full transition-all" style={{ width: `${cola.length ? (i / cola.length) * 100 : 0}%` }} />
+          <div className="h-full bg-emerald-600 rounded-full transition-all" style={{ width: `${cola.length ? (i / cola.length) * 100 : 0}%` }} />
         </div>
         {cupo && (
           <span title="WhatsApp registrados hoy por ti. El tope evita que WhatsApp bloquee el número."
@@ -122,7 +122,7 @@ export default function SesionContacto({ cola, sessionId, hoy, titulo = 'Uno tra
 
       {!p ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6">
-          <CheckCircle2 size={40} className="text-[#199b4d]" />
+          <CheckCircle2 size={40} className="text-emerald-600" />
           <p className="text-[16px] font-semibold text-slate-900">Terminaste la lista</p>
           <p className="text-[13px] text-slate-500">{hechosN} contacto{hechosN === 1 ? '' : 's'} registrado{hechosN === 1 ? '' : 's'}. Cada uno quedó con su próximo paso.</p>
           <button onClick={onCerrar} className={BTN_VERDE}>Volver a Prospectos</button>
@@ -141,7 +141,7 @@ export default function SesionContacto({ cola, sessionId, hoy, titulo = 'Uno tra
                     </button>
                     <EtapaChip etapa={p.etapa} />
                     <TempChip t={temperatura({ ultimaRespuestaAt: p.ultimaRespuestaAt, etapa: p.etapa, creadoAt: p.createdAt }, hoy)} />
-                    {pareceApodo(p.nombreCompleto) && <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5">Falta el nombre real</span>}
+                    {pareceApodo(p.nombreCompleto) && <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5">Falta el nombre real</span>}
                   </div>
                   <p className="text-[13px] text-slate-600 mt-0.5 tabular-nums">{tel ? formatearTelefono(tel) : 'Sin teléfono'}{p.correos?.[0] ? ` · ${p.correos[0]}` : ''}</p>
                   {!p.consentimiento && (
@@ -150,17 +150,17 @@ export default function SesionContacto({ cola, sessionId, hoy, titulo = 'Uno tra
                 </div>
               </div>
               <dl className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
-                <div><dt className="text-[11px] text-slate-500">Qué necesita</dt>
+                <div><dt className="text-xs text-slate-500">Qué necesita</dt>
                   <dd className="text-slate-800">{necesidadVisible(p) || (p.servicios || []).join(', ') || <span className="text-amber-700">Falta: no se sabe todavía</span>}</dd></div>
-                <div><dt className="text-[11px] text-slate-500">Última vez que escribió</dt>
+                <div><dt className="text-xs text-slate-500">Última vez que escribió</dt>
                   <dd className="text-slate-800">{p.ultimaRespuestaAt ? `${hace(p.ultimaRespuestaAt)}` : 'Nunca escribió por WhatsApp'}
-                    {p.respondioSinAtender && <span className="ml-1 text-[11px] text-rose-700 font-medium">· nadie le contestó</span>}</dd></div>
+                    {p.respondioSinAtender && <span className="ml-1 text-xs text-rose-700 font-medium">· nadie le contestó</span>}</dd></div>
                 {p.ultimoTexto && (
-                  <div className="sm:col-span-2"><dt className="text-[11px] text-slate-500">Su último mensaje</dt>
+                  <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Su último mensaje</dt>
                     <dd className="text-slate-800 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 mt-0.5 line-clamp-3">«{p.ultimoTexto}»</dd></div>
                 )}
                 {(p.ultimaNota || ultimo) && (
-                  <div className="sm:col-span-2"><dt className="text-[11px] text-slate-500">Lo último que se hizo</dt>
+                  <div className="sm:col-span-2"><dt className="text-xs text-slate-500">Lo último que se hizo</dt>
                     <dd className="text-slate-700">{ultimo ? `${RESULTADOS[ultimo.resultado] || 'Contacto'} ${hace(p.ultimoIntentoAt)}` : ''}{ultimo && p.ultimaNota ? ' · ' : ''}{p.ultimaNota || ''}</dd></div>
                 )}
               </dl>
@@ -195,7 +195,7 @@ export default function SesionContacto({ cola, sessionId, hoy, titulo = 'Uno tra
                     className={`h-12 rounded-lg border text-[13px] font-medium px-2 leading-tight transition-colors disabled:opacity-50 ${k === 'no_interesa'
                       ? 'border-rose-200 text-rose-700 hover:bg-rose-50' : k === 'respondio' || k === 'agendado'
                         ? 'border-emerald-300 text-emerald-800 hover:bg-emerald-50' : 'border-[#e5ddd0] text-slate-700 hover:bg-slate-50'}`}>
-                    {t} <span className="block text-[10px] text-slate-400 font-normal">tecla {tecla}</span>
+                    {t} <span className="block text-xs text-slate-400 font-normal">tecla {tecla}</span>
                   </button>
                 ))}
               </div>

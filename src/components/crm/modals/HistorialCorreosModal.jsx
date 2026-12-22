@@ -156,12 +156,12 @@ export const HistorialCorreos = ({ onClose = null }) => {
                     <Send size={14} className="text-emerald-600" />
                 </div>
                 <div className="min-w-0">
-                    <p className="text-sm font-black text-slate-900 tracking-tight">Enviados</p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-sm font-semibold text-slate-900 tracking-tight">Enviados</p>
+                    <p className="text-xs text-slate-400">
                         Los correos salen por Resend y no pasan por Gmail: este es el registro.
                     </p>
                 </div>
-                <label className="ml-auto flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500 cursor-pointer">
+                <label className="ml-auto flex items-center gap-1.5 text-xs font-medium text-slate-500 cursor-pointer">
                     <input type="checkbox" checked={conPruebas} onChange={(e) => setConPruebas(e.target.checked)}
                         className="accent-emerald-500" />
                     Ver también las pruebas
@@ -181,7 +181,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
                     </p>
                     {!conPruebas && (
                         <button onClick={() => setConPruebas(true)}
-                            className="text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700">
+                            className="text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                             Acá solo salen los envíos de verdad · ver también las pruebas
                         </button>
                     )}
@@ -199,22 +199,22 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                 className={`w-full text-left px-3 py-2.5 border-b border-[#f5f0e8] transition-colors
                                     ${activa ? 'bg-emerald-500/5 border-l-2 border-l-emerald-500' : 'hover:bg-slate-50'}`}>
                                 <div className="flex items-center gap-1.5 mb-1">
-                                    <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${est.clase}`}>
+                                    <span className={`text-xs font-semibold px-1.5 py-0.5 rounded border ${est.clase}`}>
                                         {est.texto}
                                     </span>
                                     {/* Marcada, para no confundir un ensayo con
                                         un correo que sí le llegó a un cliente. */}
                                     {c.esPrueba && (
-                                        <span className="text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border text-slate-500 bg-slate-500/10 border-slate-400/30">
+                                        <span className="text-xs font-medium px-1.5 py-0.5 rounded border text-slate-500 bg-slate-500/10 border-slate-400/30">
                                             Prueba
                                         </span>
                                     )}
-                                    <span className="text-[9px] text-slate-400 ml-auto">{fecha(c.createdAt)}</span>
+                                    <span className="text-xs text-slate-400 ml-auto">{fecha(c.createdAt)}</span>
                                 </div>
-                                <p className="text-[11px] font-bold text-slate-800 leading-tight line-clamp-2">{c.asunto}</p>
-                                <div className="flex items-center gap-2 mt-1 text-[9px]">
-                                    <span className="text-emerald-600 font-black tabular-nums">✓ {c.enviados}</span>
-                                    {c.fallidos > 0 && <span className="text-red-500 font-black tabular-nums">✕ {c.fallidos}</span>}
+                                <p className="text-xs font-bold text-slate-800 leading-tight line-clamp-2">{c.asunto}</p>
+                                <div className="flex items-center gap-2 mt-1 text-xs">
+                                    <span className="text-emerald-600 font-semibold tabular-nums">✓ {c.enviados}</span>
+                                    {c.fallidos > 0 && <span className="text-red-500 font-semibold tabular-nums">✕ {c.fallidos}</span>}
                                     <span className="text-slate-400 tabular-nums">de {c.total}</span>
                                     {c.autor && <span className="text-slate-400 truncate ml-auto">{c.autor}</span>}
                                 </div>
@@ -228,8 +228,8 @@ export const HistorialCorreos = ({ onClose = null }) => {
                     <div className="shrink-0 px-4 py-2.5 bg-white border-b border-[#efe8dd] space-y-2">
                         <div className="flex items-start gap-2">
                             <div className="min-w-0 flex-1">
-                                <p className="text-xs font-black text-slate-900 truncate">{elegida?.asunto}</p>
-                                <p className="text-[10px] text-slate-400 truncate">
+                                <p className="text-xs font-semibold text-slate-900 truncate">{elegida?.asunto}</p>
+                                <p className="text-xs text-slate-400 truncate">
                                     <Mail size={9} className="inline mr-1" />
                                     {elegida?.remitente} · {fecha(elegida?.createdAt)}
                                     {elegida?.autor && <> · <User size={9} className="inline mx-0.5" />{elegida.autor}</>}
@@ -237,14 +237,14 @@ export const HistorialCorreos = ({ onClose = null }) => {
                             </div>
                             {elegida?.estado === 'programada' && (
                                 <button onClick={cancelar}
-                                    className="shrink-0 text-[10px] font-bold text-red-600 border border-red-200 rounded-lg px-2.5 py-1.5 hover:bg-red-50">
+                                    className="shrink-0 text-xs font-bold text-red-600 border border-red-200 rounded-lg px-2.5 py-1.5 hover:bg-red-50">
                                     Sale el {fecha(elegida.programadaPara)} · Cancelar
                                 </button>
                             )}
                         </div>
 
                         {envios.some(e => e.variante === 'B') && (
-                            <p className="text-[11px] text-slate-600">
+                            <p className="text-xs text-slate-600">
                                 {['A', 'B'].map(v => { const l = envios.filter(e => e.variante === v); return `Asunto ${v}: ${l.filter(e => e.abiertoAt).length} de ${l.length} abiertos`; }).join(' · ')}
                             </p>
                         )}
@@ -263,8 +263,8 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                       .map(([k, n]) => [k, `${estadoDe(k).texto} ${n}`])
                                 ].map(([k, texto]) => (
                                     <button key={k} onClick={() => setFiltro(k)}
-                                        className={`text-[9px] font-black uppercase tracking-wider px-2 py-1.5 rounded-lg border transition-colors whitespace-nowrap ${
-                                            filtro === k ? 'bg-emerald-600 border-emerald-500 text-white'
+                                        className={`text-xs font-semibold px-2 py-1.5 rounded-lg border transition-colors whitespace-nowrap ${
+                                            filtro === k ? 'bg-slate-900 border-slate-900 text-white'
                                                          : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:border-emerald-500/60'}`}>
                                         {texto}
                                     </button>
@@ -277,7 +277,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
                         {cargandoDetalle ? (
                             <div className="flex items-center justify-center py-16 text-slate-400"><Loader2 className="animate-spin" size={18} /></div>
                         ) : lista.length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic text-center py-12">Ningún destinatario calza.</p>
+                            <p className="text-xs text-slate-400 italic text-center py-12">Ningún destinatario calza.</p>
                         ) : lista.map((e, i) => {
                             const est = estadoEntrega(e);
                             const leyendo = abierto === i;
@@ -287,13 +287,13 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                         className="w-full text-left px-4 py-2 flex items-center gap-2.5 hover:bg-white transition-colors">
                                         <est.Icono size={14} className={`${est.clase} shrink-0`} />
                                         <span className="min-w-0 flex-1">
-                                            <span className="block text-[11px] font-bold text-slate-800 truncate">{e.razonSocial}</span>
-                                            <span className="block text-[9px] text-slate-400 truncate">{e.destinatario}</span>
+                                            <span className="block text-xs font-bold text-slate-800 truncate">{e.razonSocial}</span>
+                                            <span className="block text-xs text-slate-400 truncate">{e.destinatario}</span>
                                             {/* El motivo del fallo va a la vista, no escondido:
                                                 es lo único accionable de una fila que falló. */}
-                                            {e.motivo && <span className="block text-[9px] text-red-500 truncate">{e.motivo}</span>}
+                                            {e.motivo && <span className="block text-xs text-red-500 truncate">{e.motivo}</span>}
                                         </span>
-                                        <span className="text-[9px] text-slate-400 shrink-0 tabular-nums">{fecha(e.enviadoAt)}</span>
+                                        <span className="text-xs text-slate-400 shrink-0 tabular-nums">{fecha(e.enviadoAt)}</span>
                                         <ChevronRight size={13}
                                             className={`text-slate-300 shrink-0 transition-transform ${leyendo ? 'rotate-90' : ''}`} />
                                     </button>
@@ -301,15 +301,15 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                     {leyendo && (
                                         <div className="px-4 pb-3 bg-white">
                                             <div className="border border-[#efe8dd] rounded-xl p-3 bg-slate-50/60">
-                                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">
+                                                <p className="text-xs font-medium text-slate-400 mb-1">
                                                     Lo que recibió, tal cual
                                                 </p>
-                                                <p className="text-[11px] font-black text-slate-900 mb-2">{e.asuntoFinal}</p>
+                                                <p className="text-xs font-semibold text-slate-900 mb-2">{e.asuntoFinal}</p>
                                                 {/* Los envíos de antes del editor están en texto
                                                     plano y los nuevos en HTML: el componente
                                                     distingue y muestra cada uno como corresponde. */}
                                                 <CuerpoCorreo texto={e.cuerpoFinal}
-                                                    className="text-[11px] text-slate-700 leading-relaxed" />
+                                                    className="text-xs text-slate-700 leading-relaxed" />
                                             </div>
                                         </div>
                                     )}
@@ -326,9 +326,9 @@ export const HistorialCorreos = ({ onClose = null }) => {
 
 // La ventana: el mismo contenido, flotando sobre la pantalla de redactar.
 const HistorialCorreosModal = ({ onClose }) => (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+    <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
          onClick={onClose}>
-        <div className="bg-[#faf7f2] w-full max-w-6xl h-[85vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
+        <div className="bg-[#faf7f2] w-full max-w-6xl h-[85dvh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden"
              onClick={(e) => e.stopPropagation()}>
             <HistorialCorreos onClose={onClose} />
         </div>

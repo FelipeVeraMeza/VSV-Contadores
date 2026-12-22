@@ -50,7 +50,7 @@ const diasDesde = (fecha) => {
 // pasó la fecha, así que el color y el "hace 3d" van junto al dato.
 const CuandoContactar = ({ valor, estado }) => {
     const d = soloFecha(valor);
-    if (!d) return <span className="text-[10px] text-slate-400">—</span>;
+    if (!d) return <span className="text-xs text-slate-400">—</span>;
 
     // Un perdido o un inactivo no está "atrasado": no se le sigue.
     const enCarrera = estaEnCarrera(estado);
@@ -70,10 +70,10 @@ const CuandoContactar = ({ valor, estado }) => {
 
     return (
         <div className="flex flex-col items-start gap-0.5">
-            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${tono}`}>
+            <span className={`inline-flex items-center gap-1 text-xs font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${tono}`}>
                 <CalendarClock size={10} /> {d.toLocaleDateString('es-CL')}
             </span>
-            {cuando && <span className="text-[9px] text-slate-400">{cuando}</span>}
+            {cuando && <span className="text-xs text-slate-400">{cuando}</span>}
         </div>
     );
 };
@@ -152,30 +152,30 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* NOTAS */}
             <div>
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Notas</p>
+                <p className="text-xs font-medium text-slate-400 mb-1.5">Notas</p>
                 {!datos ? (
                     <Loader2 size={13} className="animate-spin text-slate-300" />
                 ) : ultima ? (
                     <div className="bg-white border border-[#efe8dd] rounded-lg px-2.5 py-2 mb-1.5">
-                        <p className="text-[11px] text-slate-700 whitespace-pre-wrap leading-snug">{ultima.texto}</p>
+                        <p className="text-xs text-slate-700 whitespace-pre-wrap leading-snug">{ultima.texto}</p>
                         {/* El servidor manda `fecha` ya formateada a la chilena y
                             `autor`. No son `createdAt`/`usuarioNombre`: leerlas así
                             dejaba la línea de abajo en blanco. */}
-                        <p className="text-[9px] text-slate-400 mt-1">
+                        <p className="text-xs text-slate-400 mt-1">
                             {ultima.fecha}{ultima.autor ? ` · ${ultima.autor}` : ''}
                             {datos.notas.length > 1 && ` · ${datos.notas.length - 1} más`}
                         </p>
                     </div>
                 ) : (
-                    <p className="text-[10px] text-slate-400 italic mb-1.5">Sin notas todavía.</p>
+                    <p className="text-xs text-slate-400 italic mb-1.5">Sin notas todavía.</p>
                 )}
                 <div className="flex gap-1.5">
                     <input value={nota} onChange={(e) => setNota(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') enviar(); }}
                         placeholder="Anotar algo rápido y Enter…"
-                        className="flex-1 bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-[11px] outline-none focus:border-emerald-500" />
+                        className="flex-1 bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-xs outline-none focus:border-emerald-500" />
                     <button onClick={enviar} disabled={!nota.trim() || guardando}
-                        className="px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white">
+                        className="px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white">
                         {guardando ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
                     </button>
                 </div>
@@ -183,15 +183,15 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
 
             {/* ACCIONES */}
             <div>
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Acciones</p>
+                <p className="text-xs font-medium text-slate-400 mb-1.5">Acciones</p>
                 {pendientes.length > 0 && (
                     <div className="space-y-1 mb-1.5">
                         {pendientes.slice(0, 3).map(a => (
                             <div key={a.id} className="flex items-center gap-1.5 bg-white border border-[#efe8dd] rounded-lg px-2 py-1">
                                 <button onClick={() => onCompletarAccion(a)} title="Marcar hecha"
                                     className="text-slate-300 hover:text-emerald-600 shrink-0"><Check size={12} /></button>
-                                <span className="text-[10px] text-slate-700 truncate flex-1">{a.titulo}</span>
-                                {a.fechaHora && <span className="text-[9px] text-slate-400 shrink-0">{cuando(a.fechaHora)}</span>}
+                                <span className="text-xs text-slate-700 truncate flex-1">{a.titulo}</span>
+                                {a.fechaHora && <span className="text-xs text-slate-400 shrink-0">{cuando(a.fechaHora)}</span>}
                             </div>
                         ))}
                     </div>
@@ -202,7 +202,7 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
                     {ACCIONES_RAPIDAS.map(a => (
                         <button key={a.label} onClick={() => onAccion(a)}
                             title={`Agendar «${a.label}» para este prospecto`}
-                            className="text-[9px] font-bold px-2 py-1 rounded-lg bg-white border border-[#efe8dd] text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
+                            className="text-xs font-bold px-2 py-1 rounded-lg bg-white border border-[#efe8dd] text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
                             + {a.label}
                         </button>
                     ))}
@@ -211,14 +211,14 @@ const PanelProspecto = ({ persona, datos, onNota, onAccion, onCompletarAccion,
 
             {/* ORIGEN Y ESTADO · lo que antes eran dos columnas de la tabla */}
             <div>
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Origen y estado</p>
-                <p className="text-[10px] text-slate-600 mb-2">
-                    Origen: <b className="uppercase tracking-widest">{persona.origen || '—'}</b>
+                <p className="text-xs font-medium text-slate-400 mb-1.5">Origen y estado</p>
+                <p className="text-xs text-slate-600 mb-2">
+                    Origen: <b className="">{persona.origen || '—'}</b>
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                     {persona.estado === 'prospecto' && (
                         <button onClick={onConvertir} title="Convertir a Cliente (crea su empresa)"
-                            className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 px-2 py-1 rounded-lg">
+                            className="flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 px-2 py-1 rounded-lg">
                             <ArrowRightCircle size={12} /> Convertir
                         </button>
                     )}
@@ -537,13 +537,13 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                 <div className="flex items-center gap-2 flex-wrap flex-1">
                     {ESTADOS.map(e => (
                         <button key={e} onClick={() => setEstado(e)}
-                            className={`px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all ${estado === e ? 'bg-emerald-50 border-[#199b4d]/40 text-[#199b4d]' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all ${estado === e ? 'bg-emerald-50 border-[#199b4d]/40 text-emerald-600' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                             {e === 'Todos' ? 'Todos' : e} <span className="ml-1 px-1.5 rounded bg-slate-50">{conteos[e] || 0}</span>
                         </button>
                     ))}
                     {esAdmin && (
                         <button onClick={() => setMiCartera(v => !v)} title="Ver solo mis prospectos"
-                            className={`px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all ${miCartera ? 'bg-blue-600 border-blue-500 text-white' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all ${miCartera ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                             Mi cartera
                         </button>
                     )}
@@ -558,8 +558,8 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                         title={orden === 'contacto'
                             ? 'Volver al orden por fecha de creación'
                             : 'Ordenar por la fecha en que hay que contactar'}
-                        className={`px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all inline-flex items-center gap-1.5 ${
-                            orden === 'contacto' ? 'bg-emerald-600 border-emerald-500 text-white'
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
+                            orden === 'contacto' ? 'bg-slate-900 border-slate-900 text-white'
                                                  : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}>
                         <CalendarClock size={12} /> A quién contactar
                     </button>
@@ -578,11 +578,11 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                             title={soloAtrasados
                                 ? 'Ver todos los prospectos'
                                 : `Ver solo los ${atrasados} que ya debiste contactar`}
-                            className={`px-3 py-1.5 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all inline-flex items-center gap-1.5 ${
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
                                 soloAtrasados ? 'bg-red-600 border-red-500 text-white'
                                               : 'bg-white border-red-200 text-red-600 hover:bg-red-50'}`}>
                             <AlertTriangle size={12} /> Atrasados
-                            <span className={`text-[9px] tabular-nums px-1.5 py-0.5 rounded-full ${
+                            <span className={`text-xs tabular-nums px-1.5 py-0.5 rounded-full ${
                                 soloAtrasados ? 'bg-black/20' : 'bg-red-100'}`}>
                                 {atrasados}
                             </span>
@@ -607,21 +607,21 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
             {/* Barra de acciones en lote */}
             {selectedIds.size > 0 && (
                 <div className="flex items-center flex-wrap gap-2 flex-shrink-0 bg-blue-600/15 border border-blue-500/30 rounded-xl px-3 py-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-blue-700">{selectedIds.size} seleccionado(s)</span>
+                    <span className="text-xs font-semibold text-blue-700">{selectedIds.size} seleccionado(s)</span>
                     <div className="h-4 w-px bg-slate-100 mx-1" />
-                    <button onClick={() => bulkEstado('activo')} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-200 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 rounded-lg transition-colors">
+                    <button onClick={() => bulkEstado('activo')} className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-200 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 rounded-lg transition-colors">
                         <CheckCircle2 size={12} /> Activar
                     </button>
-                    <button onClick={() => bulkEstado('inactivo')} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-700 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg transition-colors">
+                    <button onClick={() => bulkEstado('inactivo')} className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 rounded-lg transition-colors">
                         <RotateCcw size={12} /> Inactivar
                     </button>
-                    <button onClick={() => bulkEstado('perdido')} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-red-600 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 rounded-lg transition-colors">
+                    <button onClick={() => bulkEstado('perdido')} className="flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:text-red-200 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 rounded-lg transition-colors">
                         <UserMinus size={12} /> Perder
                     </button>
-                    <button onClick={bulkEliminar} className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-red-600 hover:text-slate-900 bg-red-600/20 hover:bg-red-600 px-2.5 py-1 rounded-lg transition-colors">
+                    <button onClick={bulkEliminar} className="flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:text-slate-900 bg-red-600/20 hover:bg-red-600 px-2.5 py-1 rounded-lg transition-colors">
                         <Trash2 size={12} /> Eliminar
                     </button>
-                    <button onClick={clearSel} className="ml-auto flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors">
+                    <button onClick={clearSel} className="ml-auto flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors">
                         <X size={12} /> Limpiar
                     </button>
                 </div>
@@ -631,9 +631,9 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
             <div className="flex-1 min-h-0 flex gap-4 items-stretch">
             <div className={`min-h-[420px] overflow-hidden rounded-2xl border border-[#efe8dd] bg-white flex flex-col transition-all ${selectedId ? 'lg:w-3/5' : 'w-full'}`}>
                 <div className="overflow-auto flex-1 scrollbar-hide">
-                    <table className="w-full min-w-[760px] text-left border-collapse">
+                    <table className="tarjetas w-full min-w-[760px] text-left border-collapse">
                         <thead className="bg-white sticky top-0 z-10">
-                            <tr className="border-b border-[#efe8dd] text-[10px] uppercase tracking-widest text-slate-500">
+                            <tr className="border-b border-[#efe8dd] text-xs text-slate-500">
                                 <th className="pl-3 pr-1 py-2.5 w-8">
                                     <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Seleccionar todos" className="w-3.5 h-3.5 accent-blue-500 cursor-pointer" />
                                 </th>
@@ -641,12 +641,12 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                     DENTRO del prospecto, en el panel que se abre con la
                                     flecha. Eran dos columnas que se miraban poco y le
                                     quitaban ancho a lo que sí se usa todos los días. */}
-                                <th className="px-4 py-2.5 font-black">Cliente</th>
-                                <th className="px-4 py-2.5 font-black">Contacto</th>
-                                <th className="px-4 py-2.5 font-black">Qué necesita</th>
-                                <th className="px-4 py-2.5 font-black">Contactar</th>
-                                <th className="px-4 py-2.5 font-black">Estado</th>
-                                <th className="px-4 py-2.5 font-black w-8"></th>
+                                <th className="px-4 py-2.5 font-semibold">Cliente</th>
+                                <th className="px-4 py-2.5 font-semibold">Contacto</th>
+                                <th className="px-4 py-2.5 font-semibold">Qué necesita</th>
+                                <th className="px-4 py-2.5 font-semibold">Contactar</th>
+                                <th className="px-4 py-2.5 font-semibold">Estado</th>
+                                <th className="px-4 py-2.5 font-semibold w-8"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -657,12 +657,12 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                     {filtrosPuestos.length > 0 && personas.length > 0 ? (
                                         <>
                                             Nadie cumple {filtrosPuestos.join(' + ')}.{' '}
-                                            <button onClick={quitarFiltros} className="text-[#199b4d] font-bold hover:underline">
+                                            <button onClick={quitarFiltros} className="text-emerald-600 font-bold hover:underline">
                                                 Quitar filtros
                                             </button>
                                         </>
                                     ) : (
-                                        <>Todavía no hay prospectos. Usa <span className="text-blue-600 font-bold">+ Crear Prospecto</span>.</>
+                                        <>Todavía no hay prospectos. Usa <span className="text-blue-600 font-bold">+ Crear prospecto</span>.</>
                                     )}
                                 </td></tr>
                             ) : lista.map(p => (
@@ -673,25 +673,25 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                     </td>
                                     <td className="px-4 py-2.5">
                                         <div className="flex items-center gap-3">
-                                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500/20 to-purple-500/20 border border-[#efe8dd] flex items-center justify-center text-blue-600 shrink-0">
+                                            <div className="w-8 h-8 rounded-full bg-emerald-50 border border-[#efe8dd] flex items-center justify-center text-blue-600 shrink-0">
                                                 <User size={15} />
                                             </div>
                                             <div className="flex flex-col">
                                                 <span className="font-bold text-slate-900 text-xs">{p.nombreCompleto || <span className="text-slate-500 italic">(sin nombre)</span>}</span>
-                                                {p.rut && <span className="text-[10px] text-slate-500 font-mono">{p.rut}</span>}
+                                                {p.rut && <span className="text-xs text-slate-500 font-mono">{p.rut}</span>}
                                             </div>
                                         </div>
                                     </td>
                                     <td className="px-4 py-2.5">
                                         <div className="flex flex-col gap-0.5">
                                             {(p.telefonos || []).slice(0, 1).map((t, i) => (
-                                                <span key={i} className="flex items-center gap-1 text-[10px] text-emerald-600"><Phone size={10} /> {t}</span>
+                                                <span key={i} className="flex items-center gap-1 text-xs text-emerald-600"><Phone size={10} /> {t}</span>
                                             ))}
                                             {(p.correos || []).slice(0, 1).map((c, i) => (
-                                                <span key={i} className="flex items-center gap-1 text-[10px] text-slate-500 truncate max-w-[180px]"><Mail size={10} /> {c}</span>
+                                                <span key={i} className="flex items-center gap-1 text-xs text-slate-500 truncate max-w-[180px]"><Mail size={10} /> {c}</span>
                                             ))}
                                     {(p.telefonos || []).length === 0 && (p.correos || []).length === 0 && (
-                                                <span className="text-[10px] text-slate-500 italic">Sin contacto</span>
+                                                <span className="text-xs text-slate-500 italic">Sin contacto</span>
                                             )}
 
                                             {/* WHATSAPP · CORREO · LLAMAR
@@ -738,7 +738,7 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                                 if (!activoParaSeguir || p.proximoContacto) return null;
                                                 if (dUlt === null || dUlt < DIAS_ESTANCADO) return null;
                                                 return (
-                                                    <span className="flex items-center gap-1 text-[9px] font-bold text-amber-700"><AlertTriangle size={9} /> {dUlt}d sin contacto</span>
+                                                    <span className="flex items-center gap-1 text-xs font-bold text-amber-700"><AlertTriangle size={9} /> {dUlt}d sin contacto</span>
                                                 );
                                             })()}
                                         </div>
@@ -779,8 +779,8 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                                 );
                                             })()
                                         )}
-                                        {p.rubro && <span className="block text-[9px] text-slate-500 truncate">🏷️ {p.rubro}</span>}
-                                        {p.ejecutivoNombre && <span className="block text-[9px] text-slate-500">👤 {p.ejecutivoNombre}</span>}
+                                        {p.rubro && <span className="block text-xs text-slate-500 truncate">🏷️ {p.rubro}</span>}
+                                        {p.ejecutivoNombre && <span className="block text-xs text-slate-500">👤 {p.ejecutivoNombre}</span>}
                                     </td>
 
                                     {/* CONTACTAR · editable sin salir de la lista. */}
@@ -796,7 +796,7 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                                     if (e.key === 'Escape') setEditando(null);
                                                 }}
                                                 onBlur={() => guardarCampo(p, 'proximoContacto', borrador)}
-                                                className="bg-white border border-emerald-500 rounded px-2 py-1 text-[10px] outline-none"
+                                                className="bg-white border border-emerald-500 rounded px-2 py-1 text-xs outline-none"
                                             />
                                         ) : (
                                             <span
@@ -808,7 +808,7 @@ const PersonasPanel = ({ reloadKey = 0, onCrear }) => {
                                         )}
                                     </td>
                                     <td className="px-4 py-2.5">
-                                        <span className={`text-[9px] font-black px-2 py-0.5 rounded border uppercase ${ESTADO_STYLE[p.estado] || ESTADO_STYLE.inactivo}`}>{p.estado}</span>
+                                        <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${ESTADO_STYLE[p.estado] || ESTADO_STYLE.inactivo}`}>{p.estado}</span>
                                     </td>
                                     <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                                         <button onClick={() => abrirPanel(p.id)}

@@ -21,7 +21,7 @@ const TIPOS = [
     { id: 'otra', texto: 'Otra' },
 ];
 const campo = 'h-8 text-xs bg-white border-[#efe8dd] text-slate-700';
-const etiqueta = 'block text-[11px] text-slate-500 mb-1';
+const etiqueta = 'block text-xs text-slate-500 mb-1';
 const fecha = (f) => (f ? new Date(f).toLocaleDateString('es-CL') : '');
 
 const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, ocupado = false, onGuardar, onArchivar }) => {
@@ -103,7 +103,7 @@ const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, o
                 )}
 
                 {modo !== 'conectar' && !conRobot && (
-                    <p className="text-[11px] text-slate-500 bg-slate-50 rounded-md px-2.5 py-2">
+                    <p className="text-xs text-slate-500 bg-slate-50 rounded-md px-2.5 py-2">
                         {nombreBanco(banco)} todavía no tiene descarga automática: su cartola se sube con «Subir cartola» (Excel o CSV).
                     </p>
                 )}
@@ -122,7 +122,7 @@ const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, o
 
                 {pideConexion && (
                     <div className="space-y-2 rounded-md border border-[#efe8dd] px-3 py-2.5">
-                        <p className="text-[11px] text-slate-500 flex items-center gap-1.5"><Lock size={12} /> Acceso a la banca en línea (empresa o apoderado)</p>
+                        <p className="text-xs text-slate-500 flex items-center gap-1.5"><Lock size={12} /> Acceso a la banca en línea (empresa o apoderado)</p>
                         <div className="grid grid-cols-2 gap-3">
                             <div>
                                 <label className={etiqueta} htmlFor="cb-rut">RUT de acceso</label>
@@ -137,7 +137,7 @@ const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, o
                         </div>
                         {/* 05-12-2026: el robot entra 6 veces al día; con la clave de una persona
                             puede cerrarle la sesión o bloquearla. */}
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-xs text-slate-500">
                             Mejor un usuario <b>solo de consulta</b> creado para el sistema en la banca de empresas (en BCI: Administración › Usuarios, perfil de consulta de cartolas), no la clave personal de un socio.
                         </p>
                         {modo !== 'editar' && (
@@ -166,7 +166,7 @@ const CuentaBancariaModal = ({ abierto, cerrar, modo = 'nueva', cuenta = null, o
                     <div className="flex gap-2">
                         <Button variant="outline" onClick={cerrar} disabled={ocupado} className="h-8 text-xs border-[#efe8dd] text-slate-600">Cancelar</Button>
                         <Button onClick={enviar} disabled={ocupado || (modo === 'conectar' && (!usuario || !clave))}
-                            className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800">
+                            className="h-8 text-xs bg-emerald-600 text-white hover:bg-emerald-700">
                             {ocupado ? <Loader2 className="animate-spin h-3.5 w-3.5 mr-1.5" /> : null}
                             {modo === 'conectar' ? 'Conectar y descargar' : modo === 'nueva' ? 'Agregar cuenta' : 'Guardar cambios'}
                         </Button>

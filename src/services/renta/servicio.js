@@ -677,7 +677,7 @@ async function registrarFolio(id, folio, { automatica = false, correoEnviado = f
     }
     await anotarEvento(c, {
       ...ctx, tipo: 'factura', usuario,
-      texto: `Factura N° ${folio} ${automatica ? 'emitida' : 'anotada a mano'}${correoEnviado ? ' y enviada al cliente por el SII' : ''}${cobro ? '' : '. No quedó su cobro en el CRM: revisar en Cobro del Mes'}`,
+      texto: `Factura N° ${folio} ${automatica ? 'emitida' : 'anotada a mano'}${correoEnviado ? ' y enviada al cliente por el SII' : ''}${cobro ? '' : '. No quedó su cobro en el CRM: revisar en Cobranza'}`,
     });
   });
 }
@@ -734,7 +734,7 @@ export async function pagarConBanco(id, deps = {}) {
     if (!k) return false;
     const ctx = { organizacionId: k.organizacion_id, empresaId: k.empresa_id, anio: k.anio_tributario };
     if (k.mov_estado !== 'PENDIENTE' || !k.cobro_id || k.cobro_estado !== 'PENDIENTE_PAGO') {
-      const por = k.mov_estado !== 'PENDIENTE' ? 'el abono ya estaba conciliado' : !k.cobro_id ? 'la factura no está en el Cobro del Mes' : `la factura está ${String(k.cobro_estado).toLowerCase()}`;
+      const por = k.mov_estado !== 'PENDIENTE' ? 'el abono ya estaba conciliado' : !k.cobro_id ? 'la factura no está en Cobranza' : `la factura está ${String(k.cobro_estado).toLowerCase()}`;
       await anotarEvento(pool, { ...ctx, tipo: 'factura', texto: `El abono no se ligó solo a la factura N° ${k.doc_folio} (${por}): revisar en Bancos` });
       return false;
     }
@@ -1043,7 +1043,7 @@ export async function registrarPago({
         `SELECT id, estado, monto_facturado::float8 AS neto FROM cobro_mensual
           WHERE TRIM(folio) = $1 AND empresa_id = $2 AND organizacion_id IS NOT DISTINCT FROM $3::uuid
           ORDER BY created_at DESC LIMIT 1`, [f, empresaId, organizacionId || null]));
-      if (!cobro) throw new ErrorRenta(`La factura N° ${f} no es de esta empresa (o no está en el Cobro del Mes).`, 404);
+      if (!cobro) throw new ErrorRenta(`La factura N° ${f} no es de esta empresa (o no está en Cobranza).`, 404);
       if (['ANULADA', 'ANULADO'].includes(String(cobro.estado).toUpperCase())) throw new ErrorRenta(`La factura N° ${f} está anulada.`, 409);
     }
 

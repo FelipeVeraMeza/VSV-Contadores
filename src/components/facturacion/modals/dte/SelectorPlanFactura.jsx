@@ -30,7 +30,7 @@ export default function SelectorPlanFactura({
 
   return (
     <div className="space-y-2">
-      <label className="block text-[11px] font-medium text-slate-600">
+      <label className="block text-xs font-medium text-slate-600">
         Plan / concepto
         {vigentes.length > 0 && <span className="font-normal text-slate-400"> · tiene {actualTexto}</span>}
         {esNueva && <span className="font-normal text-slate-400"> · cliente nuevo: el plan que elijas queda en su ficha</span>}
@@ -38,9 +38,9 @@ export default function SelectorPlanFactura({
       {/* 01-12-2026 (FACTURADOR · Crear clientes desde la facturación): decir qué
           pasa con un cliente nuevo según se elija o no un plan. */}
       {esNueva && (
-        <p className="text-[11px] leading-snug text-slate-500" data-testid="aviso-cliente-nuevo">
+        <p className="text-xs leading-snug text-slate-500" data-testid="aviso-cliente-nuevo">
           {planId
-            ? 'Al emitir se crea el cliente con este plan y el precio de la factura, y entra solo al Cobro del Mes.'
+            ? 'Al emitir se crea el cliente con este plan y el precio de la factura, y entra solo a Cobranza.'
             : 'Sin plan, el cliente se crea igual pero no entra al cobro mensual: es una factura puntual.'}
         </p>
       )}
@@ -95,7 +95,7 @@ export default function SelectorPlanFactura({
         </div>
       )}
       {decision.ok && (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           {textoDecision(decision.accion, { planNuevo: elegido?.nombre || '', planActual: actualTexto })}
         </p>
       )}

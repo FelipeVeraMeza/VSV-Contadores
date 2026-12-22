@@ -1,3 +1,5 @@
+import { hayPlan } from '../services/cobranza/plan.js';
+import { cobranzaPuede } from '../lib/perfilCobranza.js';
 import { pool } from "../database/db.js";
 
 // =============================================================================
@@ -67,10 +69,12 @@ export async function requireSession(req, res, next) {
   }
 
   try {
+    // La columna del perfil «solo Cobranza» existe desde la migración 2026-12-21.
+    const conPerfil = await hayPlan();
     const query = `
       SELECT s.usuario_id, u.rol, u.nombre, u.organizacion_id, s.expires_at,
              s.last_seen_at,
-             u.ve_solo_empresas_asignadas
+             u.ve_solo_empresas_asignadas${conPerfil ? ', u.solo_cobranza' : ''}
       FROM sessions s
       JOIN usuario u ON s.usuario_id = u.id
       WHERE s.session_id = $1
@@ -119,6 +123,7 @@ export async function requireSession(req, res, next) {
       organizacionId: session.organizacion_id || null,
       // Empieza en cero dentro del equipo: solo ve las empresas que se le asignen.
       veSoloEmpresasAsignadas: session.ve_solo_empresas_asignadas === true,
+      soloCobranza: session.solo_cobranza === true,
       sessionId: sessionId,
       empresaId: empresaIdFromHeader || null
     };
@@ -141,6 +146,11 @@ export async function requireSession(req, res, next) {
       } catch (err) {
         console.warn("⚠️ Error cargando módulos:", err.message);
       }
+    }
+
+    // PERFIL «SOLO COBRANZA» · 21-12-2026: lo que no está en su lista, no puede.
+    if (req.user.soloCobranza && !cobranzaPuede(req.method, req.originalUrl)) {
+      return res.status(403).json({ success: false, message: 'Tu perfil es solo de Cobranza: no tienes acceso a esta parte.' });
     }
 
     if (req.user.rol === 'Cliente' && !clientePuedeEntrar(req)) {

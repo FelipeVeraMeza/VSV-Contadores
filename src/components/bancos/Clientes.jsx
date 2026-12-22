@@ -12,7 +12,7 @@ function Pagador({ p, empresas, asignar }) {
   const elegida = empresas.find((e) => e.nombre === texto);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-xs sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
-      <span className="min-w-0"><span className="block truncate font-medium text-slate-900">{p.nombre}</span><span className="text-[11px] text-slate-500">{p.pagos} pago{p.pagos === 1 ? '' : 's'} · {clp(p.total)} · último {diaCorto(p.ultimo)}</span></span>
+      <span className="min-w-0"><span className="block truncate font-medium text-slate-900">{p.nombre}</span><span className="text-xs text-slate-500">{p.pagos} pago{p.pagos === 1 ? '' : 's'} · {clp(p.total)} · último {diaCorto(p.ultimo)}</span></span>
       <input className={`${CAMPO} col-span-2 sm:col-span-1`} list="empresas-pagador" placeholder="¿De qué cliente es?" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label={`Cliente de ${p.nombre}`} />
       <button className={BTN_VERDE} disabled={!elegida} onClick={() => asignar(p, elegida)}>Guardar</button>
     </li>
@@ -62,13 +62,13 @@ export default function Clientes() {
           {!k.atrasados.length && <Vacio>Nadie fuera de lo habitual.</Vacio>}
           <ul className="max-h-[420px] divide-y divide-slate-100 overflow-auto">
             {k.atrasados.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-xs"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-slate-900">{a.empresa}</span><span className="text-[11px] text-slate-500">Factura {a.folio} · suele pagar a los {a.suele} días, lleva {a.lleva}</span></span><span className="tabular-nums">{clp(a.saldo)}</span></li>
+              <li key={a.id} className="flex items-center gap-3 px-4 py-2 text-xs"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-slate-900">{a.empresa}</span><span className="text-xs text-slate-500">Factura {a.folio} · suele pagar a los {a.suele} días, lleva {a.lleva}</span></span><span className="tabular-nums">{clp(a.saldo)}</span></li>
             ))}
           </ul>
         </Panel>
         {k.saldosAFavor.length > 0 && (
-          <Panel titulo="Saldos a favor" ayuda="Descuéntalos desde el Cobro del Mes.">
-            <ul className="divide-y divide-slate-100">{k.saldosAFavor.map((s) => <li key={s.empresaId} className="flex justify-between gap-3 px-4 py-2 text-xs"><span className="min-w-0 truncate">{s.empresa}{s.debe > 0 && <span className="block text-[11px] text-emerald-700">Debe {clp(s.debe)}: se le puede descontar</span>}</span><span className="tabular-nums">{clp(s.monto)}</span></li>)}</ul>
+          <Panel titulo="Saldos a favor" ayuda="Descuéntalos desde Cobranza.">
+            <ul className="divide-y divide-slate-100">{k.saldosAFavor.map((s) => <li key={s.empresaId} className="flex justify-between gap-3 px-4 py-2 text-xs"><span className="min-w-0 truncate">{s.empresa}{s.debe > 0 && <span className="block text-xs text-emerald-700">Debe {clp(s.debe)}: se le puede descontar</span>}</span><span className="tabular-nums">{clp(s.monto)}</span></li>)}</ul>
           </Panel>
         )}
         <Panel titulo="Cuánto tarda cada cliente" ayuda="Días entre la factura y el pago, en el último año.">

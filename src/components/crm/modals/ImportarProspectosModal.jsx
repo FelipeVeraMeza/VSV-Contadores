@@ -13,7 +13,6 @@
 // Nada se guarda hasta que la persona ve el resumen y confirma.
 // =====================================================================
 import React, { useState, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 import {
     X, Upload, FileSpreadsheet, Loader2, CheckCircle2, AlertTriangle,
     ArrowRight, ArrowLeft, UserPlus, Phone, Mail, Calendar, Users,
@@ -78,9 +77,9 @@ const inp = "w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5
 
 const Dato = ({ n, label, tono = 'text-slate-900', sub }) => (
     <div className="bg-white border border-[#efe8dd] rounded-xl px-3 py-2.5">
-        <p className={`text-xl font-black tabular-nums ${n > 0 ? tono : 'text-slate-300'}`}>{n}</p>
-        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-tight mt-0.5">{label}</p>
-        {sub && <p className="text-[9px] text-slate-400 mt-0.5">{sub}</p>}
+        <p className={`text-xl font-semibold tabular-nums ${n > 0 ? tono : 'text-slate-300'}`}>{n}</p>
+        <p className="text-xs font-medium text-slate-400 leading-tight mt-0.5">{label}</p>
+        {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
     </div>
 );
 
@@ -102,6 +101,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
         if (!file) return;
         setCargando(true);
         try {
+            const XLSX = await import('xlsx');
             const buf = await file.arrayBuffer();
             const wb = XLSX.read(buf);
             const hoja = wb.Sheets[wb.SheetNames[0]];
@@ -160,16 +160,16 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
     const yaUsadas = useMemo(() => new Set(Object.values(mapa).filter(Boolean)), [mapa]);
 
     return (
-        <div className="fixed inset-0 z-[140] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[92vh] flex flex-col"
+        <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[92dvh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
 
                 <div className="flex items-center justify-between px-5 py-4 border-b border-[#efe8dd] shrink-0">
                     <div>
-                        <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                             <FileSpreadsheet size={16} className="text-emerald-600" /> Importar prospectos
                         </h3>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
+                        <p className="text-xs text-slate-400 mt-0.5">
                             {nombreArchivo || 'Desde una planilla de Excel'}
                             {filas.length > 0 && ` · ${filas.length} filas`}
                         </p>
@@ -188,8 +188,8 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                                 ? <Loader2 size={28} className="mx-auto text-emerald-600 animate-spin" />
                                 : <Upload size={28} className="mx-auto text-slate-300" />}
                             <p className="text-xs font-bold text-slate-700 mt-3">Elige la planilla</p>
-                            <p className="text-[10px] text-slate-400 mt-1">Excel (.xlsx, .xls) o CSV</p>
-                            <p className="text-[10px] text-slate-400 mt-3 max-w-xs mx-auto leading-relaxed">
+                            <p className="text-xs text-slate-400 mt-1">Excel (.xlsx, .xls) o CSV</p>
+                            <p className="text-xs text-slate-400 mt-3 max-w-xs mx-auto leading-relaxed">
                                 No importa cómo se llamen las columnas. En el paso siguiente
                                 dices qué es cada una.
                             </p>
@@ -199,14 +199,14 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                     {/* ---------- PASO 2 · qué es cada columna ---------- */}
                     {paso === 2 && (
                         <div className="space-y-3">
-                            <p className="text-[11px] text-slate-500 leading-relaxed">
+                            <p className="text-xs text-slate-500 leading-relaxed">
                                 Revisa el emparejamiento. Lo que quede en <b>«— ninguna —»</b> simplemente
                                 no se importa.
                             </p>
                             <div className="space-y-1.5">
                                 {CAMPOS.map(c => (
                                     <div key={c.id} className="flex items-center gap-2">
-                                        <span className={`text-[10px] font-black uppercase tracking-widest w-40 shrink-0 ${c.clave ? 'text-slate-700' : 'text-slate-400'}`}>
+                                        <span className={`text-xs font-semibold w-40 shrink-0 ${c.clave ? 'text-slate-700' : 'text-slate-400'}`}>
                                             {c.label}{c.clave && <span className="text-emerald-600"> ·</span>}
                                         </span>
                                         <select className={`${inp} cursor-pointer`} value={mapa[c.id] || ''}
@@ -222,7 +222,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                                     </div>
                                 ))}
                             </div>
-                            <p className="text-[10px] text-slate-400 border-l-2 border-[#efe8dd] pl-2.5 leading-relaxed">
+                            <p className="text-xs text-slate-400 border-l-2 border-[#efe8dd] pl-2.5 leading-relaxed">
                                 El <b>teléfono</b> es lo que identifica a un prospecto: por ahí se detecta
                                 si ya lo tienes. Sin él igual se importa, pero podría entrar repetido.
                             </p>
@@ -249,7 +249,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                                     ? 'bg-emerald-500/5 border-emerald-500/25'
                                     : 'bg-amber-500/5 border-amber-500/25'}`}>
                                     <Calendar size={14} className={`shrink-0 mt-0.5 ${previa.conProximoContacto > 0 ? 'text-emerald-600' : 'text-amber-600'}`} />
-                                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                                    <p className="text-xs text-slate-600 leading-relaxed">
                                         {previa.conProximoContacto > 0 ? (
                                             <>
                                                 <b>{previa.conProximoContacto}</b> traen fecha para contactar
@@ -268,7 +268,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                             ) : (
                                 <div className="bg-amber-500/5 border border-amber-500/25 rounded-xl p-3 flex items-start gap-2">
                                     <Calendar size={14} className="text-amber-600 shrink-0 mt-0.5" />
-                                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                                    <p className="text-xs text-slate-600 leading-relaxed">
                                         No indicaste qué columna es <b>«Cuándo contactar»</b>. Los prospectos
                                         entran sin fecha de seguimiento. Vuelve <b>Atrás</b> si tu planilla
                                         la trae.
@@ -278,7 +278,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
 
                             <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-xl p-3 flex items-start gap-2">
                                 <Users size={14} className="text-emerald-600 shrink-0 mt-0.5" />
-                                <p className="text-[11px] text-slate-600 leading-relaxed">
+                                <p className="text-xs text-slate-600 leading-relaxed">
                                     Todos quedarán en la cartera de <b>{yo}</b>. Los prospectos que
                                     importas son tuyos: aparecen en tu lista y nadie más los trabaja.
                                 </p>
@@ -286,10 +286,10 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
 
                             {(previa.sinNombre > 0 || previa.correosInvalidos > 0) && (
                                 <div className="bg-amber-500/5 border border-amber-500/25 rounded-xl p-3">
-                                    <p className="text-[10px] font-black text-amber-700 uppercase tracking-widest flex items-center gap-1.5 mb-1">
+                                    <p className="text-xs font-semibold text-amber-700 flex items-center gap-1.5 mb-1">
                                         <AlertTriangle size={12} /> Para que lo sepas
                                     </p>
-                                    <ul className="text-[11px] text-slate-600 space-y-0.5">
+                                    <ul className="text-xs text-slate-600 space-y-0.5">
                                         {previa.sinNombre > 0 && (
                                             <li>· <b>{previa.sinNombre}</b> no traen nombre. Se importan igual y se identifican por el teléfono.</li>
                                         )}
@@ -304,7 +304,7 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                                 <label className="flex items-start gap-2 cursor-pointer bg-slate-50 border border-[#efe8dd] rounded-xl p-3">
                                     <input type="checkbox" checked={omitirExistentes}
                                         onChange={(e) => setOmitirExistentes(e.target.checked)} className="mt-0.5 accent-emerald-600" />
-                                    <span className="text-[11px] text-slate-600 leading-relaxed">
+                                    <span className="text-xs text-slate-600 leading-relaxed">
                                         Saltar los <b>{previa.yaExisten}</b> que ya tienes
                                         {previa.ejemplosExistentes?.length > 0 && (
                                             <span className="text-slate-400"> ({previa.ejemplosExistentes.slice(0, 3).join(', ')}…)</span>
@@ -318,20 +318,20 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
 
                             {previa.muestra?.length > 0 && (
                                 <div>
-                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                                    <p className="text-xs font-medium text-slate-400 mb-1.5">
                                         Así van a quedar los primeros
                                     </p>
                                     <div className="border border-[#efe8dd] rounded-xl overflow-hidden divide-y divide-[#f5f0e8]">
                                         {previa.muestra.slice(0, 5).map((m, i) => (
-                                            <div key={i} className="px-3 py-2 text-[11px]">
+                                            <div key={i} className="px-3 py-2 text-xs">
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="font-bold text-slate-900">
                                                         {[m.nombre, m.apellidos].filter(Boolean).join(' ') || <span className="text-slate-400 italic">sin nombre</span>}
                                                     </span>
                                                     {m.telefonos?.[0] && <span className="text-slate-500">{m.telefonos[0]}</span>}
-                                                    {m.etapa && <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 rounded px-1.5 py-0.5">{m.etapa}</span>}
+                                                    {m.etapa && <span className="text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 rounded px-1.5 py-0.5">{m.etapa}</span>}
                                                     {m.proximoContacto && (
-                                                        <span className="text-[9px] text-slate-500 flex items-center gap-0.5">
+                                                        <span className="text-xs text-slate-500 flex items-center gap-0.5">
                                                             <Calendar size={9} /> {m.proximoContacto}
                                                         </span>
                                                     )}
@@ -349,10 +349,10 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                     {paso === 4 && resultado && (
                         <div className="text-center py-4">
                             <CheckCircle2 size={40} className="mx-auto text-emerald-500" />
-                            <p className="text-lg font-black text-slate-900 mt-3">
+                            <p className="text-lg font-semibold text-slate-900 mt-3">
                                 {resultado.creados} prospectos importados
                             </p>
-                            <p className="text-[11px] text-slate-500 mt-1">
+                            <p className="text-xs text-slate-500 mt-1">
                                 Están en tu cartera, listos para trabajar.
                             </p>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-5 text-left">
@@ -362,11 +362,11 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                             </div>
                             {resultado.errores?.length > 0 && (
                                 <div className="mt-4 text-left bg-red-500/5 border border-red-500/25 rounded-xl p-3">
-                                    <p className="text-[10px] font-black text-red-700 uppercase tracking-widest mb-1">
+                                    <p className="text-xs font-semibold text-red-700 mb-1">
                                         No se pudieron importar
                                     </p>
                                     {resultado.errores.map((e, i) => (
-                                        <p key={i} className="text-[10px] text-slate-600">
+                                        <p key={i} className="text-xs text-slate-600">
                                             Fila {e.fila} · {e.quien} — {e.motivo}
                                         </p>
                                     ))}
@@ -380,27 +380,27 @@ const ImportarProspectosModal = ({ onClose, onImportado }) => {
                 <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-[#efe8dd] shrink-0">
                     {paso > 1 && paso < 4 ? (
                         <button onClick={() => setPaso(p => p - 1)}
-                            className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-700">
+                            className="flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-slate-700">
                             <ArrowLeft size={13} /> Atrás
                         </button>
                     ) : <span />}
 
                     {paso === 2 && (
                         <button onClick={revisar} disabled={cargando}
-                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-4 h-9 text-[10px] font-black uppercase tracking-widest">
+                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 h-9 text-xs font-semibold">
                             {cargando ? <Loader2 size={13} className="animate-spin" /> : <ArrowRight size={13} />} Revisar
                         </button>
                     )}
                     {paso === 3 && (
                         <button onClick={importar} disabled={cargando || previa?.nuevas === 0}
-                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg px-4 h-9 text-[10px] font-black uppercase tracking-widest">
+                            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg px-4 h-9 text-xs font-semibold">
                             {cargando ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
                             Importar {previa?.nuevas > 0 ? previa.nuevas : ''}
                         </button>
                     )}
                     {paso === 4 && (
                         <button onClick={onClose}
-                            className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-5 h-9 text-[10px] font-black uppercase tracking-widest">
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-5 h-9 text-xs font-semibold">
                             Listo
                         </button>
                     )}

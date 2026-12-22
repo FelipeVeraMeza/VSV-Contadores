@@ -1,3 +1,4 @@
+import { hayPlan } from '../services/cobranza/plan.js';
 import { pool } from "../database/db.js";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
@@ -148,7 +149,10 @@ export const loginUser = async (req, res) => {
             rol: user.rol,
             assignedCompanies,
             sessionId,
-            modulos
+            modulos,
+            // Perfil «solo Cobranza»: el menú le muestra solo eso (el servidor lo exige).
+            soloCobranza: await hayPlan().then((si) => si
+                ? pool.query('SELECT solo_cobranza AS s FROM usuario WHERE id = $1', [user.id]).then((r) => r.rows[0]?.s === true) : false),
         });
 
     } catch (err) {

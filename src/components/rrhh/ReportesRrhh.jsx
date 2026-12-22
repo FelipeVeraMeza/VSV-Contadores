@@ -63,11 +63,11 @@ const ReportesRrhh = ({ empresaId }) => {
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex items-center gap-3">
                     <Book className="h-5 w-5 text-teal-600" />
-                    <h3 className="text-lg font-black text-slate-900 tracking-tight">Reportes y archivos</h3>
+                    <h3 className="text-lg font-semibold text-slate-900 tracking-tight">Reportes y archivos</h3>
                     <Input type="month" value={periodo} onChange={e => setPeriodo(e.target.value)} className="w-44 bg-slate-50 border-[#efe8dd]" />
                 </div>
                 {hayAprobadas && (
-                    <Button onClick={() => { if (window.confirm('¿Marcar como pagadas todas las liquidaciones aprobadas del período?')) marcarPagado.mutate(); }} disabled={marcarPagado.isPending} className="bg-gradient-to-r from-emerald-500 to-green-600 text-slate-900 font-semibold h-10">
+                    <Button onClick={() => { if (window.confirm('¿Marcar como pagadas todas las liquidaciones aprobadas del período?')) marcarPagado.mutate(); }} disabled={marcarPagado.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-10">
                         {marcarPagado.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}Marcar período pagado
                     </Button>
                 )}
@@ -102,30 +102,30 @@ const ReportesRrhh = ({ empresaId }) => {
             ) : (
                 <div className="rounded-2xl border border-[#efe8dd] bg-white overflow-hidden">
                     <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
+                        <table className="tarjetas w-full text-sm">
                             <thead>
                                 <tr className="border-b border-[#efe8dd] bg-white text-slate-400">
-                                    <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider">Empleado</th>
-                                    <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider">RUT</th>
-                                    {consolidado && <th className="px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-wider">Empresa</th>}
-                                    <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Imponible</th>
-                                    <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Haberes</th>
-                                    <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Descuentos</th>
-                                    <th className="px-4 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Líquido</th>
-                                    <th className="px-4 py-3 text-center text-[10px] font-semibold uppercase tracking-wider">Estado</th>
+                                    <th className="px-4 py-3 text-left text-xs font-semibold">Empleado</th>
+                                    <th className="px-4 py-3 text-left text-xs font-semibold">RUT</th>
+                                    {consolidado && <th className="px-4 py-3 text-left text-xs font-semibold">Empresa</th>}
+                                    <th className="px-4 py-3 text-right text-xs font-semibold">Imponible</th>
+                                    <th className="px-4 py-3 text-right text-xs font-semibold">Haberes</th>
+                                    <th className="px-4 py-3 text-right text-xs font-semibold">Descuentos</th>
+                                    <th className="px-4 py-3 text-right text-xs font-semibold">Líquido</th>
+                                    <th className="px-4 py-3 text-center text-xs font-semibold">Estado</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/[0.06]">
                                 {filas.map((f, i) => (
                                     <tr key={i} className="hover:bg-white">
-                                        <td className="px-4 py-3 text-slate-700">{f.empleado}<div className="text-[10px] text-slate-400">{f.cargo}</div></td>
+                                        <td className="px-4 py-3 text-slate-700">{f.empleado}<div className="text-xs text-slate-400">{f.cargo}</div></td>
                                         <td className="px-4 py-3 text-slate-500 font-mono text-xs">{f.rut}</td>
                                         {consolidado && <td className="px-4 py-3 text-slate-500 truncate max-w-[200px]">{f.empresa || '—'}</td>}
                                         <td className="px-4 py-3 text-right text-slate-600">{clp(f.imponible)}</td>
                                         <td className="px-4 py-3 text-right text-slate-600">{clp(f.haberes)}</td>
                                         <td className="px-4 py-3 text-right text-red-500">{clp(f.descuentos)}</td>
-                                        <td className="px-4 py-3 text-right text-green-400 font-bold">{clp(f.liquido)}</td>
-                                        <td className="px-4 py-3 text-center"><span className="text-[10px] uppercase text-slate-500">{f.estado}</span></td>
+                                        <td className="px-4 py-3 text-right text-emerald-700 font-bold">{clp(f.liquido)}</td>
+                                        <td className="px-4 py-3 text-center"><span className="text-xs text-slate-500">{f.estado}</span></td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -135,7 +135,7 @@ const ReportesRrhh = ({ empresaId }) => {
                                     <td className="px-4 py-3 text-right">{clp(totales.imponible)}</td>
                                     <td className="px-4 py-3 text-right">{clp(totales.haberes)}</td>
                                     <td className="px-4 py-3 text-right text-red-500">{clp(totales.descuentos)}</td>
-                                    <td className="px-4 py-3 text-right text-green-400">{clp(totales.liquido)}</td>
+                                    <td className="px-4 py-3 text-right text-emerald-700">{clp(totales.liquido)}</td>
                                     <td></td>
                                 </tr>
                             </tfoot>

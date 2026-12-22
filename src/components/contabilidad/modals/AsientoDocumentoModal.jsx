@@ -261,7 +261,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
               <FileText className={`h-5 w-5 ${colors.text}`} />
             </div>
             <div>
-              <DialogTitle className={`text-lg font-black tracking-tight uppercase ${colors.text}`}>
+              <DialogTitle className={`text-lg font-semibold tracking-tight ${colors.text}`}>
                 Asiento de {tipoLabel}
               </DialogTitle>
               <DialogDescription className="text-slate-500 text-xs mt-0.5">
@@ -274,20 +274,20 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
         {/* DATOS DEL DOCUMENTO */}
         <div className={`bg-slate-50 rounded-xl border ${colors.border} p-4 mt-2`}>
           <div className="flex items-center justify-between mb-3">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Datos del Documento</p>
+            <p className="text-xs text-slate-400 font-medium">Datos del Documento</p>
             {!isEditingDatos ? (
               <button onClick={() => setIsEditingDatos(true)}
-                className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-700 transition-colors px-2 py-1 rounded hover:bg-blue-500/10">
+                className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors px-2 py-1 rounded hover:bg-blue-500/10">
                 <Pencil className="h-3 w-3" /> Editar
               </button>
             ) : (
               <div className="flex items-center gap-1.5">
                 <button onClick={cancelarEdicion} disabled={isSavingDatos}
-                  className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 transition-colors px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-40">
+                  className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-40">
                   <X className="h-3 w-3" /> Cancelar
                 </button>
                 <button onClick={handleGuardarDatos} disabled={isSavingDatos}
-                  className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1 rounded hover:bg-emerald-500/10 disabled:opacity-40">
+                  className="flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors px-2 py-1 rounded hover:bg-emerald-500/10 disabled:opacity-40">
                   {isSavingDatos ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />} Guardar
                 </button>
               </div>
@@ -295,7 +295,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Fecha Emisión</p>
+              <p className="text-xs text-slate-400 font-medium">Fecha Emisión</p>
               {isEditingDatos ? (
                 <input type="date" value={dFecha} onChange={e => setDFecha(e.target.value)}
                   className="w-full mt-1 bg-white border border-[#efe8dd] rounded px-2 py-1 text-xs text-slate-900 focus:outline-none focus:border-emerald-500" />
@@ -304,11 +304,11 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
               )}
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Período</p>
+              <p className="text-xs text-slate-400 font-medium">Período</p>
               <p className="text-sm font-bold text-blue-600 font-mono mt-0.5">{periodo}</p>
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Tipo Documento</p>
+              <p className="text-xs text-slate-400 font-medium">Tipo Documento</p>
               {isEditingDatos ? (
                 <select value={dTipoDte} onChange={e => onChangeTipoDte(Number(e.target.value))}
                   className="w-full mt-1 bg-white border border-[#efe8dd] rounded px-2 py-1 text-xs text-slate-900 focus:outline-none focus:border-emerald-500">
@@ -321,16 +321,16 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
               )}
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Folio</p>
+              <p className="text-xs text-slate-400 font-medium">Folio</p>
               {isEditingDatos ? (
                 <input type="text" value={dFolio} onChange={e => setDFolio(e.target.value)}
                   className="w-full mt-1 bg-white border border-[#efe8dd] rounded px-2 py-1 text-xs text-slate-900 font-mono focus:outline-none focus:border-emerald-500" />
               ) : (
-                <p className="text-sm font-black text-slate-900 italic mt-0.5">#{dFolio}</p>
+                <p className="text-sm font-semibold text-slate-900 mt-0.5">#{dFolio}</p>
               )}
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+              <p className="text-xs text-slate-400 font-medium">
                 RUT {isCompra ? 'Proveedor' : 'Cliente'}
               </p>
               {isEditingDatos ? (
@@ -341,7 +341,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
               )}
             </div>
             <div className="col-span-2 md:col-span-3">
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Razón Social</p>
+              <p className="text-xs text-slate-400 font-medium">Razón Social</p>
               {isEditingDatos ? (
                 <input type="text" value={dNombre} onChange={e => setDNombre(e.target.value)} placeholder="Razón social"
                   className="w-full mt-1 bg-white border border-[#efe8dd] rounded px-2 py-1 text-xs text-slate-900 focus:outline-none focus:border-emerald-500" />
@@ -352,7 +352,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
           </div>
           <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-[#efe8dd]">
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Neto</p>
+              <p className="text-xs text-slate-400 font-medium">Neto</p>
               {isEditingDatos ? (
                 <input type="number" min="0" value={dNeto} onChange={e => onChangeNeto(e.target.value)}
                   className="w-full mt-1 bg-white border border-[#efe8dd] rounded px-2 py-1 text-sm text-slate-900 font-mono focus:outline-none focus:border-emerald-500" />
@@ -361,13 +361,13 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
               )}
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">IVA 19%</p>
+              <p className="text-xs text-slate-400 font-medium">IVA 19%</p>
               <p className="text-sm font-mono font-bold text-slate-600 mt-0.5">{formatCLP(iva)}</p>
-              {isEditingDatos && <p className="text-[9px] text-slate-400 mt-0.5">Auto 19%</p>}
+              {isEditingDatos && <p className="text-xs text-slate-400 mt-0.5">Auto 19%</p>}
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Total</p>
-              <p className={`text-lg font-mono font-black mt-0.5 ${colors.text}`}>{formatCLP(total)}</p>
+              <p className="text-xs text-slate-400 font-medium">Total</p>
+              <p className={`text-lg font-mono font-semibold mt-0.5 ${colors.text}`}>{formatCLP(total)}</p>
             </div>
           </div>
 
@@ -375,15 +375,15 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
           {esNotaDoc && (
             <div className={`mt-4 pt-4 border-t border-[#efe8dd]`}>
               <div className="flex items-center justify-between mb-2">
-                <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+                <p className="text-xs text-slate-400 font-medium">
                   ¿A qué documento pertenece esta {esNotaCredito(dTipoDte) ? 'nota de crédito' : 'nota de débito'}?
                 </p>
                 {refDoc ? (
-                  <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-emerald-600">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600">
                     <Link2 className="h-3 w-3" /> Vinculada
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-600">
+                  <span className="flex items-center gap-1 text-xs font-semibold text-amber-600">
                     <AlertCircle className="h-3 w-3" /> Requerido
                   </span>
                 )}
@@ -408,12 +408,12 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
                 ))}
               </select>
               {!cargandoAfectables && afectables.length === 0 && (
-                <p className="text-[10px] text-amber-600/80 mt-1.5">
+                <p className="text-xs text-amber-600/80 mt-1.5">
                   No se encontraron documentos de {rut || 'este RUT'} anteriores a esta nota.
                 </p>
               )}
               {refDoc && (
-                <p className="text-[10px] text-slate-500 mt-1.5">
+                <p className="text-xs text-slate-500 mt-1.5">
                   Rebaja {(TIPO_DTE_MAP[refDoc.tipo_dte] || 'documento').toLowerCase()} #{refDoc.folio}
                   {' de '}{formatCLP(Number(refDoc.monto_total))}
                   {Number(refDoc.monto_total) !== total && (
@@ -428,26 +428,26 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
         {/* ASIENTO CONTABLE EDITABLE */}
         <div className="bg-slate-50 rounded-xl border border-[#efe8dd] overflow-hidden">
           <div className="px-4 py-3 border-b border-[#efe8dd] flex items-center justify-between">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Asiento Contable — Editable</p>
+            <p className="text-xs text-slate-400 font-medium">Asiento Contable — Editable</p>
             <div className="flex items-center gap-3">
               {cuadrado ? (
-                <div className="flex items-center gap-1.5 text-emerald-600 text-[10px] font-black uppercase">
+                <div className="flex items-center gap-1.5 text-emerald-600 text-xs font-semibold">
                   <CheckCircle className="h-3 w-3" /> Cuadrado
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 text-red-500 text-[10px] font-black uppercase">
+                <div className="flex items-center gap-1.5 text-red-500 text-xs font-semibold">
                   <AlertCircle className="h-3 w-3" /> Descuadre: {formatCLP(Math.abs(totalDebe - totalHaber))}
                 </div>
               )}
               <button onClick={agregarLinea}
-                className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-700 transition-colors">
+                className="flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition-colors">
                 <Plus className="h-3 w-3" /> Línea
               </button>
             </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[560px]">
-              <thead className="text-[10px] uppercase tracking-widest font-black text-slate-400 bg-white">
+              <thead className="text-xs font-medium text-slate-400 bg-white">
                 <tr>
                   <th className="px-3 py-2.5 text-left w-[46%]">Cuenta</th>
                   <th className="px-3 py-2.5 text-right w-[22%]">Debe</th>
@@ -471,7 +471,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
                           ))}
                         </SelectContent>
                       </Select>
-                      {linea.nombre && <p className="text-[9px] text-slate-400 mt-0.5 px-1">{linea.nombre}</p>}
+                      {linea.nombre && <p className="text-xs text-slate-400 mt-0.5 px-1">{linea.nombre}</p>}
                     </td>
                     <td className="px-3 py-2">
                       <input type="number" min="0" value={linea.debe || ''}
@@ -496,7 +496,7 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="bg-slate-50 text-[10px] font-black uppercase tracking-widest">
+              <tfoot className="bg-slate-50 text-xs font-semibold">
                 <tr>
                   <td className="px-3 py-3 text-slate-500">Totales</td>
                   <td className="px-3 py-3 text-right font-mono text-emerald-600">{formatCLP(totalDebe)}</td>
@@ -510,11 +510,11 @@ const AsientoDocumentoModal = ({ isOpen, setIsOpen, documento, empresaId, onGuar
 
         <div className="flex justify-end gap-2 mt-1">
           <Button variant="ghost" onClick={() => setIsOpen(false)}
-            className="text-slate-500 hover:text-slate-900 font-bold uppercase text-xs tracking-widest">
+            className="text-slate-500 hover:text-slate-900 font-bold text-xs">
             Cerrar
           </Button>
           <Button onClick={handleGuardar} disabled={!cuadrado || lineas.length < 2 || isSaving || (esNotaDoc && !refDoc)}
-            className="bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-slate-900 font-black uppercase text-xs tracking-widest disabled:opacity-40">
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-40">
             {isSaving ? <><Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />Contabilizando...</> : 'Contabilizar'}
           </Button>
         </div>

@@ -96,7 +96,7 @@ describe('Cobro del Mes · los de $0', () => {
     const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
     assert.match(ui, /if \(noSeFactura\(c\)\)\s+return \{ label: 'No se factura'/);
     assert.match(ui, /if \(filtro === 'POR_EMITIR'\) return c\.estado === 'POR_EMITIR' && !noSeFactura\(c\)/);
-    assert.match(ui, /if \(noSeFactura\(c\)\) return <span className="text-\[11px\] text-slate-300">no se factura<\/span>/);
+    assert.match(ui, /if \(noSeFactura\(c\)\) return <span className="text-xs text-slate-500">no se factura<\/span>/);
     assert.match(ui, /\{ id: 'EN_CERO', label: 'No se facturan' \}/);
     assert.doesNotMatch(ui, /: 'Sin precio'\}/);
   });
@@ -153,11 +153,13 @@ describe('Envío de facturas', () => {
   });
 
   test('el recordatorio de pago nunca sale «a todos»: por omisión, solo a las vencidas', async () => {
-    const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
+    // Desde el 21-12-2026 va SOLO a lo marcado: ni siquiera a las vencidas por omisión.
+    const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
     assert.doesNotMatch(ui, /Cobrar a los \$\{/);
-    assert.match(ui, /const folios = destinoRecordatorio\.folios;\s*if \(!folios\.length\) return;/);
-    assert.match(ui, /pagoDe\(c\)\.tipo === 'vencida'\)\.map/);
-    assert.doesNotMatch(ui, /Deuda a la vista: \$\{/);
+    assert.match(ui, /recordar: marcadosLista\.filter\(c => c\.estado === 'PENDIENTE_PAGO' && c\.folio\)/);
+    assert.match(ui, /recordatorioCorreo\(aptas\.recordar\)/);
+    const envio = await leer('components/facturacion/cobranza/useCorreosCobranza.jsx');
+    assert.match(envio, /if \(!folios\.length\) return/);
   });
 
   // 21-12-2026: «el mismo botón que hace en Cobro del Mes».
@@ -176,15 +178,16 @@ describe('Envío de facturas', () => {
       assert.equal(cobro.org, o);
       assert.equal(cobro.estado, c.estadoPago);
     }
-    const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
-    assert.match(ui, /c\.cobroId && \['PENDIENTE_PAGO', 'PENDIENTE_RECIBO'\]\.includes\(c\.estadoPago\)/);
+    // Una sola pantalla desde el 21-12-2026: «sin cobroId» = factura sin cobro.
+    const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
+    assert.match(ui, /x\.folio && !x\.cobroId/);
     assert.match(ui, /<RegistrarPagoCobro/);
   });
 
   test('columna «Servicio» y montos con IVA', async () => {
-    const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
-    assert.match(ui, /title="Mes del servicio que cobra la factura">Servicio</);
-    assert.match(ui, /mesServicio\(c\.periodoCobro\)/);
-    assert.match(ui, /saldoDeCobro\(/);
+    const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
+    assert.match(ui, /title="Mes del servicio que se cobra \(no la fecha de emisión ni de envío\)"/);
+    assert.match(ui, /variosMeses && <th[^>]*>Periodo<\/th>/);
+    assert.match(ui, /Pagado · falta <span[^>]*>c\/IVA</);
   });
 });

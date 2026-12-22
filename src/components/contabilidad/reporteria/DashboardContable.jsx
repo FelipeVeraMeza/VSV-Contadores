@@ -17,7 +17,7 @@ const TooltipMes = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-white border border-[#efe8dd] rounded-lg shadow-lg px-3 py-2 text-xs">
-      <p className="font-black uppercase tracking-widest text-[10px] text-slate-500 mb-1 capitalize">{formatMes(label)}</p>
+      <p className="font-semibold text-xs text-slate-500 mb-1 capitalize">{formatMes(label)}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="flex items-center gap-2 tabular-nums text-slate-800">
           <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />{p.name}: <b>{formatCLP(p.value)}</b>
@@ -32,7 +32,7 @@ const TONO_TRAMO = ['#fbd9b4', '#f5b57a', '#eb8c45', '#cc5f22', '#8f3a10'];
 const Antiguedad = ({ titulo, tramos, def, onIr }) => {
   const total = Object.values(tramos).reduce((s, v) => s + Math.max(0, v), 0);
   return (
-    <Panel titulo={titulo} acciones={<button type="button" onClick={onIr} className="text-[10px] font-black uppercase tracking-widest text-emerald-700 flex items-center gap-0.5">Ver auxiliar <ChevronRight className="h-3 w-3" /></button>}>
+    <Panel titulo={titulo} acciones={<button type="button" onClick={onIr} className="text-xs font-semibold text-emerald-700 flex items-center gap-0.5">Ver auxiliar <ChevronRight className="h-3 w-3" /></button>}>
       <div className="p-4 space-y-2">
         {def.map((d, i) => {
           const v = tramos[d.id] || 0;
@@ -52,17 +52,17 @@ const Antiguedad = ({ titulo, tramos, def, onIr }) => {
 };
 
 const Ranking = ({ titulo, filas, campo = 'total', extra, onIr }) => (
-  <Panel titulo={titulo} acciones={onIr && <button type="button" onClick={onIr} className="text-[10px] font-black uppercase tracking-widest text-emerald-700 flex items-center gap-0.5">Ver <ChevronRight className="h-3 w-3" /></button>}>
+  <Panel titulo={titulo} acciones={onIr && <button type="button" onClick={onIr} className="text-xs font-semibold text-emerald-700 flex items-center gap-0.5">Ver <ChevronRight className="h-3 w-3" /></button>}>
     <ol className="divide-y divide-[#f3eee6]">
       {filas.length === 0 && <li className="px-4 py-6 text-center text-xs text-slate-400">Sin datos en el período.</li>}
       {filas.map((f, i) => (
         <li key={f.rut || i} className="px-4 py-2 flex items-center gap-3 text-xs">
-          <span className="text-slate-400 font-black w-4">{i + 1}</span>
+          <span className="text-slate-400 font-semibold w-4">{i + 1}</span>
           <div className="min-w-0 flex-1">
             <p className="font-bold text-slate-900 truncate">{f.nombre || 'Sin nombre'}</p>
-            <p className="text-[10px] font-mono text-slate-400">{mostrarRut(f.rut)}{extra ? ` · ${extra(f)}` : ''}</p>
+            <p className="text-xs font-mono text-slate-400">{mostrarRut(f.rut)}{extra ? ` · ${extra(f)}` : ''}</p>
           </div>
-          <span className="tabular-nums font-black text-slate-900">{formatCLP(f[campo])}</span>
+          <span className="tabular-nums font-semibold text-slate-900">{formatCLP(f[campo])}</span>
         </li>
       ))}
     </ol>
@@ -135,8 +135,8 @@ const DashboardContable = ({ empresaId, rango, onIr }) => {
 
       <Panel titulo="Cuadre de los auxiliares con el Mayor" subtitulo="Cada libro auxiliar contra su cuenta de control, a la fecha de corte">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[720px]">
-            <thead className="bg-slate-50 text-[10px] uppercase tracking-widest font-black text-slate-500">
+          <table className="fija-primera w-full text-xs min-w-[720px]">
+            <thead className="bg-slate-50 text-xs font-medium text-slate-500">
               <tr><th className="px-3 py-2 text-left">Auxiliar</th><th className="px-3 py-2 text-left">Cuenta</th><th className="px-3 py-2 text-right">Auxiliar</th><th className="px-3 py-2 text-right">Mayor</th><th className="px-3 py-2 text-right">Diferencia</th><th className="px-3 py-2 text-center">Estado</th></tr>
             </thead>
             <tbody className="divide-y divide-[#f3eee6]">

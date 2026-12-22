@@ -220,7 +220,7 @@ export default function DetalleSolicitudOv({ id, onCerrar, onCambio }) {
                 <li key={i} className="mb-2.5 ml-3">
                   <span className="absolute -left-[4.5px] mt-1.5 h-2 w-2 rounded-full bg-slate-300" />
                   <p className="text-[12px] text-slate-800">{ev.de === ev.a ? ev.detalle : `${ETIQUETA_ESTADO[ev.a] || ev.a}${ev.detalle ? ` · ${ev.detalle}` : ''}`}</p>
-                  <p className="text-[11px] text-slate-400">{fechaHora(ev.createdAt)} · {ev.actor}</p>
+                  <p className="text-xs text-slate-400">{fechaHora(ev.createdAt)} · {ev.actor}</p>
                 </li>
               ))}
             </ol>

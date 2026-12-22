@@ -119,8 +119,8 @@ const RegisterPage = ({ onRegister }) => {
       </Helmet>
       
       <div className="min-h-screen w-full flex items-center justify-center bg-[#fbfaf7] p-4 font-sans relative overflow-hidden">
-        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-emerald-200/50 blur-[120px] rounded-full" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-green-200/50 blur-[120px] rounded-full" />
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-emerald-200/50 blur-[80px] rounded-full" />
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-green-200/50 blur-[80px] rounded-full" />
 
         <div className="w-full max-w-lg relative z-10">
           <motion.div
@@ -132,22 +132,22 @@ const RegisterPage = ({ onRegister }) => {
             <div className="flex flex-col items-center mb-8">
               <motion.div 
                 whileHover={{ scale: 1.05 }}
-                className="w-16 h-16 bg-[#199b4d] rounded-2xl flex items-center justify-center mb-5 shadow-lg shadow-emerald-600/30"
+                className="w-16 h-16 bg-emerald-600 rounded-2xl flex items-center justify-center mb-5 shadow-lg"
               >
                 <UserPlus className="h-9 w-9 text-white" />
               </motion.div>
-              <h1 className="text-4xl font-black text-[#1a1c1e] text-center tracking-tighter uppercase italic leading-none">
-                CREAR <span className="text-[#199b4d] text-3xl">CUENTA</span>
+              <h1 className="text-4xl font-semibold text-[#1a1c1e] text-center tracking-tight leading-none">
+                CREAR <span className="text-emerald-600 text-3xl">CUENTA</span>
               </h1>
-              <p className="text-slate-500 text-[10px] font-bold uppercase tracking-[0.4em] mt-3">Registro de Usuario Individual</p>
+              <p className="text-slate-500 text-xs font-medium mt-3">Registro de Usuario Individual</p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-5">
               {/* CAMPO NOMBRE */}
               <div className="space-y-2">
-                <Label htmlFor="nombre" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">Nombre Completo</Label>
+                <Label htmlFor="nombre" className="text-xs font-bold text-slate-600 ml-1">Nombre Completo</Label>
                 <div className="relative group">
-                  <User className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                  <User className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                   <Input 
                     id="nombre" 
                     type="text" 
@@ -162,9 +162,9 @@ const RegisterPage = ({ onRegister }) => {
 
               {/* CAMPO RUT */}
               <div className="space-y-2">
-                <Label htmlFor="rut" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">RUT Personal</Label>
+                <Label htmlFor="rut" className="text-xs font-bold text-slate-600 ml-1">RUT Personal</Label>
                 <div className="relative group">
-                  <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                  <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                   <Input 
                     id="rut" 
                     type="text" 
@@ -179,9 +179,9 @@ const RegisterPage = ({ onRegister }) => {
 
               {/* CAMPO EMAIL */}
               <div className="space-y-2">
-                <Label htmlFor="email" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">Correo Electrónico</Label>
+                <Label htmlFor="email" className="text-xs font-bold text-slate-600 ml-1">Correo Electrónico</Label>
                 <div className="relative group">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                   <Input 
                     id="email" 
                     type="email" 
@@ -197,9 +197,9 @@ const RegisterPage = ({ onRegister }) => {
               {/* CAMPO CONTRASEÑA */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="clave" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">Contraseña</Label>
+                  <Label htmlFor="clave" className="text-xs font-bold text-slate-600 ml-1">Contraseña</Label>
                   <div className="relative group">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                     <Input 
                       id="clave" 
                       type={showPassword ? 'text' : 'password'} 
@@ -219,9 +219,9 @@ const RegisterPage = ({ onRegister }) => {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="confirmClave" className="text-xs font-bold text-slate-600 uppercase ml-1 tracking-wider">Verificar</Label>
+                  <Label htmlFor="confirmClave" className="text-xs font-bold text-slate-600 ml-1">Verificar</Label>
                   <div className="relative group">
-                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-[#199b4d] transition-colors" />
+                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-[#15803f] transition-colors" />
                     <Input 
                       id="confirmClave" 
                       type={showPassword ? 'text' : 'password'} 
@@ -237,7 +237,7 @@ const RegisterPage = ({ onRegister }) => {
               <motion.div whileTap={{ scale: 0.98 }} className="pt-4">
                 <Button 
                   type="submit" 
-                  className="w-full h-12 bg-[#199b4d] hover:bg-[#147a3d] text-white rounded-xl font-bold uppercase text-sm tracking-widest shadow-lg shadow-emerald-600/25 transition-all active:scale-95"
+                  className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-lg transition-all active:scale-95"
                   disabled={isLoading}
                 >
                   {isLoading ? (
@@ -258,14 +258,14 @@ const RegisterPage = ({ onRegister }) => {
             <div className="text-center mt-10">
               <p className="text-slate-500 text-xs font-medium">
                 ¿Ya tienes una cuenta?{' '}
-                <Link to="/login" className="text-[#199b4d] hover:text-[#147a3d] transition-colors font-bold underline underline-offset-4">
+                <Link to="/login" className="text-emerald-600 hover:text-emerald-700 transition-colors font-bold underline underline-offset-4">
                   Inicia Sesión aquí
                 </Link>
               </p>
             </div>
           </motion.div>
           
-          <div className="mt-8 flex items-center justify-center gap-4 text-[9px] text-slate-400 font-bold uppercase tracking-[0.3em]">
+          <div className="mt-8 flex items-center justify-center gap-4 text-xs text-slate-400 font-medium">
              <span>VSV IDENTITY</span>
              <div className="w-1 h-1 bg-slate-300 rounded-full" />
              <span>PERSONAL ACCOUNT</span>

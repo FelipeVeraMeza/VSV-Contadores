@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { utils, writeFile } from 'xlsx';
 import { Loader2, FileWarning, CheckCircle2, AlertTriangle, Download, Search, ArrowUpDown } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { leerReporte } from '@/services/reporteriaService';
@@ -43,7 +42,7 @@ export const useReporte = (ruta, empresaId, rango, extra = {}) => {
 export const Cargando = ({ texto = 'Armando el reporte…' }) => (
   <div className="h-64 flex flex-col items-center justify-center text-slate-400">
     <Loader2 className="h-10 w-10 animate-spin mb-4 text-emerald-600 opacity-50" />
-    <p className="text-[10px] font-black uppercase tracking-[0.3em]">{texto}</p>
+    <p className="text-xs font-semibold">{texto}</p>
   </div>
 );
 
@@ -57,18 +56,18 @@ export const ErrorReporte = ({ error }) => (
 export const Vacio = ({ titulo = 'Sin datos', texto }) => (
   <div className="py-14 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50 rounded-xl border border-[#efe8dd]">
     <FileWarning className="h-10 w-10 mb-3 opacity-30" />
-    <h4 className="text-xs font-black uppercase text-slate-600">{titulo}</h4>
+    <h4 className="text-xs font-semibold text-slate-600">{titulo}</h4>
     {texto && <p className="text-xs mt-2 max-w-md leading-relaxed">{texto}</p>}
   </div>
 );
 
 export const Kpi = ({ label, valor, sub, tono = 'slate' }) => {
-  const tonos = { slate: 'text-slate-900', verde: 'text-emerald-700', rojo: 'text-red-600', ambar: 'text-amber-700', violeta: 'text-violet-700' };
+  const tonos = { slate: 'text-slate-900', verde: 'text-emerald-700', rojo: 'text-red-600', ambar: 'text-amber-700', violeta: 'text-emerald-700' };
   return (
     <div className="bg-white rounded-xl border border-[#efe8dd] p-4 shadow-sm min-w-0">
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 truncate">{label}</p>
-      <p className={`text-xl font-black mt-1 tabular-nums truncate ${tonos[tono] || tonos.slate}`}>{valor}</p>
-      {sub && <p className="text-[11px] text-slate-500 mt-1 truncate">{sub}</p>}
+      <p className="text-xs font-medium text-slate-500 truncate">{label}</p>
+      <p className={`text-xl font-semibold mt-1 tabular-nums truncate ${tonos[tono] || tonos.slate}`}>{valor}</p>
+      {sub && <p className="text-xs text-slate-500 mt-1 truncate">{sub}</p>}
     </div>
   );
 };
@@ -78,8 +77,8 @@ export const Panel = ({ titulo, subtitulo, acciones, children, className = '' })
     {(titulo || acciones) && (
       <header className="px-4 py-3 border-b border-[#efe8dd] bg-slate-50 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-slate-900 font-black uppercase tracking-widest text-xs">{titulo}</h3>
-          {subtitulo && <p className="text-[11px] text-slate-500 mt-0.5">{subtitulo}</p>}
+          <h3 className="text-slate-900 font-semibold text-xs">{titulo}</h3>
+          {subtitulo && <p className="text-xs text-slate-500 mt-0.5">{subtitulo}</p>}
         </div>
         {acciones && <div className="flex flex-wrap items-center gap-2">{acciones}</div>}
       </header>
@@ -97,7 +96,7 @@ export const CuadreMayor = ({ cuadre, explicacion }) => {
   const ok = cuadre.cuadra;
   return (
     <div className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center gap-3 text-xs ${ok ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
-      <div className={`flex items-center gap-2 font-black uppercase tracking-widest text-[10px] ${ok ? 'text-emerald-700' : 'text-amber-800'}`}>
+      <div className={`flex items-center gap-2 font-semibold text-xs ${ok ? 'text-emerald-700' : 'text-amber-800'}`}>
         {ok ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
         {ok ? 'Cuadra con el Mayor' : 'No cuadra con el Mayor'}
       </div>
@@ -117,7 +116,9 @@ export const CuadreMayor = ({ cuadre, explicacion }) => {
 };
 
 /** Descarga un .xlsx. hojas: [{ nombre, filas: [{ Columna: valor }] }] */
-export const exportarExcel = (archivo, hojas) => {
+export const exportarExcel = async (archivo, hojas) => {
+  // La librería de Excel pesa 430 KB: se baja recién al exportar.
+  const { utils, writeFile } = await import('xlsx');
   const wb = utils.book_new();
   const usados = new Set();
   for (const h of hojas) {
@@ -134,14 +135,14 @@ export const exportarExcel = (archivo, hojas) => {
 
 export const BotonExcel = ({ onClick, disabled }) => (
   <button type="button" onClick={onClick} disabled={disabled}
-    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border border-[#efe8dd] bg-white text-slate-600 hover:text-emerald-700 hover:border-emerald-300 disabled:opacity-40">
+    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#efe8dd] bg-white text-slate-600 hover:text-emerald-700 hover:border-emerald-300 disabled:opacity-40">
     <Download className="h-3.5 w-3.5" /> Excel
   </button>
 );
 
 export const BotonPrimario = ({ children, ...p }) => (
   <button type="button" {...p}
-    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest bg-gradient-to-r from-emerald-600 to-green-600 text-white shadow-sm hover:opacity-90 disabled:opacity-40">
+    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white shadow-sm hover:opacity-90 disabled:opacity-40">
     {children}
   </button>
 );
@@ -186,12 +187,12 @@ export const Tabla = ({ columnas, filas, totalLabel = 'Totales', vacio = 'Sin re
   const alinear = (c) => (c.align === 'right' ? 'text-right' : c.align === 'center' ? 'text-center' : 'text-left');
   return (
     <div className={`overflow-x-auto ${maxAlto ? 'overflow-y-auto' : ''}`} style={maxAlto ? { maxHeight: maxAlto } : undefined}>
-      <table className="w-full text-xs" style={{ minWidth }}>
-        <thead className="bg-slate-50 border-b border-[#efe8dd] text-[10px] uppercase tracking-widest font-black text-slate-500 sticky top-0 z-10">
+      <table className="fija-primera w-full text-xs" style={{ minWidth }}>
+        <thead className="bg-slate-50 border-b border-[#efe8dd] text-xs font-medium text-slate-500 sticky top-0 z-10">
           <tr>
             {columnas.map((c) => (
               <th key={c.key} className={`px-3 py-3 ${alinear(c)} whitespace-nowrap`}>
-                <button type="button" className="inline-flex items-center gap-1 hover:text-slate-900 uppercase"
+                <button type="button" className="inline-flex items-center gap-1 hover:text-slate-900"
                   onClick={() => setOrden((o) => ({ key: c.key, dir: o?.key === c.key && o.dir === 'desc' ? 'asc' : 'desc' }))}>
                   {c.label}{orden?.key === c.key && <ArrowUpDown className="h-3 w-3" />}
                 </button>
@@ -216,7 +217,7 @@ export const Tabla = ({ columnas, filas, totalLabel = 'Totales', vacio = 'Sin re
           ))}
         </tbody>
         {hayTotales && ordenadas.length > 0 && (
-          <tfoot className="bg-slate-50 border-t-2 border-[#efe8dd] font-black text-slate-900">
+          <tfoot className="bg-slate-50 border-t-2 border-[#efe8dd] font-semibold text-slate-900">
             <tr>
               {columnas.map((c, i) => {
                 let v = '';
@@ -239,9 +240,9 @@ export const Tabla = ({ columnas, filas, totalLabel = 'Totales', vacio = 'Sin re
 /** Campo de formulario sencillo para los diálogos de registro. */
 export const Campo = ({ label, children, ayuda }) => (
   <label className="block">
-    <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">{label}</span>
+    <span className="text-xs font-medium text-slate-500">{label}</span>
     <div className="mt-1">{children}</div>
-    {ayuda && <span className="text-[11px] text-slate-400">{ayuda}</span>}
+    {ayuda && <span className="text-xs text-slate-400">{ayuda}</span>}
   </label>
 );
 
@@ -252,7 +253,7 @@ export const Pestanas = ({ opciones, valor, onChange }) => (
   <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-lg">
     {opciones.map((o) => (
       <button key={o.id} type="button" onClick={() => onChange(o.id)}
-        className={`px-3 py-1.5 rounded-md text-[10px] font-black uppercase tracking-widest transition-colors ${valor === o.id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>
+        className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${valor === o.id ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>
         {o.label}{o.n !== undefined && <span className="ml-1.5 text-slate-400">{o.n}</span>}
       </button>
     ))}

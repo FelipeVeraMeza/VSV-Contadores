@@ -71,8 +71,8 @@ const SelectorPersonas = ({
                 <div className="flex flex-wrap gap-1 mb-1.5">
                     {elegidos.map(u => (
                         <span key={u.id}
-                            className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md pl-1 pr-0.5 py-0.5 text-[10px] font-semibold">
-                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white text-[7px] font-black flex items-center justify-center">
+                            className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md pl-1 pr-0.5 py-0.5 text-xs font-semibold">
+                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center">
                                 {iniciales(u.nombre)}
                             </span>
                             {u.nombre}
@@ -110,7 +110,7 @@ const SelectorPersonas = ({
                     )}
                     <div className="max-h-52 overflow-y-auto">
                         {filtrados.length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic text-center py-4">
+                            <p className="text-xs text-slate-400 italic text-center py-4">
                                 {busca ? 'Nadie con ese nombre.' : 'No hay personas.'}
                             </p>
                         ) : filtrados.map(u => {
@@ -125,7 +125,7 @@ const SelectorPersonas = ({
                                         puesto ? 'bg-emerald-600 border-emerald-600' : 'bg-white border-slate-300'}`}>
                                         {puesto && <Check size={9} className="text-white" strokeWidth={3.5} />}
                                     </span>
-                                    <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 text-[8px] font-black flex items-center justify-center shrink-0">
+                                    <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-500 text-xs font-medium flex items-center justify-center shrink-0">
                                         {iniciales(u.nombre)}
                                     </span>
                                     <span className="text-xs text-slate-700 truncate">{u.nombre}</span>

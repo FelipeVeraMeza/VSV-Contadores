@@ -769,7 +769,7 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             console.log(`   Hay que registrarla a mano o el cliente no aparecerá debiendo.`);
             estadoFacturaManual.avisoCobro =
                 `La factura ${folio} se emitió, pero no se pudo registrar el cobro. `
-                + `Revísalo en Cobro del Mes.`;
+                + `Revísalo en Cobranza.`;
         }
 
         // =======================================================================
@@ -850,10 +850,10 @@ export async function emitirFacturaPuppeteer(datos, credSii = credencialesDelSis
             }
         } catch (errCorreo) {
             console.log(`⚠️ La factura ${folio} SE EMITIÓ, pero el correo falló: ${errCorreo.message}`);
-            console.log(`   Se puede reenviar desde Correo Masivo con el folio ${folio}.`);
+            console.log(`   Se puede reenviar desde Cobranza → Herramientas → «Enviar por folio» con el folio ${folio}.`);
             estadoFacturaManual.avisoCorreo =
                 `La factura ${folio} se emitió correctamente, pero no se pudo enviar el correo. `
-                + `Reenvíala desde Correo Masivo con el folio ${folio}.`;
+                + `Reenvíala desde Cobranza → Herramientas → «Enviar por folio» con el folio ${folio}.`;
         }
 
         return { ok: true, folio, correoEnviado, rutaPdf, fileName: `Factura_${folio}.pdf` };

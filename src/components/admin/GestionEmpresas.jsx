@@ -86,7 +86,7 @@ export default function GestionEmpresas() {
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs text-slate-500">
           <span>{isLoading ? 'Cargando…' : `${total} empresa${total === 1 ? '' : 's'}${incompletas ? ' con datos incompletos (sin giro o sin correo)' : ''}`}</span>
         </div>
-        <div className={`hidden md:grid ${COLUMNAS} gap-x-4 border-b border-slate-100 px-4 py-2 text-[11px] text-slate-400`}>
+        <div className={`hidden md:grid ${COLUMNAS} gap-x-4 border-b border-slate-100 px-4 py-2 text-xs text-slate-400`}>
           <span>Razón social</span><span>RUT</span><span>Correo</span><span>Comuna</span><span>Estado</span>
         </div>
         {isLoading && <div className="flex justify-center py-10 text-slate-400"><Loader2 className="animate-spin" /></div>}
@@ -98,7 +98,7 @@ export default function GestionEmpresas() {
             className={`grid w-full grid-cols-[minmax(0,1fr)_auto] ${COLUMNAS} items-center gap-x-4 gap-y-0.5 border-b border-slate-100 px-4 py-2 text-left last:border-0 hover:bg-slate-50/70`}>
             <span className="min-w-0">
               <span className="block truncate text-[13px] text-slate-900">{c.razonSocial}</span>
-              <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
                 <span className="truncate">{c.giro || <span className="text-slate-400">Sin giro</span>}</span>
                 {c.faltan?.length > 0 && <Chip tono="amber">falta {c.faltan.join(' y ')}</Chip>}
               </span>

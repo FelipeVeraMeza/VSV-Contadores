@@ -65,7 +65,7 @@ export const ModalIniciarSii = ({ elegidas, periodo, onConfirmar, onCerrar, carg
 const ETAPA = {
     en_cola: { t: 'En cola', i: Clock, c: 'text-slate-400' },
     extrayendo: { t: 'Extrayendo', i: Loader2, c: 'text-sky-700', gira: true },
-    sii: { t: 'En el SII', i: Loader2, c: 'text-indigo-700', gira: true },
+    sii: { t: 'En el SII', i: Loader2, c: 'text-sky-700', gira: true },
     listo: { t: 'Listo', i: CheckCircle2, c: 'text-emerald-700' },
     error: { t: 'Error', i: AlertCircle, c: 'text-red-700' },
 };

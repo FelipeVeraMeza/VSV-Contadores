@@ -22,7 +22,7 @@ import {
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[16px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
-const BOTON = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#199b4d] px-5 py-3 text-[15px] font-semibold text-white hover:bg-[#158240] disabled:opacity-50';
+const BOTON = 'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#15803f] px-5 py-3 text-[15px] font-semibold text-white hover:bg-[#126535] disabled:opacity-50';
 const TARJETA = 'rounded-2xl border border-[#e8e2d6] bg-white p-5';
 const ENLACE = 'text-[14px] text-slate-600 underline underline-offset-2';
 const FALTAN = 'Faltan datos por completar. Los marcamos en rojo.';
@@ -111,7 +111,7 @@ const Campo = ({ id, label, ayuda, error, children }) => {
           <button ref={icono} type="button" aria-label={`Ayuda: ${label}`} aria-expanded={abierta}
             onMouseEnter={() => setEncima(true)} onMouseLeave={() => setEncima(false)}
             onClick={() => setFija((v) => !v)} onBlur={() => { setFija(false); setEncima(false); }}
-            className="-m-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[#199b4d] focus:text-[#199b4d] focus:outline-none">
+            className="-m-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[#15803f] focus:text-[#15803f] focus:outline-none">
             <Info size={17} aria-hidden />
           </button>
         )}
@@ -140,7 +140,7 @@ const Conocido = ({ label, valor, abierto, onCambiar, onDejar, children }) => (a
   </div>
 ) : (
   <div className="flex items-center gap-3 rounded-xl border border-[#199b4d]/25 bg-[#199b4d]/5 px-3 py-2.5">
-    <CheckCircle2 size={20} className="shrink-0 text-[#199b4d]" aria-hidden />
+    <CheckCircle2 size={20} className="shrink-0 text-[#15803f]" aria-hidden />
     <div className="min-w-0 flex-1">
       <p className="text-[13px] text-slate-600">{label}</p>
       <p className="break-words text-[15px] font-medium text-slate-900">{valor}</p>
@@ -633,7 +633,7 @@ export default function FormularioRenta() {
 
         {listo && (
           <div className={`text-center ${TARJETA}`} role="status">
-            <CheckCircle2 className="mx-auto mb-3 mt-3 h-12 w-12 text-[#199b4d]" />
+            <CheckCircle2 className="mx-auto mb-3 mt-3 h-12 w-12 text-[#15803f]" />
             <h2 className="text-xl font-semibold">Recibimos tus respuestas</h2>
             {seleccion.length > 1 && <p className="mt-1 text-[15px] text-slate-600">{seleccion.map((a) => `Renta ${a - 1}`).join(', ')}</p>}
             <p className="mt-2 text-[15px] text-slate-600">

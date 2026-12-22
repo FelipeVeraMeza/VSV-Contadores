@@ -64,11 +64,11 @@ const COL_SERV = 'md:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem_2rem]';
 // Panel comercial. Antes el catálogo usaba los de Administración (negro para
 // crear, verde esmeralda para guardar) y se veía como otra aplicación.
 const BTN = {
-  primario: 'inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg text-[13px] font-medium bg-[#199b4d] text-white shadow-sm hover:bg-[#147f3f] transition-colors whitespace-nowrap',
-  guardar: 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium bg-[#199b4d] text-white hover:bg-[#147f3f] transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap',
+  primario: 'inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg text-[13px] font-medium bg-emerald-600 text-white shadow-sm hover:bg-[#126535] transition-colors whitespace-nowrap',
+  guardar: 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium bg-emerald-600 text-white hover:bg-[#126535] transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap',
   secundario: 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium border border-[#e8e2d6] bg-white text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap',
 };
-const TH = 'text-[11px] font-medium uppercase tracking-[0.06em] text-slate-500';
+const TH = 'text-xs font-medium text-slate-500';
 const BORDE = 'border-[#e8e0d2]';
 const icono = 'inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 disabled:pointer-events-none';
 
@@ -106,13 +106,13 @@ function FormPlan({ plan, onCancelar, onGuardado }) {
   const teclas = (e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') onCancelar(); };
   return (
     <div className="grid gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-3 sm:grid-cols-[minmax(0,1.4fr)_9rem_9rem_auto] sm:items-end">
-      <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Nombre del plan</span>
+      <label className="block"><span className="mb-1 block text-xs text-slate-500">Nombre del plan</span>
         <input autoFocus value={nombre} onChange={(e) => setNombre(e.target.value.slice(0, 50))} onKeyDown={teclas} className={inputCls} placeholder="Ej: EMPRENDEDOR" /></label>
-      <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Se cobra</span>
+      <label className="block"><span className="mb-1 block text-xs text-slate-500">Se cobra</span>
         <select value={periodicidad} onChange={(e) => setPeriodicidad(e.target.value)} className={inputCls}>
           {PERIODICIDADES.map((p) => <option key={p.valor} value={p.valor}>{p.label}</option>)}
         </select></label>
-      <label className="block"><span className="mb-1 block text-[11px] text-slate-500" title="Se cobra cuando el plan no tiene tramos">Precio base neto</span>
+      <label className="block"><span className="mb-1 block text-xs text-slate-500" title="Se cobra cuando el plan no tiene tramos">Precio base neto</span>
         <input inputMode="numeric" value={precio} onChange={(e) => setPrecio(montoEnCampo(e.target.value))} onKeyDown={teclas} className={`${inputCls} text-right tabular-nums`} placeholder="0" /></label>
       <span className="flex gap-1.5">
         <button onClick={onCancelar} className={BTN.secundario}>Cancelar</button>
@@ -174,7 +174,7 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
           </div>
           {tramos.map((t, i) => (
             <div key={t.id || i} className={`grid ${COL_TRAMO} items-center gap-x-3 border-b border-slate-50 px-3 py-1.5 text-[13px] last:border-0 ${fondo(i)}`}>
-              <span className="tabular-nums text-[11px] text-slate-400">{i + 1}</span>
+              <span className="tabular-nums text-xs text-slate-400">{i + 1}</span>
               <span className="truncate tabular-nums text-slate-700" title={`${pesos(t.min)} a ${pesos(t.max)}`}>
                 {Number(t.min) === 0 ? `Hasta ${montoCorto(t.max)}` : `${montoCorto(t.min)} a ${montoCorto(t.max)}`}
               </span>
@@ -194,12 +194,12 @@ function Escalera({ plan, puedeEditar, onGuardado }) {
             </div>
             {filas.map((f, i) => (
               <div key={i} className={`grid ${COL_TRAMO_EDIT} items-center gap-x-2 border-b border-slate-50 px-3 py-1.5 last:border-0 ${fondo(i)}`}>
-                <span className="tabular-nums text-[11px] text-slate-400">{i + 1}</span>
+                <span className="tabular-nums text-xs text-slate-400">{i + 1}</span>
                 <input inputMode="numeric" value={f.min} onChange={(e) => set(i, 'min', montoEnCampo(e.target.value))} className={`${inputCls} text-right tabular-nums`} aria-label={`Desde, tramo ${i + 1}`} />
                 <input inputMode="numeric" value={f.max} onChange={(e) => set(i, 'max', montoEnCampo(e.target.value))} className={`${inputCls} text-right tabular-nums`} aria-label={`Hasta, tramo ${i + 1}`} />
                 <span>
                   <input inputMode="numeric" value={f.precioNeto} onChange={(e) => set(i, 'precioNeto', montoEnCampo(e.target.value))} className={`${inputCls} text-right tabular-nums`} aria-label={`Precio, tramo ${i + 1}`} />
-                  <span className="block text-right text-[11px] text-slate-400">{pesos(conIva(leerMonto(f.precioNeto)))} c/IVA</span>
+                  <span className="block text-right text-xs text-slate-400">{pesos(conIva(leerMonto(f.precioNeto)))} c/IVA</span>
                 </span>
                 <input inputMode="numeric" value={f.rrhhGratis} onChange={(e) => set(i, 'rrhhGratis', e.target.value.replace(/\D/g, '').slice(0, 3))} className={`${inputCls} text-right tabular-nums`} aria-label={`RRHH incluidos, tramo ${i + 1}`} />
                 <button onClick={() => setFilas((p) => p.filter((_, j) => j !== i))} className={`${icono} hover:text-rose-600`} title="Quitar este tramo" aria-label="Quitar tramo"><Trash2 size={13} /></button>
@@ -335,13 +335,13 @@ function FormServicio({ servicio, categorias, onCancelar, onGuardado }) {
   const teclas = (e) => { if (e.key === 'Escape') onCancelar(); };
   return (
     <div className="grid gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem]" onKeyDown={teclas}>
-      <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Nombre</span>
+      <label className="block"><span className="mb-1 block text-xs text-slate-500">Nombre</span>
         <input autoFocus value={f.nombre} onChange={(e) => setF((p) => ({ ...p, nombre: e.target.value.slice(0, 150) }))} onKeyDown={(e) => { if (e.key === 'Enter') guardar(); }} className={inputCls} /></label>
-      <label className="block"><span className="mb-1 block text-[11px] text-slate-500">Categoría</span>
+      <label className="block"><span className="mb-1 block text-xs text-slate-500">Categoría</span>
         <select value={f.categoria} onChange={(e) => setF((p) => ({ ...p, categoria: e.target.value }))} className={inputCls}>
           {categorias.map((c) => <option key={c}>{c}</option>)}
         </select></label>
-      <label className="block sm:col-span-2"><span className="mb-1 block text-[11px] text-slate-500">Descripción (qué incluye)</span>
+      <label className="block sm:col-span-2"><span className="mb-1 block text-xs text-slate-500">Descripción (qué incluye)</span>
         <input value={f.descripcion} onChange={(e) => setF((p) => ({ ...p, descripcion: e.target.value.slice(0, 300) }))} className={inputCls} placeholder="Ej: Declaración mensual del F29 y pago del IVA" /></label>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <label className="flex items-center gap-2 text-[13px] text-slate-700">
@@ -480,7 +480,7 @@ export default function CatalogoPanel() {
           selector que Activos / De baja. */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="min-w-0">
-          <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Catálogo</h1>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Catálogo</h1>
           <p className="mt-0.5 text-[13px] text-slate-500">Planes y servicios que ofrece la oficina. Los precios son netos: la factura les suma IVA.</p>
         </div>
         {puedeEditar && !creando && (

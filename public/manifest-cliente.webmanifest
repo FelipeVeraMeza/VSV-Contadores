@@ -1,0 +1,17 @@
+{
+  "id": "/octopus/cliente",
+  "name": "Simple Pyme",
+  "short_name": "Simple Pyme",
+  "description": "Tus facturas, tus compras y ventas y tu contador, en un solo lugar.",
+  "lang": "es-CL",
+  "start_url": "/octopus/dashboard",
+  "scope": "/octopus/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/octopus/simplepyme-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/octopus/simplepyme-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

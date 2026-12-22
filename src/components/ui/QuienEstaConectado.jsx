@@ -93,17 +93,17 @@ const QuienEstaConectado = () => {
                 <Users size={19} />
                 <span className="flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    <span className="text-[11px] font-black text-slate-600 tabular-nums">{enLinea}</span>
+                    <span className="text-xs font-semibold text-slate-600 tabular-nums">{enLinea}</span>
                 </span>
             </button>
 
             {abierta && (
-                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-white border border-[#efe8dd] rounded-2xl shadow-2xl z-50 overflow-hidden">
+                <div className="fixed inset-x-3 top-[calc(3.75rem+var(--sa-arriba))] md:absolute md:inset-x-auto md:right-0 md:top-auto md:mt-2 md:w-64 bg-white border border-[#efe8dd] rounded-2xl shadow-2xl z-50 overflow-hidden">
                     <div className="px-4 py-2.5 border-b border-[#efe8dd]">
-                        <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">
+                        <span className="text-xs font-semibold text-slate-600">
                             Conectados {enLinea > 0 && <span className="text-emerald-600">({enLinea})</span>}
                         </span>
-                        <p className="text-[9px] text-slate-400 mt-0.5">Solo tu organización</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Solo tu organización</p>
                     </div>
 
                     <div className="max-h-72 overflow-y-auto">
@@ -111,7 +111,7 @@ const QuienEstaConectado = () => {
                             <div key={g.id}
                                 className="flex items-center gap-2.5 px-4 py-2 border-b border-[#f5f0e8] last:border-0">
                                 <span className="relative shrink-0">
-                                    <span className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 text-[9px] font-black flex items-center justify-center">
+                                    <span className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 text-xs font-medium flex items-center justify-center">
                                         {iniciales(g.nombre)}
                                     </span>
                                     {/* El punto va sobre la inicial, como en cualquier
@@ -120,16 +120,16 @@ const QuienEstaConectado = () => {
                                         g.estado === 'en_linea' ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                    <span className="block text-[11px] font-bold text-slate-800 truncate">
+                                    <span className="block text-xs font-bold text-slate-800 truncate">
                                         {g.nombre}{g.soyYo && <span className="text-slate-400 font-normal"> · tú</span>}
                                     </span>
-                                    <span className="block text-[9px] text-slate-400">
+                                    <span className="block text-xs text-slate-400">
                                         {g.estado === 'en_linea' ? 'En línea' : `Inactivo · ${haceCuanto(g.minutos)}`}
                                     </span>
                                 </span>
                                 {/* Dos sesiones = dos dispositivos abiertos, no dos personas. */}
                                 {g.sesiones > 1 && (
-                                    <span className="text-[9px] text-slate-300 shrink-0" title={`${g.sesiones} dispositivos`}>
+                                    <span className="text-xs text-slate-300 shrink-0" title={`${g.sesiones} dispositivos`}>
                                         {g.sesiones}
                                     </span>
                                 )}

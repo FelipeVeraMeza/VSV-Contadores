@@ -26,7 +26,7 @@ const Tablero = ({ puedeIva, puedePrevired }) => {
         <div className="h-full flex flex-col gap-4 min-h-0">
             <Encabezado icono={LayoutDashboard} titulo="Declaraciones" derecha={<MenuMes periodo={periodo} onChange={setPeriodo} />} />
             <div className="flex-1 min-h-0 overflow-y-auto pb-20">
-                <div className={`grid gap-6 items-start ${puedeIva && puedePrevired ? 'lg:grid-cols-2' : 'max-w-3xl'}`}>
+                <div className={`grid grid-cols-1 gap-6 items-start ${puedeIva && puedePrevired ? 'lg:grid-cols-2' : 'max-w-3xl'}`}>
                     {puedeIva && <IvaMensual resumen />}
                     {puedePrevired && <PreviredMensual resumen />}
                 </div>

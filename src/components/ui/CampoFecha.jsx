@@ -112,8 +112,8 @@ const CampoFecha = ({ label, value, min, max, onChange, onListo, abrirRef }) => 
   });
 
   return (
-    <div className="group relative flex flex-col">
-      <span className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-400 group-focus-within:text-blue-600 transition-colors mb-0.5">
+    <div className="group relative flex flex-col min-w-0">
+      <span className="text-xs font-medium text-slate-400 group-focus-within:text-emerald-700 transition-colors mb-0.5">
         {label}
       </span>
       <div className="flex items-center gap-1">
@@ -123,12 +123,12 @@ const CampoFecha = ({ label, value, min, max, onChange, onListo, abrirRef }) => 
           onBlur={confirmar}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmar(); e.currentTarget.blur(); } }}
           aria-label={`${label} (se puede escribir)`}
-          className={`bg-transparent text-[13px] font-bold focus:outline-none w-[92px] tracking-tight tabular-nums ${
+          className={`bg-transparent text-[13px] font-bold focus:outline-none w-full min-w-0 md:w-[92px] tracking-tight tabular-nums ${
             aviso ? 'text-red-600' : 'text-slate-700'}`}
         />
         {/* El ícono con el input nativo transparente encima: un solo blanco
             para el clic, sin depender de showPicker(). */}
-        <span className="relative inline-flex items-center justify-center h-6 w-6 rounded-md text-slate-300 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+        <span className="relative inline-flex items-center justify-center h-6 w-6 shrink-0 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
               onClick={abrirCalendario} title="Elegir en el calendario">
           <CalendarRange className="h-3.5 w-3.5 pointer-events-none" />
           <input
@@ -147,7 +147,7 @@ const CampoFecha = ({ label, value, min, max, onChange, onListo, abrirRef }) => 
         </span>
       </div>
       {aviso && (
-        <span className="absolute top-full left-0 mt-0.5 text-[8px] font-bold text-red-600 whitespace-nowrap z-10">
+        <span className="absolute top-full left-0 mt-0.5 text-xs font-bold text-red-600 whitespace-nowrap z-10">
           {aviso}
         </span>
       )}

@@ -54,7 +54,7 @@ export const SelectorPlantillas = ({ plantillas, elegida, onElegir, onAdministra
     if (!plantillas.length) {
         return (
             <button type="button" onClick={onAdministrar}
-                className="w-full flex items-center justify-center gap-1.5 border border-dashed border-[#efe8dd] rounded-lg py-2 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-600 hover:border-emerald-500/50">
+                className="w-full flex items-center justify-center gap-1.5 border border-dashed border-[#efe8dd] rounded-lg py-2 text-xs font-semibold text-slate-400 hover:text-emerald-600 hover:border-emerald-500/50">
                 <LayoutTemplate size={13} /> Crear una plantilla
             </button>
         );
@@ -62,9 +62,9 @@ export const SelectorPlantillas = ({ plantillas, elegida, onElegir, onAdministra
     return (
         <div>
             <div className="flex items-center justify-between mb-1">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Empezar desde una plantilla</span>
+                <span className="text-xs font-medium text-slate-400">Empezar desde una plantilla</span>
                 <button type="button" onClick={onAdministrar}
-                    className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-600">
+                    className="text-xs font-semibold text-slate-400 hover:text-emerald-600">
                     Administrar
                 </button>
             </div>
@@ -73,9 +73,9 @@ export const SelectorPlantillas = ({ plantillas, elegida, onElegir, onAdministra
                     <button type="button" key={p.id}
                         onClick={() => onElegir(elegida?.id === p.id ? null : p)}
                         title={p.descripcion || `${p.pasos.length} subtareas · ${plazoTexto(p.diasPlazo)}`}
-                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors flex items-center gap-1 ${
+                        className={`text-xs font-bold px-2 py-1 rounded-lg border transition-colors flex items-center gap-1 ${
                             elegida?.id === p.id
-                                ? 'bg-emerald-600 border-emerald-500 text-white'
+                                ? 'bg-slate-900 border-slate-900 text-white'
                                 : 'bg-slate-50 border-[#efe8dd] text-slate-600 hover:border-emerald-500/50'}`}>
                         {elegida?.id === p.id && <Check size={10} />}
                         {p.nombre}
@@ -88,7 +88,7 @@ export const SelectorPlantillas = ({ plantillas, elegida, onElegir, onAdministra
                 ))}
             </div>
             {elegida && (
-                <p className="text-[10px] text-slate-500 mt-1.5 bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-2 py-1.5">
+                <p className="text-xs text-slate-500 mt-1.5 bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-2 py-1.5">
                     Se crearán <b>{elegida.pasos.length} subtareas</b> y la entrega queda {plazoTexto(elegida.diasPlazo)}.
                     Puedes cambiar todo abajo antes de crear.
                 </p>
@@ -198,12 +198,12 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
                 que todas las tareas salieran con el nombre de la plantilla. Son
                 dos cosas distintas y ahora se ven separadas. */}
             <label className="block">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                <span className="text-xs font-medium text-slate-400">
                     Título de la tarea que se crea
                 </span>
                 <input className={inp} placeholder="Se escribe al usarla (ej: Alta de — nombre del cliente)"
                     value={f.titulo} onChange={set('titulo')} />
-                <span className="text-[9px] text-slate-400 block mt-0.5">
+                <span className="text-xs text-slate-400 block mt-0.5">
                     Déjalo vacío para escribirlo cada vez. Así dos tareas de la misma
                     plantilla no quedan con el mismo nombre.
                 </span>
@@ -215,7 +215,7 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
 
             <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Prioridad</span>
+                    <span className="text-xs font-medium text-slate-400">Prioridad</span>
                     <select className={`${inp} cursor-pointer`} value={f.prioridad} onChange={set('prioridad')}>
                         <option value="critica">Crítica</option>
                         <option value="alta">Alta</option>
@@ -224,19 +224,19 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
                     </select>
                 </label>
                 <label className="block">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Plazo (días)</span>
+                    <span className="text-xs font-medium text-slate-400">Plazo (días)</span>
                     <input type="number" min="0" className={inp} placeholder="Sin fecha"
                         value={f.diasPlazo} onChange={set('diasPlazo')} />
                 </label>
                 <label className="block">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Proyecto</span>
+                    <span className="text-xs font-medium text-slate-400">Proyecto</span>
                     <select className={`${inp} cursor-pointer`} value={f.proyectoId} onChange={set('proyectoId')}>
                         <option value="">— Sin proyecto —</option>
                         {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                     </select>
                 </label>
                 <label className="block">
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Responsable sugerido</span>
+                    <span className="text-xs font-medium text-slate-400">Responsable sugerido</span>
                     <select className={`${inp} cursor-pointer`} value={f.responsableId} onChange={set('responsableId')}>
                         <option value="">— Se elige al usarla —</option>
                         {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
@@ -246,7 +246,7 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
 
             {/* Los pasos son las subtareas que se crearán. */}
             <div>
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1 mb-1">
+                <span className="text-xs font-medium text-slate-400 flex items-center gap-1 mb-1">
                     <ListChecks size={11} /> Pasos ({pasos.length})
                 </span>
                 <div className="space-y-1 mb-1.5">
@@ -269,7 +269,7 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
                                 ${arrastrando === i ? 'opacity-40' : ''}`}
                         >
                             <GripVertical size={11} className="text-slate-300 shrink-0" />
-                            <span className="text-[9px] font-black text-slate-300 tabular-nums w-4">{i + 1}</span>
+                            <span className="text-xs font-semibold text-slate-300 tabular-nums w-4">{i + 1}</span>
                             {/* EL PASO SE ESCRIBE ENCIMA, no hay que borrarlo y rehacerlo.
                                 Antes era un texto fijo: para arreglar una falta de
                                 ortografía en el paso 12 de 18 había que quitarlo y
@@ -310,12 +310,12 @@ const FormPlantilla = ({ inicial, proyectos, usuarios, onGuardado, onCancelar })
 
             <div className="flex gap-2 pt-1">
                 <button onClick={guardar} disabled={guardando}
-                    className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-9 text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-9 text-xs font-semibold flex items-center justify-center gap-2">
                     {guardando ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                     {inicial ? 'Guardar cambios' : 'Crear plantilla'}
                 </button>
                 <button onClick={onCancelar}
-                    className="px-4 rounded-lg border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
+                    className="px-4 rounded-lg border border-[#efe8dd] text-xs font-semibold text-slate-500 hover:text-slate-900">
                     Cancelar
                 </button>
             </div>
@@ -343,16 +343,16 @@ export const PlantillasModal = ({ plantillas, proyectos, usuarios, onClose, onCa
     };
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5 max-h-[90vh] overflow-y-auto"
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5 max-h-[90dvh] overflow-y-auto"
                 onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-1">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest flex items-center gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                         <LayoutTemplate size={16} className="text-emerald-600" /> Plantillas
                     </h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
                 </div>
-                <p className="text-[11px] text-slate-500 mb-4">
+                <p className="text-xs text-slate-500 mb-4">
                     Para el trabajo que se repite. Se guarda una vez con todos sus pasos y después se crea en un clic.
                 </p>
 
@@ -367,12 +367,12 @@ export const PlantillasModal = ({ plantillas, proyectos, usuarios, onClose, onCa
                 ) : (
                     <>
                         <button onClick={() => setEditando('nueva')}
-                            className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-9 text-[10px] font-black uppercase tracking-widest mb-3">
+                            className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-9 text-xs font-semibold mb-3">
                             <Plus size={13} /> Nueva plantilla
                         </button>
 
                         {plantillas.length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic text-center py-6">
+                            <p className="text-xs text-slate-400 italic text-center py-6">
                                 Todavía no hay plantillas.
                             </p>
                         ) : (
@@ -391,15 +391,15 @@ export const PlantillasModal = ({ plantillas, proyectos, usuarios, onClose, onCa
                                                     <ChevronDown size={12} className={`text-slate-400 shrink-0 transition-transform ${desplegada ? '' : '-rotate-90'}`} />
                                                     {p.nombre}
                                                 </p>
-                                                {p.descripcion && <p className="text-[10px] text-slate-400 truncate pl-4">{p.descripcion}</p>}
+                                                {p.descripcion && <p className="text-xs text-slate-400 truncate pl-4">{p.descripcion}</p>}
                                                 <div className="flex items-center gap-2 flex-wrap mt-1 pl-4">
-                                                    <span className="text-[9px] text-slate-500 flex items-center gap-0.5">
+                                                    <span className="text-xs text-slate-500 flex items-center gap-0.5">
                                                         <ListChecks size={9} /> {p.pasos.length} {p.pasos.length === 1 ? 'paso' : 'pasos'}
                                                     </span>
-                                                    <span className="text-[9px] text-slate-500">{plazoTexto(p.diasPlazo)}</span>
-                                                    {p.proyectoNombre && <span className="text-[9px] text-emerald-700 font-bold">● {p.proyectoNombre}</span>}
+                                                    <span className="text-xs text-slate-500">{plazoTexto(p.diasPlazo)}</span>
+                                                    {p.proyectoNombre && <span className="text-xs text-emerald-700 font-bold">● {p.proyectoNombre}</span>}
                                                     {p.vecesUsada > 0 && (
-                                                        <span className="text-[9px] text-slate-400">usada {p.vecesUsada} {p.vecesUsada === 1 ? 'vez' : 'veces'}</span>
+                                                        <span className="text-xs text-slate-400">usada {p.vecesUsada} {p.vecesUsada === 1 ? 'vez' : 'veces'}</span>
                                                     )}
                                                 </div>
                                             </button>
@@ -416,19 +416,19 @@ export const PlantillasModal = ({ plantillas, proyectos, usuarios, onClose, onCa
                                         {desplegada && (
                                             <div className="border-t border-[#efe8dd] px-3 py-2">
                                                 {p.pasos.length === 0 ? (
-                                                    <p className="text-[10px] text-slate-400 italic">Esta plantilla no tiene pasos.</p>
+                                                    <p className="text-xs text-slate-400 italic">Esta plantilla no tiene pasos.</p>
                                                 ) : (
                                                     <ol className="space-y-0.5">
                                                         {p.pasos.map((s, i) => (
-                                                            <li key={i} className="flex items-start gap-2 text-[11px] text-slate-600">
-                                                                <span className="text-[9px] font-black text-slate-300 tabular-nums w-4 shrink-0 pt-0.5">{i + 1}</span>
+                                                            <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
+                                                                <span className="text-xs font-semibold text-slate-300 tabular-nums w-4 shrink-0 pt-0.5">{i + 1}</span>
                                                                 <span className="flex-1">{s.titulo || s}</span>
                                                             </li>
                                                         ))}
                                                     </ol>
                                                 )}
                                                 <button onClick={() => setEditando(p)}
-                                                    className="mt-2 text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1">
+                                                    className="mt-2 text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1">
                                                     <Pencil size={10} /> Editar los pasos
                                                 </button>
                                             </div>

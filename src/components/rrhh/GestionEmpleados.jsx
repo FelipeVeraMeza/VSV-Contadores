@@ -11,7 +11,7 @@ import EditarEmpleadoModal from '@/components/rrhh/modals/EditarEmpleadoModal';
 
 const iniciales = (n = '') => n.trim().split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase() || '—';
 const colorAvatar = (s = '') => {
-    const cols = ['from-blue-500 to-cyan-500', 'from-violet-500 to-purple-500', 'from-emerald-500 to-green-500', 'from-rose-500 to-pink-500', 'from-amber-500 to-orange-500', 'from-indigo-500 to-blue-500'];
+    const cols = ['from-emerald-500 to-emerald-500', 'from-emerald-500 to-emerald-500', 'from-emerald-500 to-green-500', 'from-rose-500 to-pink-500', 'from-amber-500 to-orange-500', 'from-emerald-500 to-emerald-500'];
     let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return cols[h % cols.length];
 };
@@ -119,7 +119,7 @@ const GestionEmpleados = ({ empresaId, onNew }) => {
     const nuevo = () => onNew ? onNew() : toast({ title: 'Selecciona una empresa', description: 'Elige una empresa (arriba) para agregar un trabajador.' });
     const limpiar = () => { setBusqueda(''); setFEmpresa(''); setFDepto(''); setFEstado(''); setFTipo(''); };
 
-    if (isLoading) return <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-purple-500" /></div>;
+    if (isLoading) return <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-emerald-500" /></div>;
 
     return (
         <div className="space-y-4">
@@ -128,10 +128,10 @@ const GestionEmpleados = ({ empresaId, onNew }) => {
                 <div className="relative flex-1">
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                     <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por nombre, RUT o cargo…"
-                        className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/50" />
+                        className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                    <Button onClick={nuevo} className="bg-gradient-to-r from-purple-500 to-violet-600 hover:from-purple-600 hover:to-violet-700 text-slate-900 font-semibold h-10 shadow-lg shadow-purple-900/20"><Plus className="h-4 w-4 mr-2" />Nuevo trabajador</Button>
+                    <Button onClick={nuevo} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-10 shadow-lg"><Plus className="h-4 w-4 mr-2" />Nuevo trabajador</Button>
                     <Button variant="outline" onClick={() => toast({ title: 'Importar', description: 'Carga masiva desde Excel — próximamente.' })} className="border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 h-10"><Upload className="h-4 w-4 mr-2" />Importar</Button>
                     <Menu items={[{ label: 'Exportar', icon: Download, onClick: () => toast({ title: 'Exportar', description: 'Próximamente.' }) }, { label: 'Limpiar filtros', icon: Filter, onClick: limpiar }]} />
                 </div>
@@ -145,35 +145,35 @@ const GestionEmpleados = ({ empresaId, onNew }) => {
                     <Filtro label="Estado" value={fEstado} onChange={setFEstado} options={OPT_ESTADO} />
                     <Filtro label="Tipo de contrato" value={fTipo} onChange={setFTipo} options={OPT_TIPO} />
                     {(busqueda || fEmpresa || fDepto || fEstado || fTipo) && (
-                        <button onClick={limpiar} className="text-xs text-purple-600 hover:text-purple-700 font-medium px-2 py-1">Limpiar</button>
+                        <button onClick={limpiar} className="text-xs text-emerald-600 hover:text-emerald-700 font-medium px-2 py-1">Limpiar</button>
                     )}
                 </div>
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-[#efe8dd] text-xs text-slate-500 flex-shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />{filtrados.length} resultado{filtrados.length === 1 ? '' : 's'}
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />{filtrados.length} resultado{filtrados.length === 1 ? '' : 's'}
                 </div>
             </div>
 
             {/* Tabla */}
             <div className="rounded-2xl border border-[#efe8dd] bg-white overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="tarjetas w-full">
                         <thead>
                             <tr className="border-b border-[#efe8dd] bg-white text-slate-400">
                                 {['Trabajador', 'RUT', 'Cargo', 'Departamento', 'Empresa', 'Tipo contrato', 'Estado', 'Fecha ingreso'].map(h => (
-                                    <th key={h} className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap">{h}</th>
+                                    <th key={h} className="px-5 py-3 text-left text-xs font-semibold whitespace-nowrap">{h}</th>
                                 ))}
-                                <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Acciones</th>
+                                <th className="px-5 py-3 text-right text-xs font-semibold">Acciones</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-white/[0.06]">
                             {pageRows.length ? pageRows.map((e, i) => (
-                                <motion.tr key={e.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, delay: i * 0.02 }} className="group hover:bg-white transition-colors">
+                                <motion.tr key={e.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="group hover:bg-white transition-colors">
                                     <td className="px-5 py-3">
                                         <div className="flex items-center gap-3">
-                                            <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${colorAvatar(e.nombre)} flex items-center justify-center text-[11px] font-bold text-slate-900 flex-shrink-0`}>{iniciales(e.nombre)}</div>
+                                            <div className={`w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center text-xs font-bold text-slate-900 flex-shrink-0`}>{iniciales(e.nombre)}</div>
                                             <div className="min-w-0">
                                                 <div className="text-sm text-slate-900 font-medium truncate">{e.nombre}</div>
-                                                {e.email && <div className="text-[11px] text-slate-400 truncate">{e.email}</div>}
+                                                {e.email && <div className="text-xs text-slate-400 truncate">{e.email}</div>}
                                             </div>
                                         </div>
                                     </td>
@@ -182,10 +182,10 @@ const GestionEmpleados = ({ empresaId, onNew }) => {
                                     <td className="px-5 py-3 text-sm text-slate-500 whitespace-nowrap">{e.departamento}</td>
                                     <td className="px-5 py-3 text-sm text-slate-500 truncate max-w-[160px]">{e.empresa || '—'}</td>
                                     <td className="px-5 py-3">
-                                        {e.tipoContrato ? <span className={`inline-flex px-2 py-0.5 text-[10px] font-semibold rounded-md ${e.tipoContrato === 'indefinido' ? 'bg-emerald-500/10 text-emerald-600' : e.tipoContrato === 'plazo_fijo' ? 'bg-blue-500/10 text-blue-600' : 'bg-amber-500/10 text-amber-600'}`}>{e.tipoContratoLabel}</span> : <span className="text-slate-400">—</span>}
+                                        {e.tipoContrato ? <span className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-md ${e.tipoContrato === 'indefinido' ? 'bg-emerald-500/10 text-emerald-600' : e.tipoContrato === 'plazo_fijo' ? 'bg-blue-500/10 text-blue-600' : 'bg-amber-500/10 text-amber-600'}`}>{e.tipoContratoLabel}</span> : <span className="text-slate-400">—</span>}
                                     </td>
                                     <td className="px-5 py-3">
-                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold rounded-full ${e.estado === 'Activo' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-red-500/15 text-red-500'}`}>
+                                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full ${e.estado === 'Activo' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-red-500/15 text-red-500'}`}>
                                             <span className={`w-1.5 h-1.5 rounded-full ${e.estado === 'Activo' ? 'bg-emerald-400' : 'bg-red-400'}`} />{e.estado}
                                         </span>
                                     </td>
@@ -227,7 +227,7 @@ const GestionEmpleados = ({ empresaId, onNew }) => {
                         <button onClick={() => setPagina(p => Math.max(1, p - 1))} disabled={page === 1} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
                         {pageItems().map((it, i) => it === '…'
                             ? <span key={i} className="px-2 text-slate-400">…</span>
-                            : <button key={i} onClick={() => setPagina(it)} className={`h-8 min-w-8 px-2 rounded-lg text-sm font-medium transition-colors ${it === page ? 'bg-gradient-to-r from-purple-500 to-violet-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>{it}</button>)}
+                            : <button key={i} onClick={() => setPagina(it)} className={`h-8 min-w-8 px-2 rounded-lg text-sm font-medium transition-colors ${it === page ? ' bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>{it}</button>)}
                         <button onClick={() => setPagina(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
                     </div>
                     <div className="text-slate-400 text-xs">Mostrando {desde + 1} a {Math.min(desde + porPagina, filtrados.length)} de {filtrados.length} resultados</div>

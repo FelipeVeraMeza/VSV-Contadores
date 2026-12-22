@@ -61,9 +61,11 @@ describe('Los registros existentes sirven para auditar', () => {
     // nuevo sin autor sigue fallando.
     // cambiar_vencimiento: folio 1607 al 05-10, pedido de Felipe el 06-10-2026
     // (regla del mes de pago). Ningún endpoint usa esa acción.
+    // marcar_pagadas_junio_2026: 10 facturas de junio que Felipe confirmó pagadas
+    // el 21-12-2026 y pidió marcar sin avisar al cliente.
     const MANTENIMIENTOS = new Set(['instrucciones_oficina', 'factura_a_su_mes',
       'aplicar_planilla', 'reparar_cobros_factura_manual', 'cambiar_vencimiento',
-      'cargar_planilla_noviembre']);
+      'cargar_planilla_noviembre', 'marcar_pagadas_junio_2026']);
     // Lo que corre solo (la sincronización de Flow por horario) no tiene usuario:
     // vale si lo dice en la descripción. Revisado el 01-12-2026.
     const esAutomatico = (r) => String(r.descripcion || '').startsWith('Autom');   // «Automático · …»

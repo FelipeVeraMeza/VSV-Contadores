@@ -84,7 +84,7 @@ function TarjetaAccion({ propuesta, onConfirmar, onCancelar, ocupado }) {
   return (
     <div className="max-w-[92%] overflow-hidden rounded-xl border border-[#199b4d]/30 bg-white">
       <div className="border-b border-[#efe8dd] bg-[#199b4d]/5 px-3.5 py-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#199b4d]">{propuesta.titulo}</p>
+        <p className="text-xs font-semibold text-emerald-600">{propuesta.titulo}</p>
       </div>
       <dl className="space-y-1 px-3.5 py-2.5">
         {propuesta.campos.map((c) => (
@@ -101,15 +101,15 @@ function TarjetaAccion({ propuesta, onConfirmar, onCancelar, ocupado }) {
             Cancelar
           </button>
           <button onClick={onConfirmar} disabled={ocupado}
-            className="flex items-center gap-1.5 rounded-lg bg-[#199b4d] px-3 py-1.5 text-[12px] font-medium text-white
-                       hover:bg-[#158a43] disabled:opacity-50">
+            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-medium text-white
+                       hover:bg-emerald-700 disabled:opacity-50">
             {ocupado ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
             Confirmar
           </button>
         </div>
       ) : (
         <div className={`flex items-center gap-1.5 border-t border-[#efe8dd] px-3.5 py-2 text-[12px]
-                         ${propuesta.estado === 'hecha' ? 'text-[#199b4d]' : 'text-slate-500'}`}>
+                         ${propuesta.estado === 'hecha' ? 'text-emerald-600' : 'text-slate-500'}`}>
           {propuesta.estado === 'hecha' ? <Check className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
           {propuesta.resultado || (propuesta.estado === 'cancelada' ? 'Cancelado.' : '')}
         </div>
@@ -127,7 +127,7 @@ function Aprendido({ nota, onOlvidar }) {
     try { await onOlvidar(nota); setEstado('olvidado'); } catch { setEstado('error'); }
   };
   return (
-    <div className="flex w-fit items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] text-violet-700">
+    <div className="flex w-fit items-center gap-2 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs text-violet-700">
       <Brain className="h-3 w-3" />
       {estado === 'olvidado' ? 'Olvidado' : nota.alcance === 'personal' ? 'Aprendido, solo para ti' : 'Aprendido para el equipo'}
       {estado !== 'olvidado' && nota.id && (
@@ -155,7 +155,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
   if (esUsuario) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[#199b4d] px-3.5 py-2 text-[13px] leading-relaxed text-white">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-600 px-3.5 py-2 text-[13px] leading-relaxed text-white">
           {mensaje.porVoz && <Mic className="mr-1 inline h-3 w-3 opacity-70" />}
           {mensaje.texto}
         </div>
@@ -169,7 +169,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
       <div data-mensaje="asistente" className={`max-w-[92%] rounded-2xl rounded-bl-md border px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700
                        ${mensaje.resumen ? 'border-amber-200 bg-amber-50/60' : 'border-[#efe8dd] bg-white'}`}>
         {mensaje.resumen && (
-          <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-amber-600">
+          <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-amber-600">
             <Sun className="h-3 w-3" /> Tu día
           </p>
         )}
@@ -190,7 +190,7 @@ function Mensaje({ mensaje, onConfirmar, onCancelar, ocupado, onOlvidar }) {
       {mensaje.herramienta && !mensaje.propuesta && !mensaje.aprendizaje && (
         // Se muestra de dónde salió el dato. En un sistema que responde con
         // cifras del negocio, poder rastrear el origen es parte de la respuesta.
-        <p className="pl-1 text-[10px] uppercase tracking-wider text-slate-400">
+        <p className="pl-1 text-xs text-slate-400">
           {mensaje.herramienta.replace(/_/g, ' ')}
           {mensaje.ms ? ` · ${(mensaje.ms / 1000).toFixed(1)}s` : ''}
         </p>
@@ -212,7 +212,7 @@ function Escribiendo({ etiqueta }) {
           />
         ))}
       </div>
-      {etiqueta && <span className="text-[11px] text-slate-400">{etiqueta}</span>}
+      {etiqueta && <span className="text-xs text-slate-400">{etiqueta}</span>}
     </div>
   );
 }
@@ -220,7 +220,7 @@ function Escribiendo({ etiqueta }) {
 function Interruptor({ activo, onClick, icono: Icono, children, title }) {
   return (
     <button onClick={onClick} title={title}
-      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors
+      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors
                   ${activo
                     ? 'border-[#199b4d]/40 bg-[#199b4d]/10 text-[#167a3e]'
                     : 'border-[#efe8dd] bg-white text-slate-500 hover:text-slate-700'}`}>
@@ -302,7 +302,7 @@ function usePosicion() {
 // previa de la respuesta que se va sola).
 function Burbuja({ onAbrir, noLeidos, vistaPrevia, onCerrarVista, grabando, hablando, pensando }) {
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
+    <div className="no-imprimir sobre-barra fixed right-4 z-50 flex flex-col items-end gap-2">
       <AnimatePresence>
         {vistaPrevia && (
           <motion.div
@@ -316,7 +316,7 @@ function Burbuja({ onAbrir, noLeidos, vistaPrevia, onCerrarVista, grabando, habl
               className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-[#efe8dd] bg-white text-slate-400 hover:text-slate-600">
               <X className="h-3 w-3" />
             </button>
-            <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#199b4d]">VSV AI</p>
+            <p className="mb-0.5 text-xs font-semibold text-emerald-600">VSV AI</p>
             <p className="line-clamp-3">{vistaPrevia}</p>
           </motion.div>
         )}
@@ -330,13 +330,13 @@ function Burbuja({ onAbrir, noLeidos, vistaPrevia, onCerrarVista, grabando, habl
                     ${grabando ? 'bg-red-500' : 'bg-gradient-to-br from-[#1fb25a] to-[#137a3c]'}`}
       >
         {(grabando || hablando || pensando) && (
-          <motion.span className={`absolute inset-0 rounded-full ${grabando ? 'bg-red-500' : 'bg-[#199b4d]'}`}
+          <motion.span className={`absolute inset-0 rounded-full ${grabando ? 'bg-red-500' : 'bg-emerald-600'}`}
             animate={{ scale: [1, 1.45], opacity: [0.45, 0] }} transition={{ duration: 1.3, repeat: Infinity }} />
         )}
         {grabando ? <Mic className="relative h-6 w-6" /> : <Sparkles className="relative h-6 w-6" />}
         {noLeidos > 0 && (
           <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full
-                           border-2 border-white bg-amber-500 px-1 text-[10px] font-bold">
+                           border-2 border-white bg-amber-500 px-1 text-xs font-bold">
             {noLeidos > 9 ? '9+' : noLeidos}
           </span>
         )}
@@ -641,7 +641,7 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
     acoplado: 'relative h-full border-l border-[#efe8dd] bg-[#faf9f7]',
     flotante: 'fixed z-50 rounded-2xl border border-[#e6ded1] bg-[#faf9f7] shadow-2xl overflow-hidden',
     grande: 'fixed inset-x-0 z-50 mx-auto rounded-2xl border border-[#e6ded1] bg-[#faf9f7] shadow-2xl overflow-hidden',
-    movil: 'fixed inset-0 z-50 bg-[#faf9f7]',
+    movil: 'alto-pantalla fixed inset-x-0 top-0 z-[70] bg-[#faf9f7]',
   }[forma];
   const estiloContenedor = forma === 'flotante'
     ? { right: pos.derecha, bottom: pos.abajo, width: ANCHO_FLOTANTE,
@@ -655,7 +655,7 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
   const BotonVentana = ({ onClick, title, icono: Icono, activo }) => (
     <button onClick={onClick} title={title}
       className={`hidden h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100 lg:flex
-                  ${activo ? 'text-[#199b4d]' : 'text-slate-400 hover:text-slate-600'}`}>
+                  ${activo ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`}>
       <Icono className="h-4 w-4" />
     </button>
   );
@@ -663,7 +663,9 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
   return (
     <>
     <AnimatePresence>
-      {!abierto && (
+      {/* Solo cuando pasa algo: el botón de siempre está en el encabezado, y fija
+          en la esquina tapaba los botones de la última columna de las tablas. */}
+      {!abierto && (noLeidos > 0 || vistaPrevia || voz.grabando || voz.hablando || ocupado) && (
         <Burbuja onAbrir={onAbrir} noLeidos={noLeidos} vistaPrevia={vistaPrevia}
           onCerrarVista={() => setVistaPrevia(null)}
           grabando={voz.grabando} hablando={voz.hablando} pensando={ocupado} />
@@ -693,14 +695,14 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
                 className={`flex select-none items-center justify-between border-b border-[#efe8dd] bg-white px-4 py-3
                             ${forma === 'flotante' ? 'cursor-grab active:cursor-grabbing' : ''}`}>
                 <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#199b4d]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600">
                     <Sparkles className="h-4 w-4 text-white" />
                   </div>
                   <div className="leading-tight">
                     <p className="text-[13px] font-semibold text-slate-800">VSV AI</p>
-                    <p className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-400">
+                    <p className="flex items-center gap-1 text-xs text-slate-400">
                       {voz.grabando ? <span className="text-red-500">Escuchando…</span>
-                        : voz.hablando ? <span className="text-[#199b4d]">Hablando…</span>
+                        : voz.hablando ? <span className="text-emerald-600">Hablando…</span>
                         : ocupado ? 'Pensando…' : 'Asistente interno'}
                       {forma === 'flotante' && <GripHorizontal className="h-3 w-3 text-slate-300" />}
                     </p>
@@ -758,14 +760,14 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
                     </Interruptor>
                   )}
                   {(voz.hablando) && (
-                    <button onClick={voz.callar} className="ml-auto text-[11px] text-slate-400 hover:text-slate-600">
+                    <button onClick={voz.callar} className="ml-auto text-xs text-slate-400 hover:text-slate-600">
                       Callar
                     </button>
                   )}
                 </div>
               )}
               {despertar.error && (
-                <p className="border-b border-amber-200/70 bg-amber-50 px-4 py-2 text-[11px] text-amber-800">{despertar.error}</p>
+                <p className="border-b border-amber-200/70 bg-amber-50 px-4 py-2 text-xs text-amber-800">{despertar.error}</p>
               )}
 
               {/* Cuando el asistente no está disponible se avisa ACÁ, antes de
@@ -884,7 +886,7 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
                       className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors
                                   disabled:opacity-25 ${voz.grabando
                                     ? 'bg-red-500 text-white'
-                                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#199b4d]'}`}
+                                    : 'text-slate-500 hover:bg-slate-100 hover:text-[#15803f]'}`}
                     >
                       {voz.grabando && (
                         <motion.span className="absolute inset-0 rounded-lg bg-red-500"
@@ -901,13 +903,13 @@ export default function PanelAsistente({ modo = 'flotante', onModo }) {
                   <button
                     onClick={() => enviar()}
                     disabled={!borrador.trim() || ocupado || !disponible}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#199b4d] text-white
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white
                                transition-opacity disabled:opacity-25"
                   >
                     <ArrowUp className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="mt-1.5 px-1 text-[10px] text-slate-400">
+                <p className="mt-1.5 px-1 text-xs text-slate-400">
                   {conAcciones
                     ? 'Antes de crear o agendar algo, te muestro qué voy a hacer y lo confirmas.'
                     : 'Solo consulta. No modifica nada.'}

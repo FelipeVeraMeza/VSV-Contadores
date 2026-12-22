@@ -44,6 +44,17 @@ async function efectosDePago(pago) {
     }
     return
   }
+  // El link de una factura (21-12-2026): la factura queda pagada sola si el monto
+  // es su saldo. Si no calza, queda en «Pagos por aprobar» con el motivo.
+  if (pago?.origen === 'cobro') {
+    try {
+      const auto = await import('../services/flow/pagoPorEnlace.js')
+      await auto.aplicarPagosPorLink({ organizacionId: pago.organizacion_id, ids: [pago.id], origen: 'aviso de Flow' })
+    } catch (e) {
+      console.error('⚠️ [FLOW] No se pudo aprobar solo el pago por link:', e.message)
+    }
+    return
+  }
   if (pago?.origen !== 'whatsapp' || !pago.conversacion_id) return
   try {
     const bot = await import('../services/whatsapp/whatsappBot.js')
@@ -66,8 +77,9 @@ async function efectosDePago(pago) {
 export const confirmacion = async (req, res) => {
   const token = req.body?.token || req.query?.token
   try {
-    const { pago, recienPagado } = await pf.confirmarPorToken(token)
-    if (recienPagado) await efectosDePago(pago)
+    const r = await pf.confirmarPorToken(token)
+    if (r.recienPagado) await efectosDePago(r.pago)
+    await pf.avisarSiRevirtio(r)
     return res.status(200).send('OK')
   } catch (e) {
     if (e instanceof pf.ErrorPago) return res.status(400).send('Token inválido')
@@ -89,8 +101,10 @@ export const retorno = async (req, res) => {
   const token = req.body?.token || req.query?.token
   const ir = (q) => res.redirect(303, `${pf.FRONT}/pago?${new URLSearchParams(q)}`)
   try {
-    const { pago, recienPagado } = await pf.confirmarPorToken(token)
+    const confirmado = await pf.confirmarPorToken(token)
+    const { pago, recienPagado } = confirmado
     if (recienPagado) await efectosDePago(pago)
+    await pf.avisarSiRevirtio(confirmado)
     // La oficina virtual vuelve a SU solicitud (/oficina-virtual/solicitud/…), no a /pago
     // del CRM: ahí sigue con los datos del contrato (20-10-2026).
     if (pago.origen === 'oficina_virtual') {
@@ -227,10 +241,37 @@ export const verBandeja = async (req, res) => {
   } catch (e) { return responderError(res, e, 'bandeja') }
 }
 
+// PAGO POR LINK APROBADO SOLO · 21-12-2026 (services/flow/pagoPorEnlace.js)
+export const verAutomaticos = async (req, res) => {
+  try {
+    const auto = await import('../services/flow/pagoPorEnlace.js')
+    const { leerConfig } = await import('../services/bancos/comun.js')
+    const [r, config] = await Promise.all([auto.automaticosRecientes(org(req), { dias: Number(req.query.dias) || 30 }), leerConfig(org(req))])
+    return res.json({ success: true, activo: config.flowAutoEnlace !== false, ...r })
+  } catch (e) { return responderError(res, e, 'pagos aprobados solos') }
+}
+export const aplicarAutomaticos = async (req, res) => {
+  try {
+    const auto = await import('../services/flow/pagoPorEnlace.js')
+    const r = await auto.aplicarPagosPorLink({ organizacionId: org(req), origen: `a pedido de ${req.user?.nombre || 'una persona'}` })
+    if (r.error) return res.status(500).json({ success: false, message: 'No se pudo revisar los pagos por link.' })
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'aprobar pagos por link') }
+}
+export const verSalud = async (req, res) => {
+  try {
+    const { saludConciliacion } = await import('../services/bancos/salud.js')
+    return res.json({ success: true, ...(await saludConciliacion(org(req))) })
+  } catch (e) { return responderError(res, e, 'revisión de la conciliación') }
+}
+
 export const sincronizar = async (req, res) => {
   try {
     const { desde, hasta } = req.body || {}
     const r = await pf.sincronizar({ organizacionId: org(req), desde, hasta })
+    // Lo que trajo y es pago por link de una factura se aprueba solo (21-12-2026).
+    const auto = await (await import('../services/flow/pagoPorEnlace.js')).aplicarPagosPorLink({ organizacionId: org(req), origen: 'Traer pagos de Flow' })
+    r.automaticos = auto.aprobados.length + auto.ligados.length
     anotarPasada({ desde, hasta, ...r })
     // «Marcar pagada» lo pide solo al abrir con Flow (11-11-2026): esa llamada
     // deja huella únicamente si trajo algo, para no llenar la bitácora.

@@ -1,3 +1,4 @@
+import { hayPlan } from '../services/cobranza/plan.js';
 import { pool } from "../database/db.js";
 import bcrypt from "bcrypt";
 import { generateHash, encrypt, decrypt } from "../utils/crypto.js";
@@ -73,7 +74,7 @@ export const getUsers = async (req, res) => {
                 u.email_encrypted, 
                 u.rol,
                 u.activo,
-                u.ve_solo_empresas_asignadas,
+                u.ve_solo_empresas_asignadas,${await hayPlan() ? ' u.solo_cobranza,' : ''}
                 -- 19-10-2026: último acceso y permisos por módulo, para la tabla
                 -- de Administración (antes no se veían en ninguna parte).
                 (SELECT MAX(COALESCE(s.last_seen_at, s.created_at)) FROM sessions s WHERE s.usuario_id = u.id) AS ultimo_acceso,
@@ -113,6 +114,7 @@ export const getUsers = async (req, res) => {
             email: u.email_encrypted ? decrypt(u.email_encrypted) : 'EMAIL_PROTEGIDO',
             assignedCompanies: u.assignedCompanies,
             veSoloEmpresasAsignadas: u.ve_solo_empresas_asignadas === true,
+            soloCobranza: u.solo_cobranza === true,
             ultimoAcceso: u.ultimo_acceso,
             // null = sin fila en admin_modulos = ve todos los módulos.
             modulos: u.modulos ? modulosAPantalla(u.modulos) : null,
@@ -449,6 +451,15 @@ const updateUserEnTx = async (tx, req, res) => {
         if (viene('rol')) poner('rol', rol);
         if (viene('activo')) poner('activo', activo === true);
         if (viene('veSoloEmpresasAsignadas')) poner('ve_solo_empresas_asignadas', veSoloEmpresasAsignadas === true);
+        // PERFIL «SOLO COBRANZA» · 21-12-2026 (lib/perfilCobranza.js). Nadie se lo
+        // pone a sí mismo: quedaría fuera de Administración sin poder volver.
+        if (viene('soloCobranza') && await hayPlan()) {
+            if (req.body.soloCobranza === true && String(id) === String(req.user?.usuarioId)) {
+                await tx.query('ROLLBACK');
+                return res.status(400).json({ success: false, message: 'No puedes dejarte a ti mismo con el perfil de solo Cobranza.' });
+            }
+            poner('solo_cobranza', req.body.soloCobranza === true);
+        }
         // Una clave que no pasa la regla se RECHAZA con el motivo (01-12-2026).
         // Antes una de menos de 8 caracteres se ignoraba en silencio: el
         // administrador veía «Cambios guardados» y la clave seguía siendo la vieja.

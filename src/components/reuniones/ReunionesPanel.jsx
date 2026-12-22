@@ -129,11 +129,11 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
     };
 
     return (
-        <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90vh] flex flex-col"
+        <div className="ventana fixed inset-0 z-[120] bg-slate-900/45 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="w-full max-w-lg bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[90dvh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Nueva reunión</h3>
+                    <h3 className="text-sm font-semibold text-slate-900">Nueva reunión</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-red-500"><X size={18} /></button>
                 </div>
 
@@ -142,8 +142,8 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                     <div className="flex gap-1.5">
                         {[[true, 'Empezar ahora'], [false, 'Agendar']].map(([v, label]) => (
                             <button key={String(v)} type="button" onClick={() => setAhora(v)}
-                                className={`flex-1 text-[11px] font-black uppercase tracking-widest px-3 py-2 rounded-lg border transition-colors ${
-                                    ahora === v ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
+                                className={`flex-1 text-xs font-semibold px-3 py-2 rounded-lg border transition-colors ${
+                                    ahora === v ? 'bg-slate-900 border-slate-900 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
                                 {label}
                             </button>
                         ))}
@@ -155,12 +155,12 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                     {!ahora && (
                         <div className="grid grid-cols-2 gap-2">
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cuándo</span>
+                                <span className="text-xs font-medium text-slate-400">Cuándo</span>
                                 <input type="datetime-local" className={inp} value={form.iniciaAt}
                                     onChange={(e) => setForm(p => ({ ...p, iniciaAt: e.target.value }))} />
                             </label>
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Dura (min)</span>
+                                <span className="text-xs font-medium text-slate-400">Dura (min)</span>
                                 <input type="number" min="5" max="480" step="5" className={inp} value={form.duracionMin}
                                     onChange={(e) => setForm(p => ({ ...p, duracionMin: e.target.value }))} />
                             </label>
@@ -168,13 +168,13 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                     )}
 
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Con quién</span>
+                        <span className="text-xs font-medium text-slate-400">Con quién</span>
                         <div className="flex flex-wrap gap-1.5 mt-1">
                             {usuarios.filter(u => u.id !== yo && !u.esCliente).map(u => (
                                 <button type="button" key={u.id} onClick={() => toggle(u.id)}
-                                    className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
+                                    className={`text-xs font-bold px-2 py-1 rounded-lg border transition-colors ${
                                         form.participantes.includes(u.id)
-                                            ? 'bg-emerald-600 border-emerald-500 text-white'
+                                            ? 'bg-slate-900 border-slate-900 text-white'
                                             : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
                                     {u.nombre}
                                 </button>
@@ -187,11 +187,11 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
                         ahí y le llega su propio correo (no el aviso interno). */}
                     {usuarios.some(u => u.esCliente) && (
                         <div>
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cuenta del cliente (entra desde su Inicio)</span>
+                            <span className="text-xs font-medium text-slate-400">Cuenta del cliente (entra desde su Inicio)</span>
                             <div className="flex flex-wrap gap-1.5 mt-1">
                                 {usuarios.filter(u => u.esCliente).map(u => (
                                     <button type="button" key={u.id} onClick={() => toggle(u.id)}
-                                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
+                                        className={`text-xs font-bold px-2 py-1 rounded-lg border transition-colors ${
                                             form.participantes.includes(u.id)
                                                 ? 'bg-sky-600 border-sky-500 text-white'
                                                 : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}>
@@ -204,7 +204,7 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
 
                     {/* El cliente. Es opcional: una reunión interna no tiene. */}
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cliente (opcional)</span>
+                        <span className="text-xs font-medium text-slate-400">Cliente (opcional)</span>
                         {form.personaId ? (
                             <div className="mt-1 flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                                 <Building2 size={13} className="text-emerald-700 shrink-0" />
@@ -244,7 +244,7 @@ const CrearReunionModal = ({ onClose, onCreada, usuarios, ahoraPorDefecto, fecha
 
                 <div className="px-5 py-4 shrink-0 border-t border-[#efe8dd]">
                     <button onClick={guardar} disabled={guardando}
-                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-10 text-xs font-semibold flex items-center justify-center gap-2">
                         {guardando ? <Loader2 size={14} className="animate-spin" /> : <Video size={14} />}
                         {ahora ? 'Abrir la sala y entrar' : 'Agendar reunión'}
                     </button>
@@ -345,12 +345,12 @@ const ReunionesPanel = () => {
                 esquina cualquiera: esta franja es el camino de vuelta seguro. */}
             {llamada && modo === 'flotante' && (
                 <button onClick={ampliar}
-                    className="flex items-center gap-2 shrink-0 bg-slate-900 hover:bg-slate-800 text-white rounded-xl px-3 py-2 transition-colors text-left">
+                    className="flex items-center gap-2 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-3 py-2 transition-colors text-left">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <span className="text-[11px] font-bold truncate flex-1">
+                    <span className="text-xs font-bold truncate flex-1">
                         Estás en «{llamada.reunion?.titulo}»
                     </span>
-                    <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-400 shrink-0">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 shrink-0">
                         <Maximize2 size={12} /> Volver a la reunión
                     </span>
                 </button>
@@ -360,7 +360,7 @@ const ReunionesPanel = () => {
                 <div className="flex bg-slate-100 rounded-lg p-0.5">
                     {[['proximas', 'Próximas'], ['calendario', 'Calendario'], ['pasadas', 'Historial']].map(([v, label]) => (
                         <button key={v} onClick={() => setCuando(v)}
-                            className={`px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-widest transition-colors ${
+                            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
                                 cuando === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
                             {label}
                         </button>
@@ -372,7 +372,7 @@ const ReunionesPanel = () => {
                         <Calendar size={14} /> Agendar
                     </button>
                     <button onClick={() => setCrear('ahora')}
-                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5 text-[12px] font-bold">
+                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-[12px] font-bold">
                         <Video size={14} /> Reunirse ahora
                     </button>
                 </div>
@@ -411,11 +411,11 @@ const ReunionesPanel = () => {
                                 <div className="flex items-center gap-2 flex-wrap">
                                     {r.estado === 'en_curso' && <Radio size={13} className="text-emerald-600 animate-pulse shrink-0" />}
                                     <span className="text-[13px] font-bold text-slate-900 truncate">{r.titulo}</span>
-                                    <span className={`text-[9px] font-black uppercase tracking-wider border rounded px-1.5 py-0.5 ${pinta.c}`}>
+                                    <span className={`text-xs font-semibold border rounded px-1.5 py-0.5 ${pinta.c}`}>
                                         {pinta.txt}
                                     </span>
                                 </div>
-                                <div className="flex items-center gap-3 mt-1 flex-wrap text-[11px] text-slate-500">
+                                <div className="flex items-center gap-3 mt-1 flex-wrap text-xs text-slate-500">
                                     <span className="flex items-center gap-1"><Clock size={11} /> {cuandoTexto(r)}</span>
                                     <span className="flex items-center gap-1">
                                         <Users size={11} /> {r.participantes.length}
@@ -425,7 +425,7 @@ const ReunionesPanel = () => {
                                     {r.creadorNombre && <span className="flex items-center gap-1 truncate"><User size={11} /> {r.creadorNombre}</span>}
                                 </div>
                                 {r.notas && (
-                                    <p className="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1.5 whitespace-pre-wrap">
+                                    <p className="mt-1.5 text-xs text-slate-600 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1.5 whitespace-pre-wrap">
                                         {r.notas}
                                     </p>
                                 )}
@@ -437,12 +437,12 @@ const ReunionesPanel = () => {
                                     de cinco botones en cada fila. */}
                                 <button onClick={() => setDetalle(r)}
                                     title="Invitados, enlace, nota y más"
-                                    className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 hover:text-emerald-700 border border-[#efe8dd] hover:border-emerald-300 rounded-lg px-2.5 py-1.5 transition-colors">
+                                    className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-emerald-700 border border-[#efe8dd] hover:border-emerald-300 rounded-lg px-2.5 py-1.5 transition-colors">
                                     <Settings2 size={13} /> Gestionar
                                 </button>
                                 {viva && (
                                     <button onClick={() => entrar(r)}
-                                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-1.5 text-[11px] font-black uppercase tracking-widest">
+                                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-semibold">
                                         <Video size={13} /> Entrar
                                     </button>
                                 )}

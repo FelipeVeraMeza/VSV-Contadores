@@ -36,7 +36,7 @@ export function useContenidoOv() {
 
 export const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 
-export const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#188a3e] disabled:opacity-50 disabled:pointer-events-none';
+export const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#15803f] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#126535] disabled:opacity-50 disabled:pointer-events-none';
 export const BOTON_SECUNDARIO = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[14px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50';
 export const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#1fa34a] focus:ring-2 focus:ring-[#1fa34a]/20';
 
@@ -68,7 +68,7 @@ export default function OvMarco({ children, token = null, mostrarContratar = tru
             <img src={logo} alt="Oficinas Tributarias Simple Pyme" className="h-9 w-auto sm:h-10" />
           </Link>
           {mostrarContratar && (
-            <Link to="/oficina-virtual/contratar" className="rounded-lg bg-[#1fa34a] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#188a3e] sm:px-4">
+            <Link to="/oficina-virtual/contratar" className="rounded-lg bg-[#15803f] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#126535] sm:px-4">
               Contratar ahora
             </Link>
           )}
@@ -111,7 +111,7 @@ export function Pasos({ actual }) {
         return (
           <li key={p.id} className="flex items-center gap-1.5">
             <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold ${
-              hecho ? 'bg-[#1fa34a] text-white' : activo ? 'border-2 border-[#1fa34a] text-[#1fa34a] bg-white' : 'border border-slate-300 text-slate-400 bg-white'}`}
+              hecho ? 'bg-[#15803f] text-white' : activo ? 'border-2 border-[#1fa34a] text-[#15803f] bg-white' : 'border border-slate-300 text-slate-400 bg-white'}`}
               aria-current={activo ? 'step' : undefined}>{hecho ? '✓' : n + 1}</span>
             <span className={activo ? 'font-semibold text-[#2f3a40]' : hecho ? 'text-[#2f3a40]' : 'text-slate-400'}>{p.nombre}</span>
             {n < PASOS_VISIBLES.length - 1 && <span className="mx-0.5 h-px w-3 bg-slate-300 sm:w-6" aria-hidden />}

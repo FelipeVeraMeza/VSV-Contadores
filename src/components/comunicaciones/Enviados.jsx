@@ -113,7 +113,7 @@ const Enviados = () => {
         return (
             <div className="h-full min-h-0 flex flex-col gap-2">
                 <button onClick={() => setPorCampana(false)}
-                    className="self-start text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1">
+                    className="self-start text-xs font-semibold text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1">
                     <ChevronLeft size={12} /> Volver a la lista
                 </button>
                 <div className="flex-1 min-h-0 rounded-2xl border border-[#efe8dd] bg-[#faf7f2] overflow-hidden">
@@ -130,14 +130,14 @@ const Enviados = () => {
             <div className={`w-full lg:w-96 shrink-0 flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden
                              ${abierto ? 'hidden lg:flex' : 'flex'}`}>
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center gap-2">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <Send size={13} className="text-emerald-600" /> Enviados
                     </span>
                     {/* La vista por campaña no se botó: sigue siendo la buena para
                         revisar un envío recién hecho, con sus totales y fallidos. */}
                     <button onClick={() => setPorCampana(true)}
                         title="Ver agrupados por campaña, con totales y fallidos"
-                        className="ml-auto text-[9px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
+                        className="ml-auto text-xs font-semibold text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
                         <LayoutList size={11} /> Por campaña
                     </button>
                 </div>
@@ -154,7 +154,7 @@ const Enviados = () => {
                 <div className="flex border-b border-[#efe8dd] px-1">
                     {FILTROS.map(([id, texto]) => (
                         <button key={id} onClick={() => { setFiltro(id); setAbierto(null); }}
-                            className={`px-3 py-2 text-[10px] font-black uppercase tracking-wider border-b-2 -mb-px transition-colors ${
+                            className={`px-3 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors ${
                                 filtro === id ? 'border-emerald-500 text-emerald-700'
                                               : 'border-transparent text-slate-400 hover:text-slate-700'}`}>
                             {texto}
@@ -186,27 +186,27 @@ const Enviados = () => {
                                         <span className="min-w-0 flex-1">
                                             <span className="flex items-center gap-1.5">
                                                 {/* «Para: …», como cualquier carpeta de enviados. */}
-                                                <span className="block text-[11px] font-bold text-slate-800 truncate flex-1">
+                                                <span className="block text-xs font-bold text-slate-800 truncate flex-1">
                                                     Para: {e.razonSocial || e.destinatario}
                                                 </span>
-                                                <span className="text-[9px] text-slate-400 shrink-0">{fecha(e.enviadoAt)}</span>
+                                                <span className="text-xs text-slate-400 shrink-0">{fecha(e.enviadoAt)}</span>
                                             </span>
-                                            <span className="block text-[10px] text-slate-700 truncate">{e.asuntoFinal}</span>
-                                            <span className="block text-[9px] text-slate-400 truncate">{e.resumen}</span>
+                                            <span className="block text-xs text-slate-700 truncate">{e.asuntoFinal}</span>
+                                            <span className="block text-xs text-slate-400 truncate">{e.resumen}</span>
                                             <span className="flex items-center gap-1.5 mt-0.5">
-                                                <span className={`text-[9px] font-bold shrink-0 ${est.clase}`}>{est.texto}</span>
+                                                <span className={`text-xs font-bold shrink-0 ${est.clase}`}>{est.texto}</span>
                                                 {e.esPrueba && (
-                                                    <span className="text-[8px] font-black uppercase tracking-wider text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1">
+                                                    <span className="text-xs font-medium text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1">
                                                         Prueba
                                                     </span>
                                                 )}
                                                 {e.empresaId && (
-                                                    <span className="text-[8px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1">
+                                                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-500/10 border border-emerald-500/30 rounded px-1">
                                                         Cliente
                                                     </span>
                                                 )}
                                                 {e.motivo && (
-                                                    <span className="text-[9px] text-red-500 truncate">{e.motivo}</span>
+                                                    <span className="text-xs text-red-500 truncate">{e.motivo}</span>
                                                 )}
                                             </span>
                                         </span>
@@ -215,7 +215,7 @@ const Enviados = () => {
                             })}
                             {hayMas && (
                                 <button onClick={() => cargar(pagina + 1)} disabled={cargando}
-                                    className="w-full py-2.5 text-[10px] font-black uppercase tracking-widest text-emerald-600 hover:bg-emerald-500/5">
+                                    className="w-full py-2.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-500/5">
                                     {cargando ? 'Cargando…' : 'Ver más'}
                                 </button>
                             )}
@@ -240,42 +240,42 @@ const Enviados = () => {
                             <div className="flex items-start gap-2">
                                 <button onClick={() => setAbierto(null)}
                                     className="lg:hidden text-slate-400 hover:text-slate-700 mt-0.5"><ChevronLeft size={16} /></button>
-                                <p className="text-base font-black text-slate-900 flex-1 min-w-0">{abierto.asuntoFinal}</p>
+                                <p className="text-base font-semibold text-slate-900 flex-1 min-w-0">{abierto.asuntoFinal}</p>
                                 <button onClick={() => abrirConstancia(abierto) || toast({ variant: 'destructive', title: 'El navegador bloqueó la ventana' })}
                                     className="shrink-0 text-xs font-semibold text-emerald-700 mt-1">Constancia</button>
                                 {abierto.esPrueba && (
-                                    <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1.5 py-0.5 mt-1 inline-flex items-center gap-1">
+                                    <span className="text-xs font-medium text-slate-500 bg-slate-500/10 border border-slate-400/30 rounded px-1.5 py-0.5 mt-1 inline-flex items-center gap-1">
                                         <FlaskConical size={10} /> Prueba
                                     </span>
                                 )}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-1.5">
+                            <p className="text-xs text-slate-500 mt-1.5">
                                 <b className="text-slate-700">Para:</b> {abierto.razonSocial || '—'}
                                 <span className="text-slate-400"> &lt;{abierto.destinatario}&gt;</span>
                             </p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">
+                            <p className="text-xs text-slate-400 mt-0.5">
                                 De {abierto.remitente} · {abierto.enviadoAt && new Date(abierto.enviadoAt).toLocaleString('es-CL')}
                                 {abierto.autor && ` · lo mandó ${abierto.autor}`}
                             </p>
                             {/* El recorrido del correo, según avisa Resend. */}
-                            <p className="text-[10px] text-slate-500 mt-1">
+                            <p className="text-xs text-slate-500 mt-1">
                                 {[['Entregado', abierto.entregadoAt], ['Abierto', abierto.abiertoAt], ['Clic', abierto.clicAt], ['Rebotó', abierto.rebotadoAt], ['Programado para', abierto.estado === 'programado' && abierto.programadoPara]]
                                     .filter(([, v]) => v).map(([t, v]) => `${t}: ${new Date(v).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}`).join(' · ')}
                             </p>
                             {abierto.motivo && (
-                                <p className="text-[10px] text-red-600 mt-1 flex items-center gap-1">
+                                <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
                                     <AlertTriangle size={11} /> {abierto.motivo}
                                 </p>
                             )}
                             {abierto.empresaId && (
-                                <p className="text-[10px] text-emerald-700 mt-1 flex items-center gap-1">
+                                <p className="text-xs text-emerald-700 mt-1 flex items-center gap-1">
                                     <Building2 size={10} /> Cliente de la cartera
                                 </p>
                             )}
                         </div>
 
                         <div className="flex-1 overflow-y-auto p-4">
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">
+                            <p className="text-xs font-medium text-slate-400 mb-2">
                                 Lo que recibió, tal cual
                             </p>
                             {!abierto.cuerpoFinal && <p className="text-xs text-slate-400">El contenido de este correo no se guarda.</p>}
@@ -284,7 +284,7 @@ const Enviados = () => {
                             {(abierto.firma || abierto.firmaImagen) && (
                                 <div className="border-t border-[#efe8dd] mt-4 pt-3">
                                     {abierto.firma && (
-                                        <p className="text-[10px] text-slate-500 whitespace-pre-wrap">{abierto.firma}</p>
+                                        <p className="text-xs text-slate-500 whitespace-pre-wrap">{abierto.firma}</p>
                                     )}
                                     {abierto.firmaImagen && (
                                         <img src={abierto.firmaImagen} alt="" className="max-w-[160px] h-auto mt-2" />

@@ -58,7 +58,7 @@ export default function ChatOficinaVirtual({ token = null, saludo = SALUDO, preg
 
   return (
     <div role="dialog" aria-label="Chat de ayuda"
-      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[70vh] flex-col rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:max-h-[480px] sm:w-[340px] sm:rounded-2xl">
+      className="fixed inset-x-0 bottom-0 z-50 flex max-h-[70dvh] flex-col rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:max-h-[480px] sm:w-[340px] sm:rounded-2xl">
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
         <div className="min-w-0">
           <p className="text-[14px] font-semibold text-[#2f3a40]">¿Dudas?</p>
@@ -82,7 +82,7 @@ export default function ChatOficinaVirtual({ token = null, saludo = SALUDO, preg
                   <>
                     {visibles.map((s) => (
                       <button key={s} type="button" onClick={() => enviar(s)}
-                        className="rounded-full border border-[#1fa34a]/40 px-2.5 py-1 text-left text-[12.5px] text-[#188a3e] hover:bg-[#1fa34a]/5">{s}</button>
+                        className="rounded-full border border-[#1fa34a]/40 px-2.5 py-1 text-left text-[12.5px] text-[#15803f] hover:bg-[#1fa34a]/5">{s}</button>
                     ))}
                     {!todas && pendientes.length > 4 && (
                       <button type="button" onClick={() => setTodas(true)} className="px-1 py-1 text-[12.5px] font-medium text-slate-500 underline-offset-2 hover:underline">
@@ -103,7 +103,7 @@ export default function ChatOficinaVirtual({ token = null, saludo = SALUDO, preg
           placeholder="Escribe tu pregunta" aria-label="Tu pregunta"
           className="max-h-28 min-h-[40px] flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2 text-[15px] outline-none focus:border-[#1fa34a]" />
         <button type="submit" disabled={!texto.trim() || enviando} aria-label="Enviar"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1fa34a] text-white disabled:opacity-40"><Send size={17} /></button>
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#15803f] text-white disabled:opacity-40"><Send size={17} /></button>
       </form>
       <p className="px-4 pb-2 text-[11px] text-slate-400">Nunca te pediremos claves por este chat.</p>
     </div>
@@ -115,7 +115,7 @@ function Burbuja({ rol, texto }) {
   return (
     <div className={`flex ${bot ? 'justify-start' : 'justify-end'}`}>
       <p className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[14px] leading-snug ${
-        bot ? 'rounded-tl-sm bg-slate-100 text-[#2f3a40]' : 'rounded-tr-sm bg-[#1fa34a] text-white'}`}>{texto}</p>
+        bot ? 'rounded-tl-sm bg-slate-100 text-[#2f3a40]' : 'rounded-tr-sm bg-[#15803f] text-white'}`}>{texto}</p>
     </div>
   );
 }

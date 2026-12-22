@@ -82,20 +82,23 @@ export const getProgresoReenvio     = ()              => dteFetch('/progreso-ree
 // suspendido, solo a vencidas). Mismo motor, mismo progreso.
 // `fechaSuspension` ('AAAA-MM-DD'): el último plazo del aviso de suspensión
 // (siempre hoy desde el 10-12-2026). Sin ella, el servidor pone hoy.
-export const previewRecordatorios = (folios, tipo = 'recordatorio', fechaSuspension = null) => {
+// `forzar`: también a quien el tope de avisos o un caso abierto dejaría fuera.
+export const previewRecordatorios = (folios, tipo = 'recordatorio', fechaSuspension = null, forzar = false) => {
   const params = new URLSearchParams();
   if (folios?.length) params.set('folios', folios.join(','));
   if (tipo !== 'recordatorio') params.set('tipo', tipo);
   if (fechaSuspension) params.set('fechaSuspension', fechaSuspension);
+  if (forzar) params.set('forzar', '1');
   const query = params.toString();
   return dteFetch(`/recordatorios/preview${query ? `?${query}` : ''}`);
 };
-export const enviarRecordatorios     = (folios, tipo = 'recordatorio', fechaSuspension = null) => dteFetch('/enviar-recordatorios', {
+export const enviarRecordatorios     = (folios, tipo = 'recordatorio', fechaSuspension = null, forzar = false) => dteFetch('/enviar-recordatorios', {
   method: 'POST',
   body: {
     ...(folios?.length ? { folios } : {}),
     ...(tipo !== 'recordatorio' ? { tipo } : {}),
     ...(fechaSuspension ? { fechaSuspension } : {}),
+    ...(forzar ? { forzar: true } : {}),
   },
 });
 export const getProgresoRecordatorios = ()      => dteFetch('/recordatorios/progreso');

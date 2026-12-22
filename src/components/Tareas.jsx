@@ -70,7 +70,7 @@ const MisTareas = () => {
         {PESTANAS.map(([v, label, ayuda]) => (
           <button key={v} onClick={() => setVista(v)} title={ayuda}
             className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
-              vista === v ? 'bg-emerald-600 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
+              vista === v ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
             {label}
           </button>
         ))}
@@ -88,7 +88,7 @@ const MisTareas = () => {
 const SinPermiso = () => (
   <div className="flex flex-col items-center justify-center py-24 text-center gap-3">
     <ShieldAlert className="text-amber-500" size={34} />
-    <p className="text-sm font-black text-slate-600 uppercase tracking-widest">Sección reservada</p>
+    <p className="text-sm font-semibold text-slate-600">Sección reservada</p>
     <p className="text-xs text-slate-400 max-w-sm">
       La vista de equipo es solo para administradores. En <b>Mis tareas</b> tienes todo lo tuyo.
     </p>
@@ -132,8 +132,8 @@ const Tareas = () => {
             El módulo se sigue nombrando —el menú dice «Tickets» y la pantalla
             debe reconocerse— pero al lado del título, no encima. */}
         <div className="flex items-baseline gap-2.5 min-w-0" title={meta.bajada}>
-          <h1 className="text-lg md:text-xl font-black text-slate-900 tracking-tight truncate">{meta.titulo}</h1>
-          <span className="hidden sm:flex items-center gap-1 text-[10px] font-semibold text-violet-600 shrink-0">
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900 truncate">{meta.titulo}</h1>
+          <span className="hidden sm:flex items-center gap-1 text-xs font-medium text-slate-500 shrink-0">
             <Ticket size={11} /> Tickets
           </span>
         </div>
@@ -154,7 +154,7 @@ const Tareas = () => {
         )}
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col bg-white backdrop-blur-xl rounded-3xl border border-[#efe8dd] shadow-2xl overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white rounded-2xl border border-[#efe8dd] shadow-sm overflow-hidden">
         <motion.div
           key={`${sub}-${recarga}`}
           initial={{ opacity: 0, y: 10 }}

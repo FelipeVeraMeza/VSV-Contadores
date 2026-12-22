@@ -3,6 +3,7 @@ import {
     verBandeja, sincronizar, aprobar, aprobarContratos, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
     marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro, abonosParaEmitir,
     verTarjetas, vistaPreviaTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, cobrarConTarjeta,
+    verAutomaticos, aplicarAutomaticos, verSalud,
 } from '../controllers/flow.controllers.js';
 import { requireAdmin } from '../middleware/auth.js';
 
@@ -20,6 +21,12 @@ router.post('/deshacer', deshacer);
 router.post('/descartar', descartar);
 router.post('/deposito-flow', marcarDeposito);
 router.post('/archivar-anteriores', archivarAnteriores);
+// Pago por link de Flow aprobado solo (21-12-2026). El interruptor está en
+// PUT /api/tesoreria/config (solo administradores).
+router.get('/automaticos', verAutomaticos);
+router.post('/automaticos/aplicar', aplicarAutomaticos);
+// Lo que no cuadra entre facturas, Flow y banco (services/bancos/salud.js).
+router.get('/salud', verSalud);
 router.post('/cobros/:cobroId/enlace', enlaceDeCobro);
 // «Marcar pagada» desde el Cobro del Mes, con el medio y el pago que corresponde (23-10-2026).
 router.get('/cobros/:cobroId/candidatos', candidatosDeCobro);

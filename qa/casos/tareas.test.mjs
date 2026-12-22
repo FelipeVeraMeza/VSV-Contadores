@@ -103,7 +103,7 @@ describe('Inicio · una tarea que vence hoy cae en su lista', () => {
   test('se crea con vencimiento hoy y sale en «hoy», no en «próximas»', async () => {
     const sesion = await sesionDe();
     if (!sesion) return;
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }) // el día de Chile: con UTC fallaba después de las 21:00
 
     const c = await pedir('/crm/tareas', {
       metodo: 'POST',
@@ -269,7 +269,14 @@ describe('La urgencia viaja con el aviso (punto 2)', () => {
   // WhatsApp, el F29 por vencer, el resumen de tareas vencidas y el del lote
   // del día 28. Un tipo nuevo con prioridad tiene que sumarse aquí a conciencia.
   const CON_PRIORIDAD = ['tarea_asignada', 'oficina_virtual', 'whatsapp', 'f29_por_vencer',
-    'tareas_vencidas', 'lote_mensual'];
+    'tareas_vencidas', 'lote_mensual',
+    // Sumados el 21-12-2026: el banco, lo que falta contabilizar, los prospectos
+    // del día y Cobranza (un deudor que contesta, el resumen de los lunes).
+    'banco_saldo_bajo', 'banco_sin_conexion', 'contabilizar_sii', 'prospectos_dia', 'cobranza', 'cobranza_respuesta',
+    // Un correo que rebotó (Resend, ea2b795) y un pago que Flow revirtió (pagoPorEnlace.js, 21-12-2026).
+    'correo_rebotado', 'flow_revertido',
+    // Sumados el 22-12-2026: el F29 que ya venció, muchos rebotes en un día y los avisos de Correo.
+    'f29_vencido', 'correo_rebotes', 'correo_control', 'correo_aprobar', 'correo_interes'];
   test('un aviso que no es de una tarea no inventa urgencia', async () => {
     if (!await hayColumna()) return;
     const { rows } = await pool.query(

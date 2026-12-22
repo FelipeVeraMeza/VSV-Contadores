@@ -361,6 +361,38 @@ export async function enviarTexto(sesionId, conversacion, texto, { esIA = false,
   return true
 }
 
+// Un archivo suelto (la factura en PDF, desde Cobranza) · 21-12-2026.
+export async function enviarDocumento(sesionId, conversacion, { contenido, nombre, mime = 'application/pdf' }, { enviadoPor = null } = {}) {
+  const r = rt(sesionId)
+  if (!r.sock || r.estado !== 'conectado') throw new Error('Esta sesión de WhatsApp no está conectada.')
+  const res = await r.sock.sendMessage(conversacion.jid, { document: contenido, fileName: nombre, mimetype: mime })
+  const fila = await repo.guardarMensaje({
+    conversacionId: conversacion.id, direccion: 'out', cuerpo: `[Documento: ${nombre}]`, tipo: 'documento',
+    waMessageId: res?.key?.id ?? null, estado: 'enviado', enviadoPor,
+  })
+  if (fila) {
+    await repo.guardarAdjunto({
+      mensajeId: fila.id, conversacionId: conversacion.id, tipo: 'documento', nombre, mime, tamano: contenido.length, contenido, motivo: null,
+    }).catch((e) => console.error('[WA] No se pudo guardar el documento en el chat:', e.message))
+  }
+  return true
+}
+
+// SE DESCONECTÓ · 21-12-2026. Nadie se enteraba: la oficina creía estar mandando
+// y no salía nada. Aviso a su dueño, con lo que tiene que hacer.
+async function avisarDesconexion(sesionId, motivo) {
+  try {
+    const sesion = await repo.obtenerSesion(sesionId)
+    if (!sesion?.creado_por) return
+    await notificarA([sesion.creado_por], {
+      actor: { nombre: 'WhatsApp', organizacionId: sesion.organizacion_id },
+      tipo: 'whatsapp', titulo: `Se desconectó el WhatsApp «${sesion.nombre}»`,
+      descripcion: `${motivo} Mientras tanto no sale ni entra ningún mensaje. Conéctalo en Comunicaciones → WhatsApp.`,
+      prioridad: 'critica', entidad: 'whatsapp_sesion', entidadId: sesionId, organizacionId: sesion.organizacion_id,
+    })
+  } catch (e) { console.error('[WA] No se pudo avisar la desconexión:', e.message) }
+}
+
 // La gráfica de un servicio (ver graficas.js). Queda en el chat del panel como
 // imagen con su archivo, igual que una que mande una persona. Una sola vez por
 // conversación: si ya está, no se repite.
@@ -472,6 +504,7 @@ export async function existeEnWhatsapp(sesionId, telefono) {
 
 export async function cerrar(sesionId) {
   const r = rt(sesionId)
+  r.cierreAMano = Boolean(r.sock)
   try {
     await r.sock?.logout()
   } catch {
@@ -567,6 +600,9 @@ async function arrancarSocket(sesionId) {
           r.error = 'Sesión cerrada desde el teléfono. Vuelve a conectar y escanea el QR.'
           await setEstado(sesionId, 'desconectado')
           console.error(`⚠️ [WA:${sesionId.slice(0, 8)}] Sesión cerrada desde el teléfono.`)
+          // Si la cerró alguien desde el panel, ya lo sabe.
+          if (!r.cierreAMano) await avisarDesconexion(sesionId, 'Se cerró desde el teléfono: hay que escanear el QR de nuevo.')
+          r.cierreAMano = false
           return
         }
 
@@ -713,6 +749,12 @@ async function procesarEntrante(sesionId, msg, jid) {
   // RESPONDIÓ UN PROSPECTO · 08-12-2026. Si el número es de un prospecto o de
   // un perdido, aviso a su ejecutivo (máximo uno cada 12 h). Sin esperar.
   avisarRespuesta({ sesion, telefono: telUtil }).catch(() => {})
+
+  // RESPONDIÓ UN DEUDOR · 21-12-2026: aviso a quien le cobra, y si parece un
+  // comprobante queda «por revisar» en Cobranza. Sin esperar.
+  import('../cobranza/whatsapp.js')
+    .then((m) => m.alRecibirWhatsapp({ sesion, conv, texto: texto || '', tipo: media?.tipo || 'text' }))
+    .catch((e) => console.error('[WA] Aviso de cobranza:', e.message))
 
   // PUERTA ÚNICA para toda respuesta automática. Si la IA está apagada (a nivel
   // de número o de este chat), el bot no envía NADA — ni el aviso de "solo

@@ -88,7 +88,7 @@ export const avisarTareaAsignada = (aviso, abrir) => {
                 <span className="text-[13px] font-bold text-slate-900">Nueva tarea para ti</span>
                 {/* La urgencia también con palabra: el color solo obliga a
                     saberse el código, y nadie se lo sabe el primer día. */}
-                <span className={`text-[9px] font-black uppercase tracking-widest ${u.texto}`}>
+                <span className={`text-xs font-semibold ${u.texto}`}>
                     {u.etiqueta}
                 </span>
             </span>
@@ -101,7 +101,7 @@ export const avisarTareaAsignada = (aviso, abrir) => {
                     {aviso?.titulo || 'Tarea asignada'}
                 </span>
                 {aviso?.descripcion && (
-                    <span className="block text-[10px] text-slate-500 mt-0.5">{aviso.descripcion}</span>
+                    <span className="block text-xs text-slate-500 mt-0.5">{aviso.descripcion}</span>
                 )}
             </span>
         ),

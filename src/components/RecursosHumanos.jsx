@@ -135,12 +135,12 @@ const RecursosHumanos = () => {
 
       {/* Encabezado contextual */}
       <div className="flex items-center gap-4">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500 to-violet-600 flex items-center justify-center shadow-lg shadow-purple-900/30 flex-shrink-0">
+        <div className="w-12 h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center shadow-lg flex-shrink-0">
           <Users className="h-6 w-6 text-white" />
         </div>
         <div>
-          <p className="text-purple-600/80 text-[10px] font-semibold uppercase tracking-[0.25em]">Recursos Humanos</p>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-tight">{seccion.label}</h1>
+          <p className="text-emerald-600/80 text-xs font-semibold">Recursos Humanos</p>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">{seccion.label}</h1>
           <p className="text-slate-400 text-xs mt-0.5">{meta.subtitulo}</p>
         </div>
       </div>
@@ -152,7 +152,7 @@ const RecursosHumanos = () => {
             const activo = it.id === sub;
             return (
               <button key={it.id} onClick={() => setSearchParams({ sub: it.id })}
-                className={`px-3.5 h-9 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${activo ? 'bg-gradient-to-r from-purple-500 to-violet-600 text-white shadow' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                className={`px-3.5 h-9 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${activo ? ' bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
                 {it.label}
               </button>
             );

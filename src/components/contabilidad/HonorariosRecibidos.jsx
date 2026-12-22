@@ -20,7 +20,7 @@ import { contabilizarHonorariosApi } from '@/services/reporteriaService';
 import { useReporte, ErrorReporte, formatCLP, formatNum, formatFecha, mostrarRut } from './reporteria/comunes';
 
 const BOTON = 'h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-50';
-const BOTON_FUERTE = 'bg-emerald-700 text-white hover:bg-emerald-800';
+const BOTON_FUERTE = 'bg-emerald-600 text-white hover:bg-emerald-700';
 const BOTON_SUAVE = 'border border-[#e6dccb] bg-white text-slate-800 hover:bg-slate-50';
 const POR_PAGINA = 50;
 
@@ -170,7 +170,7 @@ const HonorariosRecibidos = ({ empresaId, empresaNombre, rango }) => {
             <p className="p-16 text-center text-sm text-slate-500">No hay boletas de honorarios en este período. Usa «Extraer del SII» para traerlas.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-slate-600 min-w-[760px]">
+              <table className="tarjetas w-full text-sm text-slate-600 min-w-[760px]">
                 <thead className="border-b border-[#efe8dd] text-[13px] text-slate-500">
                   <tr className="[&>th]:px-5 [&>th]:py-3 [&>th]:font-medium [&>th]:text-right">
                     <th className="!text-left">Período</th><th>Vigentes</th><th>Anuladas</th>
@@ -225,7 +225,7 @@ const HonorariosRecibidos = ({ empresaId, empresaNombre, rango }) => {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-600 min-w-[860px]">
+              <table className="tarjetas w-full text-left text-sm text-slate-600 min-w-[860px]">
                 <thead className="border-b border-[#efe8dd] text-[13px] text-slate-500">
                   <tr className="[&>th]:px-5 [&>th]:py-3 [&>th]:font-medium">
                     <th>Fecha</th><th>N°</th><th>Prestador</th><th>Estado</th>
@@ -236,7 +236,7 @@ const HonorariosRecibidos = ({ empresaId, empresaNombre, rango }) => {
                   {filas.map((b) => (
                     <tr key={b.id} className={`[&>td]:px-5 [&>td]:py-2.5 ${b.anulada ? 'text-slate-400' : ''}`}>
                       <td className="font-mono text-[13px] tabular-nums">{formatFecha(b.fecha)}</td>
-                      <td className="tabular-nums text-slate-900">{b.folio}<span className="block text-[11px] text-slate-400">{b.tipo}</span></td>
+                      <td className="tabular-nums text-slate-900">{b.folio}<span className="block text-xs text-slate-400">{b.tipo}</span></td>
                       <td>
                         <span className={b.anulada ? 'line-through' : 'text-slate-900'}>{b.nombre}</span>
                         <span className="block text-[12px] text-slate-400 tabular-nums">{mostrarRut(b.rut)}</span>

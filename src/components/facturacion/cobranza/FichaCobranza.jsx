@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom';
 import { X, Loader2, Phone, MessageCircle, Mail, FileText, StickyNote, CalendarClock, Check, Ban } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { hoyChile } from '@/lib/hoyChile';
-import { diasDeAtraso, estadoPromesa, telefonoWhatsapp, mensajeWhatsappCobro } from '@/lib/cobranza';
-import { enlaceWhatsapp } from '@/lib/whatsapp';
+import { diasDeAtraso, estadoPromesa } from '@/lib/cobranza';
+import WhatsappCobranza from './WhatsappCobranza';
+import FichaPlan from './FichaPlan';
 import {
   getFichaCobranzaApi, registrarGestionApi, cerrarPromesaApi, aplicarSaldoFavorApi,
 } from '@/services/cobrosService';
@@ -31,12 +32,13 @@ const TIPOS = {
   llamada: { label: 'Llamada', icono: Phone, color: 'text-amber-700' },
   whatsapp: { label: 'WhatsApp', icono: MessageCircle, color: 'text-emerald-700' },
   correo: { label: 'Correo', icono: Mail, color: 'text-sky-700' },
-  promesa: { label: 'Promesa de pago', icono: CalendarClock, color: 'text-violet-700' },
+  promesa: { label: 'Promesa de pago', icono: CalendarClock, color: 'text-sky-700' },
   suspension: { label: 'Suspensión', icono: Ban, color: 'text-red-700' },
   reversion: { label: 'Pago revertido', icono: Ban, color: 'text-red-700' },
 };
 
-const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
+const FichaCobranza = ({ empresaId, sessionId, soloCobranza = false, onCerrar, onCambio }) => {
+  const [escribir, setEscribir] = useState(false);
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [tipo, setTipo] = useState('llamada');
@@ -96,18 +98,8 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
   const abiertas = (datos?.cobros || []).filter((c) => c.estado === 'PENDIENTE_PAGO' && c.folio);
 
   // WhatsApp: abre el chat con el mensaje escrito y deja la línea en el seguimiento.
-  const whatsapp = async () => {
-    const numero = telefonoWhatsapp(datos?.empresa?.telefono);
-    if (!numero) return toast({ variant: 'destructive', title: 'Sin teléfono', description: 'La ficha no tiene un teléfono chileno válido. Agrégalo en el CRM.' });
-    const total = abiertas.reduce((a, c) => a + c.falta, 0);
-    const texto = abiertas.length === 1
-      ? mensajeWhatsappCobro({ ...abiertas[0], razonSocial: datos.empresa.razonSocial, contacto: datos.empresa.nombreRep })
-      : `Hola${datos.empresa.nombreRep ? ` ${datos.empresa.nombreRep}` : ''}, le escribimos de Simple Pyme.\n\n`
-        + `${datos.empresa.razonSocial} tiene ${abiertas.length} facturas pendientes (N° ${abiertas.map((c) => c.folio).join(', ')}) por un total de ${clp(total)} (IVA incluido).\n\n`
-        + 'Si ya las pagó, por favor envíenos el comprobante. ¡Gracias!';
-    window.open(enlaceWhatsapp(numero, texto), '_blank', 'noopener');
-    try { await anotar({ tipo: 'whatsapp', texto: `WhatsApp de cobranza · facturas ${abiertas.map((c) => c.folio).join(', ') || '—'}` }); traer(); onCambio?.(); } catch { /* el chat ya se abrió */ }
-  };
+  // El mismo WhatsApp de la lista: un mensaje con todas sus facturas.
+  const whatsapp = () => (abiertas.length ? setEscribir(true) : toast({ title: 'Nada que cobrar', description: 'No tiene facturas emitidas pendientes.' }));
 
   const correo = async () => {
     if (!abiertas.length) return toast({ title: 'Nada que recordar', description: 'No tiene facturas emitidas pendientes.' });
@@ -117,7 +109,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
       await enviarRecordatorioFolios(abiertas.map((c) => c.folio));
       // El servidor anota cada correo en el seguimiento cuando SALE
       // (23-11-2026). Anotarlo acá lo daba por enviado antes de mandarlo.
-      toast({ title: 'Enviando el recordatorio', description: 'Queda en el seguimiento cuando sale. El avance se ve en Correo Masivo.' });
+      toast({ title: 'Enviando el recordatorio', description: 'Queda en el seguimiento cuando sale. El avance se ve en Cobranza.' });
       setTimeout(() => { traer(); onCambio?.(); }, abiertas.length * 1700 + 4000);
     } catch (e) { toast({ variant: 'destructive', title: 'No se envió', description: e.message }); }
     setEnviando(false);
@@ -143,9 +135,9 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
           <div className="min-w-0">
             <h3 className="text-[14px] font-semibold text-slate-900 truncate">{emp?.razonSocial || 'Cargando…'}</h3>
             {emp && (
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-xs text-slate-500 truncate">
                 {[emp.rut, emp.plan, emp.nombreRep, emp.correo, emp.telefono].filter(Boolean).join(' · ')}
-                {emp.suspendida && <span className="ml-1.5 text-[10px] bg-slate-100 border border-slate-200 px-1.5 rounded">suspendida</span>}
+                {emp.suspendida && <span className="ml-1.5 text-xs bg-slate-100 border border-slate-200 px-1.5 rounded">suspendida</span>}
               </p>
             )}
           </div>
@@ -159,15 +151,15 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
             {/* Lo que se pregunta al teléfono: cuánto debe, cuánto está vencido. */}
             <div className="px-5 py-4 grid grid-cols-3 gap-2 border-b border-slate-100">
               <div className="border border-slate-200 rounded-lg px-3 py-2">
-                <p className="text-[10px] text-slate-500">Deuda total c/IVA</p>
+                <p className="text-xs text-slate-500">Deuda total c/IVA</p>
                 <p className="text-[16px] font-semibold tabular-nums">{clp(datos.deuda)}</p>
               </div>
               <div className="border border-slate-200 rounded-lg px-3 py-2">
-                <p className="text-[10px] text-slate-500">Vencida</p>
+                <p className="text-xs text-slate-500">Vencida</p>
                 <p className={`text-[16px] font-semibold tabular-nums ${datos.vencida > 0 ? 'text-red-600' : 'text-slate-300'}`}>{clp(datos.vencida)}</p>
               </div>
               <div className="border border-slate-200 rounded-lg px-3 py-2">
-                <p className="text-[10px] text-slate-500">Saldo a favor</p>
+                <p className="text-xs text-slate-500">Saldo a favor</p>
                 <p className={`text-[16px] font-semibold tabular-nums ${datos.saldos.some((s) => s.estado === 'disponible') ? 'text-emerald-700' : 'text-slate-300'}`}>
                   {clp(datos.saldos.filter((s) => s.estado === 'disponible').reduce((a, s) => a + s.monto, 0))}
                 </p>
@@ -189,25 +181,27 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
 
             {promesaAbierta && (
               <div className={`mx-5 mt-3 rounded-lg border px-3 py-2 text-[12px] flex items-center justify-between gap-2 ${
-                estadoPromesa(promesaAbierta, hoy) === 'vencida' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-violet-50 border-violet-200 text-violet-800'}`}>
+                estadoPromesa(promesaAbierta, hoy) === 'vencida' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-sky-50 border-sky-200 text-sky-800'}`}>
                 <span>
                   {estadoPromesa(promesaAbierta, hoy) === 'vencida' ? 'Promesa VENCIDA: ' : 'Prometió pagar el '}
                   <b>{f(promesaAbierta.promesaFecha)}</b>{promesaAbierta.promesaMonto ? ` · ${clp(promesaAbierta.promesaMonto)}` : ''}
                   {promesaAbierta.usuario ? ` (anotó ${promesaAbierta.usuario})` : ''}
                 </span>
                 <span className="flex gap-1 shrink-0">
-                  <button onClick={() => cerrar(promesaAbierta, 'cumplida')} className="text-[11px] bg-white border border-emerald-300 text-emerald-700 px-2 py-0.5 rounded inline-flex items-center gap-1"><Check size={11} />Cumplió</button>
-                  <button onClick={() => cerrar(promesaAbierta, 'incumplida')} className="text-[11px] bg-white border border-red-300 text-red-700 px-2 py-0.5 rounded">No cumplió</button>
+                  <button onClick={() => cerrar(promesaAbierta, 'cumplida')} className="text-xs bg-white border border-emerald-300 text-emerald-700 px-2 py-0.5 rounded inline-flex items-center gap-1"><Check size={11} />Cumplió</button>
+                  <button onClick={() => cerrar(promesaAbierta, 'incumplida')} className="text-xs bg-white border border-red-300 text-red-700 px-2 py-0.5 rounded">No cumplió</button>
                 </span>
               </div>
             )}
+
+            <FichaPlan empresaId={empresaId} abiertas={abiertas} vencida={datos.vencida} sessionId={sessionId} soloCobranza={soloCobranza} onCambio={() => { traer(); onCambio?.(); }} />
 
             {/* Anotar: qué se habló, o la promesa de pago con su fecha. */}
             <form onSubmit={guardar} className="px-5 py-3 border-b border-slate-100 space-y-2">
               <div className="flex flex-wrap gap-1">
                 {['llamada', 'nota', 'whatsapp', 'correo', 'promesa', 'suspension'].map((t) => (
                   <button type="button" key={t} onClick={() => setTipo(t)}
-                    className={`text-[11px] px-2.5 py-1 rounded-md border ${tipo === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
+                    className={`text-xs px-2.5 py-1 rounded-md border ${tipo === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
                     {TIPOS[t].label}
                   </button>
                 ))}
@@ -226,7 +220,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
                   placeholder={tipo === 'promesa' ? 'Detalle (opcional): con quién se habló…' : 'Qué se habló o qué pasó'}
                   className="flex-1 border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px]" />
                 <button type="submit" disabled={guardando || (tipo !== 'promesa' && !texto.trim()) || (tipo === 'promesa' && !promesaFecha)}
-                  className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md disabled:opacity-40">
+                  className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md disabled:opacity-40">
                   {guardando ? 'Guardando…' : 'Anotar'}
                 </button>
               </div>
@@ -234,13 +228,13 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
 
             {/* Todas sus facturas, de todos los meses. */}
             <div className="px-5 py-3 border-b border-slate-100">
-              <p className="text-[11px] font-medium text-slate-500 mb-1.5">Facturas ({datos.cobros.length})</p>
+              <p className="text-xs font-medium text-slate-500 mb-1.5">Facturas ({datos.cobros.length})</p>
               {/* HISTORIAL COMPLETO DE CADA FACTURA · 30-11-2026. Tarea «FACTURADOR ·
                   Historial al desplegar una factura»: emisión, vencimiento, cuánto
                   se pagó y cuánto queda. El servidor ya los mandaba; no se veían. */}
-              <table className="w-full text-[12px]">
+              <table className="tarjetas w-full text-[12px]">
                 <thead>
-                  <tr className="text-[10px] text-slate-400 border-b border-slate-100">
+                  <tr className="text-xs text-slate-400 border-b border-slate-100">
                     <th className="py-1 text-left font-normal">Servicio</th>
                     <th className="py-1 text-left font-normal">Folio</th>
                     <th className="py-1 text-left font-normal">Emitida</th>
@@ -272,7 +266,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
 
             {datos.saldos.length > 0 && (
               <div className="px-5 py-3 border-b border-slate-100">
-                <p className="text-[11px] font-medium text-slate-500 mb-1.5">Saldo a favor</p>
+                <p className="text-xs font-medium text-slate-500 mb-1.5">Saldo a favor</p>
                 {datos.saldos.map((s) => (
                   <div key={s.id} className="flex items-center justify-between gap-2 py-1 text-[12px]">
                     <span>
@@ -281,7 +275,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
                     </span>
                     {s.estado === 'disponible' && abiertas.length > 0 && (
                       <select defaultValue="" onChange={(e) => e.target.value && aplicarSaldo(s, e.target.value)}
-                        className="text-[11px] border border-slate-300 rounded px-1.5 py-0.5">
+                        className="text-xs border border-slate-300 rounded px-1.5 py-0.5">
                         <option value="">Aplicar a…</option>
                         {abiertas.map((c) => <option key={c.id} value={c.id}>Factura {c.folio} · debe {clp(c.falta)}</option>)}
                       </select>
@@ -293,7 +287,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
 
             {/* El seguimiento: lo más reciente arriba. */}
             <div className="px-5 py-3">
-              <p className="text-[11px] font-medium text-slate-500 mb-1.5">Seguimiento</p>
+              <p className="text-xs font-medium text-slate-500 mb-1.5">Seguimiento</p>
               {datos.gestion.length === 0 ? (
                 <p className="text-[12px] text-slate-400 py-2">Todavía no hay nada anotado.</p>
               ) : datos.gestion.map((g) => {
@@ -308,7 +302,7 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
                         {g.tipo === 'promesa' && <> · el {f(g.promesaFecha)}{g.promesaMonto ? ` por ${clp(g.promesaMonto)}` : ''} · <i>{estadoPromesa(g, hoy)}</i></>}
                         {g.texto ? <> · {g.texto}</> : null}
                       </p>
-                      <p className="text-[10px] text-slate-400">{new Date(g.fecha).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}{g.usuario ? ` · ${g.usuario}` : ''}{g.folio ? ` · factura ${g.folio}` : ''}</p>
+                      <p className="text-xs text-slate-400">{new Date(g.fecha).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}{g.usuario ? ` · ${g.usuario}` : ''}{g.folio ? ` · factura ${g.folio}` : ''}</p>
                     </div>
                   </div>
                 );
@@ -317,6 +311,13 @@ const FichaCobranza = ({ empresaId, sessionId, onCerrar, onCambio }) => {
           </div>
         )}
       </div>
+      {escribir && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <WhatsappCobranza empresaId={empresaId} razonSocial={emp.razonSocial} contacto={emp.nombreRep} telefono={emp.telefono} facturas={abiertas}
+            yaContactado={(datos.gestion || []).filter((g) => ['correo', 'whatsapp'].includes(g.tipo)).length} sessionId={sessionId}
+            onEnviado={async (texto) => { if (texto) await anotar({ tipo: 'whatsapp', texto }).catch(() => {}); traer(); onCambio?.(); }} onCerrar={() => setEscribir(false)} />
+        </div>
+      )}
     </div>,
     document.body);
 };

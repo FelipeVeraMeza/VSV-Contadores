@@ -82,27 +82,27 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
       className={embedded ? 'w-full' : 'max-w-2xl mx-auto'}
     >
-      <div className="bg-gradient-to-br from-white to-[#f4eee3] rounded-3xl border border-[#efe8dd] shadow-2xl overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#efe8dd] shadow-sm overflow-hidden">
         {/* Cabecera */}
         <div className="p-6 border-b border-[#efe8dd] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span className="p-2.5 bg-blue-500/15 rounded-xl shrink-0"><ShieldCheck className="h-5 w-5 text-blue-600" /></span>
             <div className="min-w-0">
-              <h2 className="text-slate-900 font-black uppercase tracking-tight text-sm truncate">Credenciales SII (Facturación)</h2>
-              <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest truncate">Datos con los que emites tus documentos</p>
+              <h2 className="text-slate-900 font-semibold tracking-tight text-sm truncate">Credenciales SII (Facturación)</h2>
+              <p className="text-slate-400 text-xs font-medium truncate">Datos con los que emites tus documentos</p>
             </div>
           </div>
           {paraCliente && tieneCredenciales && !guardadas.pfx ? (
-            <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-[11px] font-bold rounded-full border border-amber-500/30 shrink-0">
+            <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-xs font-bold rounded-full border border-amber-500/30 shrink-0">
               <AlertCircle size={12} /> Falta la clave del certificado
             </span>
           ) : tieneCredenciales ? (
             <span className={`flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-700 rounded-full border border-emerald-500/30 shrink-0 ${
-              paraCliente ? 'text-[11px] font-bold' : 'text-[9px] font-black uppercase tracking-widest'}`}>
+              paraCliente ? 'text-xs font-bold' : 'text-xs font-semibold'}`}>
               <CheckCircle2 size={12} /> {paraCliente ? 'Listo para emitir' : 'Configuradas'}
             </span>
           ) : (
-            <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-[9px] font-black uppercase tracking-widest rounded-full border border-amber-500/30 shrink-0">
+            <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-700 text-xs font-semibold rounded-full border border-amber-500/30 shrink-0">
               <AlertCircle size={12} /> Sin configurar
             </span>
           )}
@@ -117,7 +117,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
             <div className="bg-amber-500/[0.07] border border-amber-500/25 rounded-2xl p-5 flex gap-3">
               <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
               <div className="text-[12px] text-slate-600 leading-relaxed space-y-2">
-                <p className="font-black uppercase tracking-widest text-amber-700 text-[10px]">
+                <p className="font-semibold text-amber-700 text-xs">
                   Cuenta de facturación del sistema
                 </p>
                 <p>
@@ -135,7 +135,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
           <form onSubmit={handleSave} className="p-6 space-y-5">
             {/* RUT + DV */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">RUT</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">RUT</label>
               <div className="flex gap-2">
                 <div className="relative flex-1">
                   <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
@@ -144,7 +144,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
                     className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 transition-all"
                   />
                 </div>
-                <span className="flex items-center text-slate-400 font-black">-</span>
+                <span className="flex items-center text-slate-400 font-semibold">-</span>
                 <input
                   name="dteDv" value={form.dteDv} onChange={handleChange} placeholder="3" maxLength={1}
                   className="w-14 text-center py-2.5 bg-slate-50 border border-[#efe8dd] rounded-xl text-sm text-slate-900 placeholder-gray-600 focus:outline-none focus:border-emerald-500/60 transition-all"
@@ -154,7 +154,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
 
             {/* Clave Tributaria */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Clave Tributaria (SII)</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Clave Tributaria (SII)</label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -170,7 +170,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
 
             {/* Clave del certificado .pfx */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Clave del Certificado (.pfx)</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Clave del Certificado (.pfx)</label>
               <div className="relative">
                 <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -186,7 +186,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
 
             {/* Ciudad */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Ciudad</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Ciudad</label>
               <div className="relative">
                 <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -199,7 +199,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
             {/* Aviso de encriptación */}
             <div className="bg-blue-500/[0.07] border border-blue-500/20 rounded-2xl p-4 flex gap-3">
               <ShieldCheck className="h-5 w-5 text-blue-600 flex-shrink-0 mt-0.5" />
-              <p className="text-[11px] text-slate-500 leading-relaxed">
+              <p className="text-xs text-slate-500 leading-relaxed">
                 Estas credenciales se usan para <span className="text-blue-700 font-bold">emitir tus documentos</span> y se guardan
                 <span className="text-blue-700 font-bold"> encriptadas</span>. Son tuyas y no dependen de la empresa seleccionada.
               </p>
@@ -207,7 +207,7 @@ const CredencialesSII = ({ embedded = false, paraCliente = false }) => {
 
             <button
               type="submit" disabled={saving}
-              className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-black uppercase tracking-widest text-xs py-3.5 rounded-xl transition-all shadow-lg shadow-emerald-900/30 disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs py-3.5 rounded-xl transition-all shadow-lg disabled:opacity-60"
             >
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
               {saving ? 'Guardando...' : 'Guardar Credenciales'}

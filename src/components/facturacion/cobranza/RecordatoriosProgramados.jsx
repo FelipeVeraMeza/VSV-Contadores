@@ -55,7 +55,7 @@ const RecordatoriosProgramados = ({ sessionId }) => {
         <BellRing size={13} /> {config?.activo ? `Auto: días ${config.dias.join(', ')}` : 'Recordatorios auto'}
       </button>
       {abierto && createPortal(
-        <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={() => setAbierto(false)}>
+        <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={() => setAbierto(false)}>
           <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-[13px] font-semibold text-slate-900">Recordatorios de pago programados</h3>
@@ -63,25 +63,25 @@ const RecordatoriosProgramados = ({ sessionId }) => {
             </div>
             <div className="px-5 py-4 space-y-3 text-[12px] text-slate-600">
               <p>Los días elegidos, a las 10:00, sale el recordatorio de pago por correo a cada cliente con facturas <b>vencidas</b>
-                (el mismo correo de Correo Masivo). Queda anotado en el seguimiento de cada cliente.</p>
+                (el mismo de «Recordar pago»). Queda anotado en el seguimiento de cada cliente.</p>
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
                 <span className="font-medium text-slate-800">Activado</span>
               </label>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Días del mes (1 al 28)</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Días del mes (1 al 28)</label>
                 <input value={dias} onChange={(e) => setDias(e.target.value)} placeholder="5, 10, 20"
                   className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px]" />
               </div>
-              <p className="text-[11px] text-slate-400">Máximo {TOPE_AUTOMATICO} correos por día, como freno de seguridad.</p>
+              <p className="text-xs text-slate-400">Máximo {TOPE_AUTOMATICO} correos por día, como freno de seguridad.</p>
               {config?.ultimoEnvio && (
-                <p className="text-[11px] text-slate-500">Último envío: {config.ultimoEnvio} · {config.ultimoResultado}</p>
+                <p className="text-xs text-slate-500">Último envío: {config.ultimoEnvio} · {config.ultimoResultado}</p>
               )}
             </div>
             <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
               <button onClick={() => setAbierto(false)} className="text-[12px] text-slate-500 px-3 py-1.5">Cancelar</button>
               <button onClick={guardar} disabled={guardando}
-                className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md disabled:opacity-50">
+                className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md disabled:opacity-50">
                 {guardando ? 'Guardando…' : 'Guardar'}
               </button>
             </div>

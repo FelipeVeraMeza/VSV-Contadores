@@ -30,8 +30,8 @@ async function leer(res) {
 }
 
 const ClaveGuardada = ({ guardada }) => (guardada
-  ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700"><CheckCircle2 size={11} /> guardada</span>
-  : <span className="inline-flex items-center gap-1 text-[11px] text-amber-700"><AlertTriangle size={11} /> no hay</span>);
+  ? <span className="inline-flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 size={11} /> guardada</span>
+  : <span className="inline-flex items-center gap-1 text-xs text-amber-700"><AlertTriangle size={11} /> no hay</span>);
 
 export default function EmpresaFormModal({ abierto, empresaId, nombre, onCerrar, onGuardado }) {
   const { user } = useAuth();

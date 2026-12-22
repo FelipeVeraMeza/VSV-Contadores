@@ -40,7 +40,7 @@ const ICONO = {
 const TONO = {
   emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   sky: 'bg-sky-50 text-sky-700 ring-sky-200',
-  violet: 'bg-violet-50 text-violet-700 ring-violet-200',
+  violet: 'bg-sky-50 text-sky-700 ring-sky-200',
   amber: 'bg-amber-50 text-amber-800 ring-amber-200',
   rose: 'bg-rose-50 text-rose-700 ring-rose-200',
   slate: 'bg-slate-100 text-slate-600 ring-slate-200',
@@ -111,13 +111,13 @@ function Registrar({ tipoInicial, destinoInicial, onCerrar, onGuardado }) {
                   {opciones.empresas.map((e) => (
                     <button key={e.id} onClick={() => setDestino({ tipo: 'empresa', id: e.id, nombre: e.nombre })} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-slate-50">
                       <Building2 size={13} className="shrink-0 text-slate-400" /><span className="truncate">{e.nombre}</span>
-                      <span className="ml-auto shrink-0 text-[11px] text-slate-400">{e.activo ? 'cliente' : 'cliente inactivo'}</span>
+                      <span className="ml-auto shrink-0 text-xs text-slate-400">{e.activo ? 'cliente' : 'cliente inactivo'}</span>
                     </button>
                   ))}
                   {opciones.personas.map((p) => (
                     <button key={p.id} onClick={() => setDestino({ tipo: 'persona', id: p.id, nombre: p.nombre })} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-slate-50">
                       <User size={13} className="shrink-0 text-slate-400" /><span className="truncate">{p.nombre}</span>
-                      <span className="ml-auto shrink-0 truncate text-[11px] text-slate-400">{p.empresa || 'prospecto'}</span>
+                      <span className="ml-auto shrink-0 truncate text-xs text-slate-400">{p.empresa || 'prospecto'}</span>
                     </button>
                   ))}
                 </div>
@@ -131,7 +131,7 @@ function Registrar({ tipoInicial, destinoInicial, onCerrar, onGuardado }) {
         placeholder={tipo === 'llamada' ? 'De qué se habló, qué quedó pendiente…' : 'Nota interna…'}
         className="mt-2 w-full resize-y rounded-md border border-[#e5ddd0] bg-white px-2.5 py-2 text-[13px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-400" />
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] text-slate-400">Queda en la ficha {destino?.tipo === 'persona' ? 'del prospecto' : 'del cliente'} · Ctrl+Enter guarda</span>
+        <span className="text-xs text-slate-400">Queda en la ficha {destino?.tipo === 'persona' ? 'del prospecto' : 'del cliente'} · Ctrl+Enter guarda</span>
         <span className="flex-1" />
         <button onClick={onCerrar} className={BTN.secundario}>Cancelar</button>
         <button disabled={guardando} onClick={guardar} className={BTN.guardar}>{guardando ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {tipo === 'llamada' ? 'Registrar llamada' : 'Guardar nota'}</button>
@@ -148,7 +148,7 @@ function Fila({ it, onFiltrar, onFicha }) {
   const largo = (r.cita || '').length > 180 || Boolean(r.extraTexto);
   return (
     <div className="grid grid-cols-[2.75rem_1.75rem_minmax(0,1fr)] gap-x-2 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50/60 sm:grid-cols-[3rem_2rem_minmax(0,1fr)_auto] sm:px-4">
-      <span className="pt-0.5 text-[11px] tabular-nums text-slate-400">{horaDe(it.fecha)}</span>
+      <span className="pt-0.5 text-xs tabular-nums text-slate-400">{horaDe(it.fecha)}</span>
       <span className={`flex h-7 w-7 items-center justify-center rounded-md ring-1 ring-inset ${TONO[r.tono]}`}><Icono size={14} /></span>
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -165,7 +165,7 @@ function Fila({ it, onFiltrar, onFicha }) {
               )}
             </>
           ) : <span className="truncate text-[13px] font-medium text-slate-900">{r.titulo}</span>}
-          <span className={`rounded px-1.5 py-px text-[10px] ring-1 ring-inset ${TONO[r.tono]}`}>{r.etiqueta}</span>
+          <span className={`rounded px-1.5 py-px text-xs ring-1 ring-inset ${TONO[r.tono]}`}>{r.etiqueta}</span>
           {r.alerta && <AlertTriangle size={12} className="text-rose-600" />}
         </div>
         {r.detalle && <p className={`text-xs ${r.alerta ? 'text-rose-700' : 'text-slate-500'}`}>{r.detalle}</p>}
@@ -175,15 +175,15 @@ function Fila({ it, onFiltrar, onFicha }) {
           </p>
         )}
         {abierta && r.extraTexto && <p className="mt-1 whitespace-pre-line rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-600">{r.extraTexto}</p>}
-        {largo && <button onClick={() => setAbierta((v) => !v)} className="text-[11px] text-slate-400 hover:text-slate-700">{abierta ? 'Ver menos' : 'Ver más'}</button>}
+        {largo && <button onClick={() => setAbierta((v) => !v)} className="text-xs text-slate-400 hover:text-slate-700">{abierta ? 'Ver menos' : 'Ver más'}</button>}
         {/* En el celular, autor y acciones van abajo */}
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400 sm:hidden">
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400 sm:hidden">
           {it.autor && <span>por {it.autor}</span>}
           <Acciones it={it} onFicha={onFicha} />
         </div>
       </div>
       <div className="hidden flex-col items-end gap-1 pl-2 text-right sm:flex">
-        {it.autor && <span className="max-w-[10rem] truncate text-[11px] text-slate-400" title={it.autor}>{it.autor}</span>}
+        {it.autor && <span className="max-w-[10rem] truncate text-xs text-slate-400" title={it.autor}>{it.autor}</span>}
         <Acciones it={it} onFicha={onFicha} />
       </div>
     </div>
@@ -192,7 +192,7 @@ function Fila({ it, onFiltrar, onFicha }) {
 
 const Acciones = ({ it, onFicha }) => {
   const navigate = useNavigate();
-  const enlace = 'inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-900';
+  const enlace = 'inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900';
   if (it.tipo === 'whatsapp') return <button onClick={() => navigate('/comunicaciones?sub=whatsapp')} className={enlace}><ExternalLink size={11} /> Abrir chat</button>;
   if (it.persona?.id) return <button onClick={() => onFicha({ tipo: 'persona', id: it.persona.id })} className={enlace}><ExternalLink size={11} /> Ver ficha</button>;
   if (it.empresa?.id) return <button onClick={() => onFicha({ tipo: 'empresa', id: it.empresa.id })} className={enlace}><ExternalLink size={11} /> Ver ficha</button>;
@@ -255,7 +255,7 @@ export default function InteraccionesPanel() {
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-px">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-slate-900">Interacciones</h1>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Interacciones</h1>
           <p className="text-xs text-slate-500">Todo lo que pasó con clientes y prospectos: WhatsApp, correos, facturas, reuniones, notas y llamadas.</p>
         </div>
         {!registrando && (
@@ -311,7 +311,7 @@ export default function InteraccionesPanel() {
           <div key={g.dia}>
             <div className="sticky top-0 z-10 flex items-baseline gap-2 border-b border-slate-100 bg-[#faf8f5] px-4 py-1.5">
               <span className="text-xs font-medium text-slate-700">{g.etiqueta}</span>
-              <span className="text-[11px] tabular-nums text-slate-400">{g.items.length}</span>
+              <span className="text-xs tabular-nums text-slate-400">{g.items.length}</span>
             </div>
             {g.items.map((it) => <Fila key={it.id} it={it} onFiltrar={setQuien} onFicha={abrirFicha} />)}
           </div>

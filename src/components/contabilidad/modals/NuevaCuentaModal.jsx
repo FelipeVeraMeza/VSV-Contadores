@@ -65,7 +65,7 @@ const NuevaCuentaModal = ({ isOpen, setIsOpen, onGuardado, cuenta, empresaId }) 
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogContent className="sm:max-w-[460px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl">
                 <DialogHeader>
-                    <DialogTitle className="text-lg font-black uppercase tracking-tight text-blue-600">
+                    <DialogTitle className="text-lg font-semibold tracking-tight text-blue-600">
                         {isEditing ? 'Editar Cuenta' : 'Nueva Cuenta Contable'}
                     </DialogTitle>
                     <DialogDescription className="text-slate-500 text-xs">
@@ -77,7 +77,7 @@ const NuevaCuentaModal = ({ isOpen, setIsOpen, onGuardado, cuenta, empresaId }) 
                     {/* Código — solo en creación */}
                     {!isEditing && (
                         <div className="space-y-1.5">
-                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Código de Cuenta</label>
+                            <label className="text-xs font-medium text-slate-500">Código de Cuenta</label>
                             <input
                                 value={codigo}
                                 onChange={e => setCodigo(e.target.value)}
@@ -89,7 +89,7 @@ const NuevaCuentaModal = ({ isOpen, setIsOpen, onGuardado, cuenta, empresaId }) 
 
                     {/* Descripción */}
                     <div className="space-y-1.5">
-                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Descripción</label>
+                        <label className="text-xs font-medium text-slate-500">Descripción</label>
                         <input
                             value={descripcion}
                             onChange={e => setDescripcion(e.target.value)}
@@ -100,13 +100,13 @@ const NuevaCuentaModal = ({ isOpen, setIsOpen, onGuardado, cuenta, empresaId }) 
 
                     {/* Tipo de cuenta */}
                     <div className="space-y-1.5">
-                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-500">Tipo de Cuenta</label>
+                        <label className="text-xs font-medium text-slate-500">Tipo de Cuenta</label>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {TIPOS_CUENTA.map(t => (
                                 <button key={t.value} type="button" onClick={() => setTipoCuenta(t.value)}
-                                    className={`py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
+                                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
                                         tipo_cuenta === t.value
-                                            ? 'bg-blue-600 text-white'
+                                            ? 'bg-slate-900 text-white'
                                             : 'bg-slate-50 text-slate-400 hover:text-slate-900 border border-[#efe8dd]'
                                     }`}>
                                     {t.label}
@@ -121,7 +121,7 @@ const NuevaCuentaModal = ({ isOpen, setIsOpen, onGuardado, cuenta, empresaId }) 
                         Cancelar
                     </Button>
                     <Button onClick={handleSubmit} disabled={isSaving}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-xs tracking-widest disabled:opacity-40">
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-40">
                         {isSaving ? <><Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />Guardando...</> : isEditing ? 'Actualizar' : 'Crear Cuenta'}
                     </Button>
                 </DialogFooter>

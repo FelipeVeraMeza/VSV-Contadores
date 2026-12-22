@@ -54,7 +54,7 @@ export const CuentaRenta = ({ sid, formularioId, cuenta, editable = false, onGua
     return (
         <>
             <div className="flex items-center justify-between gap-2 pb-1 pt-4">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Datos bancarios de la empresa (devolución)</p>
+                <p className="text-xs font-medium text-slate-400">Datos bancarios de la empresa (devolución)</p>
                 {editable && !form && (
                     <Boton onClick={() => { setErrores({}); setForm({ banco: '', tipoCuenta: '', numeroCuenta: '', ...cuenta }); }}>
                         {cuenta ? 'Cambiar la cuenta' : 'Anotar la cuenta'}
@@ -71,7 +71,7 @@ export const CuentaRenta = ({ sid, formularioId, cuenta, editable = false, onGua
                         {errores.numeroCuenta && <span className="text-red-600" role="alert">{errores.numeroCuenta}</span>}
                     </label>
                     <div className="flex items-center gap-3 pt-1">
-                        <button type="submit" disabled={guardando} className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{guardando ? 'Guardando…' : 'Guardar la cuenta'}</button>
+                        <button type="submit" disabled={guardando} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{guardando ? 'Guardando…' : 'Guardar la cuenta'}</button>
                         <button type="button" onClick={() => setForm(null)} disabled={guardando} className="text-xs text-slate-600 hover:underline">Cancelar</button>
                     </div>
                 </form>

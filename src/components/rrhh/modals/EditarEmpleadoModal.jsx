@@ -99,14 +99,14 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
-            <DialogContent className="sm:max-w-4xl bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700 max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-4xl bg-slate-50 border-[#efe8dd] text-slate-700 max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="text-2xl">Editar Ficha del Trabajador</DialogTitle>
                     <DialogDescription>{form ? `${form.nombres} ${form.apellidoPaterno || ''} · ${form.rut}` : 'Cargando ficha...'}</DialogDescription>
                 </DialogHeader>
 
                 {isLoading || !form ? (
-                    <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-purple-500" /></div>
+                    <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-emerald-500" /></div>
                 ) : (
                     <div className="space-y-6 py-2">
                         {/* Personales */}
@@ -138,7 +138,7 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
 
                         {/* Laborales */}
                         <section>
-                            <h3 className="text-sm font-bold text-purple-600 flex items-center mb-3"><Briefcase className="mr-2 h-4 w-4" />Datos Laborales</h3>
+                            <h3 className="text-sm font-bold text-emerald-600 flex items-center mb-3"><Briefcase className="mr-2 h-4 w-4" />Datos Laborales</h3>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <div><Label>Cargo</Label><Input name="cargo" value={form.cargo} onChange={onChange} /></div>
                                 <div><Label>Departamento</Label><Input name="departamento" value={form.departamento} onChange={onChange} /></div>
@@ -166,7 +166,7 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
 
                         {/* Previsionales */}
                         <section>
-                            <h3 className="text-sm font-bold text-rose-400 flex items-center mb-3"><HeartPulse className="mr-2 h-4 w-4" />Datos Previsionales</h3>
+                            <h3 className="text-sm font-bold text-rose-700 flex items-center mb-3"><HeartPulse className="mr-2 h-4 w-4" />Datos Previsionales</h3>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <div><Label>AFP</Label>
                                     <Select name="afpId" value={form.afpId} onChange={onChange} opts={[['', 'Seleccionar...'], ...afpList.map(a => [a.id, a.nombre])]} />
@@ -209,7 +209,7 @@ const EditarEmpleadoModal = ({ isOpen, setIsOpen, trabajadorId, empresaId }) => 
 
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setIsOpen(false)} className="border-[#efe8dd] text-slate-700 hover:bg-slate-100">Cancelar</Button>
-                    <Button type="button" onClick={() => guardar.mutate()} disabled={!form || guardar.isPending} className="bg-gradient-to-r from-purple-500 to-violet-600 text-white">
+                    <Button type="button" onClick={() => guardar.mutate()} disabled={!form || guardar.isPending} className="bg-emerald-600 text-white">
                         {guardar.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Guardando...</> : 'Guardar Cambios'}
                     </Button>
                 </DialogFooter>
@@ -233,8 +233,8 @@ const Select = ({ name, value, onChange, opts }) => {
 };
 
 const Check = ({ label, name, checked, onChange }) => (
-    <label className={`flex items-center gap-2.5 text-sm cursor-pointer rounded-lg border px-3 h-10 transition ${checked ? 'border-purple-500/40 bg-purple-500/10 text-purple-700' : 'border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-100'}`}>
-        <input type="checkbox" name={name} checked={checked} onChange={onChange} className="h-4 w-4 rounded accent-purple-500 [color-scheme:light]" />
+    <label className={`flex items-center gap-2.5 text-sm cursor-pointer rounded-lg border px-3 h-10 transition ${checked ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700' : 'border-[#efe8dd] bg-white text-slate-600 hover:bg-slate-100'}`}>
+        <input type="checkbox" name={name} checked={checked} onChange={onChange} className="h-4 w-4 rounded accent-emerald-500 [color-scheme:light]" />
         <span className="leading-tight">{label}</span>
     </label>
 );

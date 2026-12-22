@@ -1,12 +1,13 @@
 // CIERRE DEL MES: revisado, cuadrado y congelado · 05-12-2026
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Lock, Unlock } from 'lucide-react';
+import { FileText, Lock, Unlock, ListChecks } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/components/ui/use-toast';
 import { hoyChile } from '@/lib/hoyChile';
-import { cerrarMesApi, informeMesApi, mesApi, reabrirMesApi } from '@/services/tesoreriaService';
+import { cerrarMesApi, informeMesApi, mesApi, mesConDetalleApi, reabrirMesApi } from '@/services/tesoreriaService';
 import { BTN, clp } from './piezas';
+import ConciliacionMes from './ConciliacionMes';
 
 // `enLinea` (08-12-2026): va en la fila de los meses, sin franja propia, para
 // no gastar un renglón entero de la pantalla. El texto largo queda en el título.
@@ -16,6 +17,7 @@ export default function CierreMes({ cuentaId, periodo, enLinea = false }) {
   const sid = user?.sessionId;
   const qc = useQueryClient();
   const [ocupado, setOcupado] = useState(false);
+  const [viendo, setViendo] = useState(null);           // el mes con sus movimientos (21-12-2026)
   const { data: m } = useQuery({ queryKey: ['banco-mes', cuentaId, periodo], queryFn: () => mesApi(sid, cuentaId, periodo), enabled: !!sid && !!periodo, retry: false });
   if (!m) return null;
   const admin = user?.rol === 'Administrador';
@@ -48,7 +50,12 @@ export default function CierreMes({ cuentaId, periodo, enLinea = false }) {
         {m.cerrado && <Lock size={12} className="mr-1 inline" />}
         {enLinea ? corto : largo}
       </span>
+      <button className={BOTON} disabled={ocupado} onClick={async () => { const d = await hacer(() => mesConDetalleApi(sid, cuentaId, periodo)); if (d) setViendo(d); }}
+        title={m.listo ? 'El mes está listo para cerrar.' : 'Qué falta para cerrar el mes.'}>
+        <ListChecks size={13} /> Conciliación{m.lista ? ` ${m.lista.filter((x) => x.ok).length}/${m.lista.length}` : ''}
+      </button>
       <button className={BOTON} disabled={ocupado} onClick={bajar}><FileText size={13} /> Informe PDF</button>
+      {viendo && <ConciliacionMes mes={viendo} nombreCuenta={cuentaId} onCerrar={() => setViendo(null)} />}
       {admin && m.cerrado && <button className={BOTON} disabled={ocupado} onClick={() => hacer(() => reabrirMesApi(sid, cuentaId, periodo), 'Mes reabierto')}><Unlock size={13} /> Reabrir</button>}
       {admin && !m.cerrado && periodo < hoyChile().slice(0, 7) && <button className={BOTON} disabled={ocupado} onClick={cerrar}><Lock size={13} /> Cerrar mes</button>}
     </div>

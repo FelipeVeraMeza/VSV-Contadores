@@ -18,7 +18,6 @@ import {
 import { cleanRut } from "@/lib/rut.js";
 import { campoMonto, soloDigitos } from "@/components/facturacion/utils/montos.js";
 
-import * as XLSX from "xlsx";
 
 // CONTEXTO Y SERVICIOS
 import { useAuth } from "@/hooks/useAuth.jsx";
@@ -40,16 +39,16 @@ import AbonoDeLaCartola, { totalConIva } from './AbonoDeLaCartola';
 
 // --- CONFIGURACIONES ---
 const DOC_CONFIG = {
-  title: "Facturador Electrónico",
+  title: "Factura electrónica",
   code: "DTE 33",
-  description: "Emisión sincronizada con el SII y registro automático en el Búnker.",
+  description: "Se emite en el SII y queda en Cobranza.",
 };
 
 const TABS = {
   UNICA: "unica",
   MASIVA: "masiva",
   // La pestaña CORREOS se movió a su propia sub-página:
-  // Facturación → Correo Masivo (components/facturacion/tabs/CorreoMasivo.jsx).
+  // Facturación → Cobranza (components/facturacion/tabs/CobrosMensuales.jsx).
   // Era una vista de consulta y envío, no de emisión, y obligaba a abrir el
   // modal de facturar para llegar a ella.
 };
@@ -169,6 +168,7 @@ function detectarColumnas(headerRow) {
 
 // Convierte un archivo (xlsx/xls/csv/txt) en una matriz de filas (array de arrays).
 async function archivoAMatriz(file) {
+  const XLSX = await import('xlsx');
   const nombre = file.name.toLowerCase();
   const opciones = { header: 1, raw: false, defval: "", blankrows: false };
 
@@ -504,7 +504,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
     setPlanId(null); setPlanAccion(null);
     setItem(prev => ({ ...prev, rutFacturar: rutParaAgregar, contactoReceptor: "" }));
     setShowSuggestions(false);
-    toast({ title: "Cliente nuevo", description: "Al emitir se crea en el CRM con la razón social del SII. Elige su plan para que entre solo al Cobro del Mes." });
+    toast({ title: "Cliente nuevo", description: "Al emitir se crea en el CRM con la razón social del SII. Elige su plan para que entre solo a Cobranza." });
   };
 
   const handleCsvUpload = async (e) => {
@@ -920,30 +920,30 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
   return (
     <Dialog open={isOpen} onOpenChange={(val) => { if (!isSubmitting && !isBulkSubmitting) setIsOpen(val); }}>
-      <DialogContent className={`w-full bg-white border-[#efe8dd] text-slate-700 overflow-hidden p-0 shadow-2xl flex flex-col transition-all duration-500 max-h-[95vh] ${
+      <DialogContent className={`w-full bg-white border-[#efe8dd] text-slate-700 overflow-hidden p-0 shadow-2xl flex flex-col transition-all duration-500 max-h-[95dvh] ${
           activeTab === TABS.MASIVA ? 'max-w-[95vw] lg:max-w-[1250px]' : 'sm:max-w-[800px]'
       }`}>
         
-        <div className="py-6 px-8 flex flex-col h-full overflow-hidden">
+        <div className="px-4 py-4 sm:px-8 sm:py-6 flex flex-col h-full overflow-hidden">
           
           <div className="flex-shrink-0">
             <DialogHeader className="mb-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                   <div className="p-3 bg-blue-500/10 rounded-xl border border-blue-500/20">
-                      <Building2 className="text-blue-500" size={26} />
+                   <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-100">
+                      <Building2 className="text-emerald-700" size={20} />
                    </div>
                    <div>
-                      <DialogTitle className="text-2xl font-black italic uppercase tracking-tighter leading-none">{DOC_CONFIG.title}</DialogTitle>
-                      <DialogDescription className="text-slate-400 text-[10px] uppercase font-bold tracking-[0.2em] mt-1">{DOC_CONFIG.code} • {DOC_CONFIG.description}</DialogDescription>
+                      <DialogTitle className="text-lg font-semibold tracking-tight leading-none">{DOC_CONFIG.title}</DialogTitle>
+                      <DialogDescription className="text-slate-500 text-xs mt-1">{DOC_CONFIG.code} • {DOC_CONFIG.description}</DialogDescription>
                    </div>
                 </div>
               </div>
             </DialogHeader>
 
             <div className="flex bg-slate-50 p-1 rounded-xl border border-[#efe8dd] mb-4">
-                <button onClick={() => setActiveTab(TABS.UNICA)} className={`flex-1 flex items-center justify-center gap-2 h-9 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${activeTab === TABS.UNICA ? 'bg-blue-600 text-white shadow-md shadow-blue-500/25' : 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'}`}>Factura Única</button>
-                <button onClick={() => setActiveTab(TABS.MASIVA)} className={`flex-1 flex items-center justify-center gap-2 h-9 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all duration-300 ${activeTab === TABS.MASIVA ? 'bg-blue-600 text-white shadow-md shadow-blue-500/25' : 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'}`}><FileText size={14} /> Factura Masiva (CSV o Manual)</button>
+                <button onClick={() => setActiveTab(TABS.UNICA)} className={`flex-1 flex items-center justify-center gap-2 h-9 rounded-lg text-xs font-semibold transition-all duration-300 ${activeTab === TABS.UNICA ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-800 hover:bg-slate-100'}`}>Una factura</button>
+                <button onClick={() => setActiveTab(TABS.MASIVA)} className={`flex-1 flex items-center justify-center gap-2 h-9 rounded-lg text-xs font-semibold transition-all duration-300 ${activeTab === TABS.MASIVA ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-800 hover:bg-slate-100'}`}><FileText size={14} /> Varias a la vez</button>
             </div>
           </div>
 
@@ -956,7 +956,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                 <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 animate-in fade-in duration-300">
                   <div className="space-y-6 pb-4">
                     <div className="bg-white border border-[#efe8dd] rounded-2xl p-6 shadow-inner relative">
-                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                      <h4 className="text-xs font-medium text-slate-400 mb-4 flex items-center gap-2">
                         <Search size={14} /> {empresaEncontrada ? 'Cliente a facturar (puedes cambiarlo)' : 'Buscar cliente'}
                       </h4>
 
@@ -981,13 +981,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                 <div key={i} onMouseDown={() => onSelectCliente(c)} className="px-5 py-3 cursor-pointer hover:bg-blue-600/20 border-b border-[#efe8dd] flex justify-between items-center group transition-colors">
                                   <div>
                                     <div className="text-sm font-bold text-slate-900">{cleanStr(c.razon_social || c.razonSocial)}</div>
-                                    <div className="text-[10px] text-slate-400 font-mono mt-0.5 tracking-widest">{formatRutSimple(c.rut || c.rut_encrypted)}</div>
+                                    <div className="text-xs text-slate-400 font-mono mt-0.5">{formatRutSimple(c.rut || c.rut_encrypted)}</div>
                                   </div>
                                   <CheckCircle2 size={16} className="text-blue-500 opacity-0 group-hover:opacity-100 transition-all" />
                                 </div>
                               ))}
                               {searchTerm.length >= 3 && (
-                                <button type="button" onMouseDown={handleForzarEmpresa} className="w-full p-4 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
+                                <button type="button" onMouseDown={handleForzarEmpresa} className="w-full p-4 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-semibold flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
                                   <UserPlus size={16} /> Cliente nuevo: facturar a este RUT
                                 </button>
                               )}
@@ -998,15 +998,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-4 bg-slate-50 rounded-xl border border-[#efe8dd]">
                         <div>
-                          <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1">Razón Social</p>
-                          <p className={`text-sm font-black truncate ${empresaEfectiva ? 'text-slate-700' : 'text-slate-600'}`}>{razonSocialSegura}</p>
+                          <p className="text-xs text-slate-400 font-medium mb-1">Razón Social</p>
+                          <p className={`text-sm font-semibold truncate ${empresaEfectiva ? 'text-slate-700' : 'text-slate-600'}`}>{razonSocialSegura}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mb-1">RUT Receptor</p>
+                          <p className="text-xs text-slate-400 font-medium mb-1">RUT Receptor</p>
                           <p className={`text-sm font-mono font-bold ${empresaEfectiva ? 'text-blue-600' : 'text-slate-600'}`}>{item.rutFacturar || '---'}</p>
                         </div>
                         <div>
-                          <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest flex items-center gap-1 mb-1">
+                          <p className="text-xs text-slate-400 font-medium flex items-center gap-1 mb-1">
                             <Mail size={10} /> Correo Receptor
                           </p>
                           {isExternal ? (
@@ -1038,32 +1038,32 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Valor Neto ($)</Label>
+                        <Label className="text-xs font-medium text-slate-500 ml-1">Valor Neto ($)</Label>
                         <div className="relative">
                           <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                          <Input {...campoMonto(item.precio, (v) => setItem({ ...item, precio: v }))} className="pl-11 h-12 bg-slate-50 border-[#efe8dd] rounded-xl font-mono text-lg font-bold text-emerald-500" placeholder="0"/>
+                          <Input {...campoMonto(item.precio, (v) => setItem({ ...item, precio: v }))} className="pl-11 h-12 bg-slate-50 border-[#efe8dd] rounded-xl font-mono text-lg font-bold text-slate-900" placeholder="0"/>
                         </div>
                       </div>
                       <div className="md:col-span-2 space-y-2">
-                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes del servicio</Label>
+                        <Label className="text-xs font-medium text-slate-500 ml-1">Mes del servicio</Label>
                         <select value={periodoServicio} onChange={(e) => cambiarPeriodoServicio(e.target.value)}
-                          className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 uppercase outline-none focus:border-blue-500">
+                          className="w-full h-12 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 text-sm font-bold text-slate-800 outline-none focus:border-emerald-500">
                           {opcionesMes().map(o => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                         </select>
-                        <p className="text-[10px] text-slate-500 ml-1 leading-snug">
+                        <p className="text-xs text-slate-500 ml-1 leading-snug">
                           La factura queda en el cobro de ese mes. Si el cliente tenía ese mes «por emitir» y el valor coincide, esta factura lo salda; si no, queda como un cobro adicional de ese mes.
                         </p>
                       </div>
                       <div className="md:col-span-2 space-y-2">
-                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Mes de pago</Label>
+                        <Label className="text-xs font-medium text-slate-500 ml-1">Mes de pago</Label>
                         <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} />
-                        <p className="text-[10px] text-slate-500 ml-1 leading-snug">
+                        <p className="text-xs text-slate-500 ml-1 leading-snug">
                           La factura vence el día 5 de ese mes. Es la fecha que ve el cliente en el recordatorio de pago.
                         </p>
                       </div>
                       <div className="md:col-span-2 space-y-2">
-                        <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Observaciones / Mes</Label>
-                        <Input value={cleanStr(item.descripcionProducto)} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl uppercase" placeholder="EJ: SERVICIOS CORRESPONDIENTES A..." />
+                        <Label className="text-xs font-medium text-slate-500 ml-1">Observaciones / Mes</Label>
+                        <Input value={cleanStr(item.descripcionProducto)} onChange={(e) => setItem({ ...item, descripcionProducto: e.target.value })} className="h-12 bg-slate-50 border-[#efe8dd] rounded-xl" placeholder="EJ: SERVICIOS CORRESPONDIENTES A..." />
                       </div>
                       {/* EL CLIENTE YA PAGÓ · 22-10-2026: la factura queda pagada al emitirse. */}
                       <div className={`md:col-span-2 rounded-xl border px-4 py-3 transition-colors ${yaPagada.activo ? 'border-emerald-300 bg-emerald-50/60' : 'border-[#efe8dd] bg-white'}`}>
@@ -1072,13 +1072,13 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                             className="mt-0.5 h-4 w-4 accent-emerald-600" />
                           <span>
                             <span className="block text-[13px] font-medium text-slate-800">El cliente ya pagó esta factura</span>
-                            <span className="block text-[11px] text-slate-500">Queda como pagada apenas se emita: no hay que marcarla después en el Cobro del Mes. Queda registrado que tú lo indicaste.</span>
+                            <span className="block text-xs text-slate-500">Queda como pagada apenas se emita: no hay que marcarla después en Cobranza. Queda registrado que tú lo indicaste.</span>
                           </span>
                         </label>
                         {yaPagada.activo && (
                           <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
-                              <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Medio de pago</Label>
+                              <Label className="text-xs font-medium text-slate-500 ml-1">Medio de pago</Label>
                               <select value={yaPagada.medio} onChange={(e) => {
                                 const medio = e.target.value;
                                 // Un abono de la cartola solo paga por transferencia.
@@ -1093,11 +1093,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                               </select>
                             </div>
                             <div className="space-y-1">
-                              <Label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Fecha del pago</Label>
+                              <Label className="text-xs font-medium text-slate-500 ml-1">Fecha del pago</Label>
                               <input type="date" value={yaPagada.fecha} max={hoyLocal()} disabled={!!yaPagada.abono}
                                 onChange={(e) => setYaPagada((p) => ({ ...p, fecha: e.target.value }))}
                                 className="h-10 w-full rounded-xl border border-[#efe8dd] bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-400 disabled:bg-slate-50 disabled:text-slate-500" />
-                              {yaPagada.abono && <p className="ml-1 text-[11px] text-slate-500">La fecha la pone el abono de la cartola.</p>}
+                              {yaPagada.abono && <p className="ml-1 text-xs text-slate-500">La fecha la pone el abono de la cartola.</p>}
                             </div>
                           </div>
                         )}
@@ -1126,15 +1126,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                 <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-300">
                   {/* Mes del servicio del lote completo */}
                   <div className="flex flex-wrap items-center gap-3 mb-3 flex-shrink-0">
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes del servicio</span>
+                    <span className="text-xs font-medium text-slate-500">Mes del servicio</span>
                     <select value={periodoServicio} onChange={(e) => cambiarPeriodoServicio(e.target.value)} disabled={isBulkSubmitting}
-                      className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 uppercase outline-none focus:border-blue-500 disabled:opacity-50">
+                      className="h-9 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500 disabled:opacity-50">
                       {opcionesMes().map(o => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
                     </select>
-                    <span className="text-[10px] text-slate-500">Cada factura queda en el cobro de ese mes. A quien ya tiene factura por ese mes no se le emite otra.</span>
+                    <span className="text-xs text-slate-500">Cada factura queda en el cobro de ese mes. A quien ya tiene factura por ese mes no se le emite otra.</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 mb-3 flex-shrink-0">
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Mes de pago</span>
+                    <span className="text-xs font-medium text-slate-500">Mes de pago</span>
                     <SelectorMesPago mesServicio={periodoServicio} value={mesPago} onChange={setMesPago} disabled={isBulkSubmitting} compacto />
                   </div>
                   
@@ -1144,24 +1144,24 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                           <div className="flex items-center gap-4">
                               <Loader2 className="animate-spin text-blue-600 w-6 h-6" />
                               <div>
-                                  <p className="text-slate-900 font-black uppercase text-xs tracking-widest">
+                                  <p className="text-slate-900 font-semibold text-xs">
                                       Robot Facturando en Segundo Plano...
                                   </p>
-                                  <p className="text-blue-700 text-[10px] font-mono mt-0.5">
+                                  <p className="text-blue-700 text-xs font-mono mt-0.5">
                                       Procesando RUT: {progresoRobot.rutActual || '...'}
                                   </p>
                               </div>
                           </div>
                           <div className="flex items-center gap-4 text-right">
                               <div>
-                                  <p className="text-2xl font-black text-slate-900 italic leading-none">
+                                  <p className="text-2xl font-semibold text-slate-900 leading-none">
                                       {progresoRobot.actual} / {progresoRobot.total}
                                   </p>
-                                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">
+                                  <p className="text-xs font-medium text-slate-500 mt-1">
                                       Éxitos: <span className="text-emerald-600">{progresoRobot.exitos}</span> | Errores: <span className="text-red-500">{progresoRobot.errores}</span>
                                   </p>
                               </div>
-                              <Button onClick={handleDetenerMasivo} variant="destructive" className="h-10 px-4 rounded-xl font-black uppercase tracking-widest shadow-lg shadow-red-500/20 hover:bg-red-600 transition-all text-xs">
+                              <Button onClick={handleDetenerMasivo} variant="destructive" className="h-10 px-4 rounded-xl font-semibold shadow-lg hover:bg-red-600 transition-all text-xs">
                                   <X size={16} className="mr-1" /> Detener
                               </Button>
                           </div>
@@ -1171,31 +1171,31 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                   <div className="flex gap-4 mb-3 flex-shrink-0">
                     <div className="flex-1 bg-blue-900/10 border border-blue-500/30 rounded-xl p-3 flex flex-col items-center justify-center border-dashed cursor-pointer hover:bg-blue-900/20 transition-all" onClick={() => fileInputRef.current?.click()}>
                       <UploadCloud size={20} className="text-blue-600 mb-1" />
-                      <span className="text-[10px] font-bold text-slate-900 uppercase tracking-widest">Subir Excel / CSV</span>
+                      <span className="text-xs font-bold text-slate-900">Subir Excel / CSV</span>
                       <Input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,.txt" onChange={handleCsvUpload} className="hidden" disabled={isBulkSubmitting}/>
                     </div>
 
                     <div className="flex-1 bg-emerald-900/10 border border-emerald-500/30 rounded-xl p-3 flex flex-col items-center justify-center border-dashed cursor-pointer hover:bg-emerald-900/20 transition-all" onClick={handleAddManualRow}>
                       <Plus size={20} className="text-emerald-600 mb-1" />
-                      <span className="text-[10px] font-bold text-slate-900 uppercase tracking-widest">+ Fila Manual</span>
+                      <span className="text-xs font-bold text-slate-900">+ Fila Manual</span>
                     </div>
                   </div>
 
                   {bulkRows.length > 0 && (
-                    <div className="flex-1 flex flex-col overflow-hidden rounded-xl border border-[#efe8dd] bg-white shadow-2xl">
+                    <div className="flex-1 flex flex-col overflow-hidden rounded-xl border border-[#efe8dd] bg-white shadow-sm">
                       
                       <div className="bg-slate-50 px-6 py-2 border-b border-[#efe8dd] flex justify-between items-center flex-shrink-0">
                         <div className="flex gap-6">
-                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
+                          <span className="text-xs text-slate-500 font-medium">
                             A Facturar: <span className="text-slate-700">{bulkRows.filter(r => r.estado !== 'omitido').length}</span>
                           </span>
-                          <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest flex items-center gap-1">
+                          <span className="text-xs text-slate-500 font-medium flex items-center gap-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>
                             Ignoradas ($0): <span className="text-red-500">{bulkRows.filter(r => r.estado === 'omitido').length}</span>
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 font-black uppercase tracking-widest">
-                          Proyección Neta: <span className="text-emerald-600 font-mono tracking-tighter text-sm">${bulkRows.filter(r => r.estado !== 'omitido').reduce((acc, curr) => acc + (Number(curr.precio) || 0), 0).toLocaleString('es-CL')}</span>
+                        <div className="text-xs text-slate-500 font-medium">
+                          Proyección Neta: <span className="text-emerald-600 font-mono tracking-tight text-sm">${bulkRows.filter(r => r.estado !== 'omitido').reduce((acc, curr) => acc + (Number(curr.precio) || 0), 0).toLocaleString('es-CL')}</span>
                         </div>
                       </div>
 
@@ -1203,8 +1203,8 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                       <div className="flex-1 overflow-x-auto overflow-y-auto md:overflow-y-hidden custom-scrollbar">
                         <table className="w-full text-left whitespace-nowrap border-collapse">
                           <thead className="bg-slate-50 sticky top-0 z-10 border-b border-[#efe8dd]">
-                            <tr className="text-slate-400 font-black uppercase tracking-widest text-[9px]">
-                              <th className="px-4 py-2.5 w-56 text-blue-600">Buscador Búnker</th>
+                            <tr className="text-slate-400 font-medium text-xs">
+                              <th className="px-4 py-2.5 w-56 text-blue-600">Buscar cliente</th>
                               <th className="px-3 py-2.5 min-w-[140px]">Razón Social</th>
                               <th className="px-3 py-2.5 w-28">RUT Receptor</th>
                               <th className="px-3 py-2.5 min-w-[140px]">Correo Receptor</th>
@@ -1234,7 +1234,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                         onChange={(e) => handleBulkSearchChange(absoluteIndex, e.target.value)} 
                                         onFocus={() => setActiveRowIndex(absoluteIndex)}
                                         onBlur={() => setTimeout(() => setActiveRowIndex(null), 250)}
-                                        className={`h-9 pl-7 bg-slate-50 border-[#efe8dd] hover:border-[#e5ddd0] focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/50 text-[10px] font-bold rounded-lg shadow-none uppercase transition-all relative z-10 ${activeRowIndex === absoluteIndex ? 'text-blue-700' : 'text-slate-600 font-mono'}`} 
+                                        className={`h-9 pl-7 bg-slate-50 border-[#efe8dd] hover:border-[#e5ddd0] focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/50 text-xs font-bold rounded-lg shadow-none transition-all relative z-10 ${activeRowIndex === absoluteIndex ? 'text-blue-700' : 'text-slate-600 font-mono'}`} 
                                         placeholder="BUSCAR..." 
                                         disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                       />
@@ -1258,14 +1258,14 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                                  <div key={idx} onMouseDown={() => applyClientToRow(absoluteIndex, c)} className="px-5 py-2.5 cursor-pointer hover:bg-blue-600/20 border-b border-[#efe8dd] flex justify-between items-center group transition-colors">
                                                    <div>
                                                      <div className="text-xs font-bold text-slate-900">{cleanStr(c.razon_social || c.razonSocial)}</div>
-                                                     <div className="text-[9px] text-slate-400 font-mono mt-0.5 tracking-widest">{formatRutSimple(c.rut || c.rut_encrypted)}</div>
+                                                     <div className="text-xs text-slate-400 font-mono mt-0.5">{formatRutSimple(c.rut || c.rut_encrypted)}</div>
                                                    </div>
                                                    <CheckCircle2 size={14} className="text-blue-500 opacity-0 group-hover:opacity-100 transition-all" />
                                                  </div>
                                                ))}
                                                
                                                {(term.length >= 3 || termRut.length >= 3) && (
-                                                 <button type="button" onMouseDown={() => setRowAsExternal(absoluteIndex, (row.searchQuery || row.rut))} className="w-full p-3 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
+                                                 <button type="button" onMouseDown={() => setRowAsExternal(absoluteIndex, (row.searchQuery || row.rut))} className="w-full p-3 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-500 text-xs font-semibold flex items-center justify-center gap-2 border-t border-[#efe8dd] transition-all">
                                                    <UserPlus size={14} /> Registrar Empresa Externa
                                                  </button>
                                                )}
@@ -1281,11 +1281,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                     <Input 
                                       value={formatData(row.razonSocial)} 
                                       onChange={(e) => updateBulkRow(absoluteIndex, 'razonSocial', e.target.value)} 
-                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-bold text-slate-700 rounded-lg shadow-none uppercase transition-all" 
+                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-bold text-slate-700 rounded-lg shadow-none transition-all" 
                                       placeholder="RAZÓN SOCIAL..." 
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
-                                    {row.id === 'EXTERNO' && <span className="block text-[7px] text-orange-600 font-black tracking-widest ml-3 mt-0.5">⚠️ EXTERNO</span>}
+                                    {row.id === 'EXTERNO' && <span className="block text-xs text-orange-600 font-semibold ml-3 mt-0.5">⚠️ EXTERNO</span>}
                                   </td>
 
                                   {/* 3. RUT RECEPTOR */}
@@ -1293,7 +1293,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                     <Input 
                                       value={row.rut} 
                                       onChange={(e) => updateBulkRow(absoluteIndex, 'rut', formatRutSimple(e.target.value))} 
-                                      className="w-full min-w-[90px] h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[10px] font-mono font-bold text-blue-600 rounded-lg shadow-none uppercase transition-all" 
+                                      className="w-full min-w-[90px] h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-mono font-bold text-blue-600 rounded-lg shadow-none transition-all" 
                                       placeholder="RUT..." 
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
@@ -1304,7 +1304,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                     <Input 
                                       value={row.contacto} 
                                       onChange={(e) => updateBulkRow(absoluteIndex, 'contacto', e.target.value)} 
-                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-medium text-slate-600 rounded-lg shadow-none transition-all" 
+                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-medium text-slate-600 rounded-lg shadow-none transition-all" 
                                       placeholder="EMAIL@..." 
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
@@ -1315,7 +1315,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                     <Input 
                                       value={formatData(row.plan)} 
                                       onChange={(e) => updateBulkRow(absoluteIndex, 'plan', e.target.value)} 
-                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-bold text-slate-600 rounded-lg shadow-none uppercase transition-all" 
+                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-bold text-slate-600 rounded-lg shadow-none transition-all" 
                                       placeholder="CONCEPTO..." 
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
@@ -1325,7 +1325,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                   <td className="px-3 py-1.5">
                                     <Input
                                       {...campoMonto(row.precio, (v) => updateBulkRow(absoluteIndex, 'precio', v))}
-                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[11px] font-black font-mono text-emerald-600 rounded-lg shadow-none transition-all text-right"
+                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-semibold font-mono text-emerald-600 rounded-lg shadow-none transition-all text-right"
                                       placeholder="0"
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
@@ -1336,7 +1336,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                     <Input 
                                       value={formatData(row.observacion)} 
                                       onChange={(e) => updateBulkRow(absoluteIndex, 'observacion', e.target.value)} 
-                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-[9px] font-medium text-slate-500 rounded-lg shadow-none uppercase transition-all" 
+                                      className="h-9 bg-transparent border-transparent hover:border-[#efe8dd] focus:bg-slate-50 focus:border-emerald-500 text-xs font-medium text-slate-500 rounded-lg shadow-none transition-all" 
                                       placeholder="GLOSA FACTURA..." 
                                       disabled={isBulkSubmitting || row.estado === 'completado' || isOmitted}
                                     />
@@ -1344,11 +1344,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
 
                                   <td className="px-3 py-1.5 text-center">
                                     <div className="flex justify-center" title={row.motivo || ''}>
-                                      {isOmitted && <span className="px-2 py-1 rounded-full bg-gray-500/10 text-slate-400 font-black text-[7px] uppercase border border-gray-500/20 tracking-widest">🚫 Omite</span>}
-                                      {row.estado === "pendiente" && <span className="px-2 py-1 rounded-full bg-slate-50 text-slate-500 font-black text-[7px] uppercase border border-[#efe8dd] tracking-widest">En Fila</span>}
-                                      {row.estado === "completado" && <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 font-black text-[7px] uppercase border border-emerald-500/20 flex items-center gap-1"><CheckCircle2 size={8}/> Listo</span>}
-                                      {row.estado === "procesando" && <span className="px-2 py-1 rounded-full bg-blue-500/10 text-blue-600 font-black text-[7px] uppercase border border-blue-500/20 flex items-center gap-1"><Loader2 size={8} className="animate-spin"/> Emite</span>}
-                                      {row.estado === "error" && <span className="px-2 py-1 rounded-full bg-red-500/10 text-red-500 font-black text-[7px] uppercase border border-red-500/20 flex items-center gap-1" title={row.motivo || 'Revisar fila'}><AlertCircle size={8}/> Error</span>}
+                                      {isOmitted && <span className="px-2 py-1 rounded-full bg-gray-500/10 text-slate-400 font-medium text-xs border border-gray-500/20">🚫 Omite</span>}
+                                      {row.estado === "pendiente" && <span className="px-2 py-1 rounded-full bg-slate-50 text-slate-500 font-medium text-xs border border-[#efe8dd]">En Fila</span>}
+                                      {row.estado === "completado" && <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 font-semibold text-xs border border-emerald-500/20 flex items-center gap-1"><CheckCircle2 size={8}/> Listo</span>}
+                                      {row.estado === "procesando" && <span className="px-2 py-1 rounded-full bg-blue-500/10 text-blue-600 font-semibold text-xs border border-blue-500/20 flex items-center gap-1"><Loader2 size={8} className="animate-spin"/> Emite</span>}
+                                      {row.estado === "error" && <span className="px-2 py-1 rounded-full bg-red-500/10 text-red-500 font-semibold text-xs border border-red-500/20 flex items-center gap-1" title={row.motivo || 'Revisar fila'}><AlertCircle size={8}/> Error</span>}
                                     </div>
                                   </td>
 
@@ -1367,7 +1367,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                       {/* 🔥 BARRA DE PAGINACIÓN */}
                       {totalPages > 1 && (
                         <div className="bg-slate-50 border-t border-[#efe8dd] px-6 py-2.5 flex items-center justify-between flex-shrink-0">
-                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                          <p className="text-xs font-medium text-slate-400">
                             Mostrando {((currentPage - 1) * ROWS_PER_PAGE) + 1} - {Math.min(currentPage * ROWS_PER_PAGE, bulkRows.length)} de {bulkRows.length} facturas
                           </p>
                           <div className="flex items-center gap-3">
@@ -1376,11 +1376,11 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                               size="sm" 
                               onClick={goToPrevPage} 
                               disabled={currentPage === 1 || isBulkSubmitting}
-                              className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 hover:text-slate-900 h-7 text-[10px] px-3"
+                              className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 hover:text-slate-900 h-7 text-xs px-3"
                             >
                               <ChevronLeft size={14} className="mr-1"/> Anterior
                             </Button>
-                            <span className="text-[11px] font-black font-mono text-slate-600">
+                            <span className="text-xs font-semibold font-mono text-slate-600">
                               PAG {currentPage} / {totalPages}
                             </span>
                             <Button 
@@ -1388,7 +1388,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                               size="sm" 
                               onClick={goToNextPage} 
                               disabled={currentPage === totalPages || isBulkSubmitting}
-                              className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 hover:text-slate-900 h-7 text-[10px] px-3"
+                              className="bg-slate-50 border-[#efe8dd] text-slate-700 hover:bg-slate-100 hover:text-slate-900 h-7 text-xs px-3"
                             >
                               Siguiente <ChevronRight size={14} className="ml-1"/>
                             </Button>
@@ -1404,15 +1404,15 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
           </div>
 
           <div className="flex gap-4 pt-4 mt-2 border-t border-[#efe8dd] flex-shrink-0 relative z-20">
-            <Button type="button" onClick={() => setIsOpen(false)} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-500 uppercase font-black text-[11px] tracking-widest h-10 rounded-xl transition-all">Cerrar</Button>
+            <Button type="button" onClick={() => setIsOpen(false)} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-500 font-semibold text-xs h-10 rounded-xl transition-all">Cerrar</Button>
             
             {activeTab === TABS.UNICA && (
-              <Button onClick={handleSubmitUnica} disabled={!empresaEfectiva || isSubmitting} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[11px] tracking-widest h-10 rounded-xl shadow-lg shadow-blue-600/20 transition-all">
-                {isSubmitting ? 'Procesando...' : 'Emitir Factura Individual'}
+              <Button onClick={handleSubmitUnica} disabled={!empresaEfectiva || isSubmitting} className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-10 rounded-xl shadow-lg transition-all">
+                {isSubmitting ? 'Procesando...' : 'Emitir factura'}
               </Button>
             )}
             {activeTab === TABS.MASIVA && (
-              <Button onClick={handleBulkSubmit} disabled={isBulkSubmitting || bulkRows.filter(r => r.estado === 'pendiente').length === 0} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-slate-900 font-black uppercase text-[11px] tracking-widest h-10 rounded-xl shadow-lg shadow-blue-600/20 transition-all">
+              <Button onClick={handleBulkSubmit} disabled={isBulkSubmitting || bulkRows.filter(r => r.estado === 'pendiente').length === 0} className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs h-10 rounded-xl shadow-lg transition-all">
                 {isBulkSubmitting ? 'Procesando Lote...' : `Facturar Todo el Lote (${bulkRows.filter(r => r.estado === 'pendiente').length})`}
               </Button>
             )}

@@ -7,6 +7,7 @@ import { loginApi } from '../services/authService.js';
 import { saveUserApi, deleteUserApi } from '../services/userService.js';
 import { saveCompanyApi, deleteCompanyApi, getEmpresasListaApi } from '../services/companyService.js';
 import { cleanRut } from '../lib/rut';
+import { limpiarNavegador } from '../lib/limpiarNavegador.js';
 import { rutaApp, rutaSinBase } from '../lib/rutaApp.js';
 
 const AuthContext = createContext(null);
@@ -55,7 +56,7 @@ export const AuthProvider = ({ children }) => {
         setSelectedCompany(null);
         
         // 2. Limpiamos toda la basura del navegador
-        localStorage.clear();
+        limpiarNavegador();
         queryClient.clear();
         
         // 3. Redirección

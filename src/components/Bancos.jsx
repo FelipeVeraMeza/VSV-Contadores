@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Landmark, Upload, Loader2, Building2, ShieldCheck, Inbox, List, GitMerge, Receipt, Users, Wallet } from 'lucide-react';
+import { Landmark, Upload, Loader2, Inbox, List, GitMerge, Receipt, Users, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import CuentasBancarias from '@/components/bancos/CuentasBancarias';
 import MovimientosBancarios from '@/components/bancos/MovimientosBancarios';
@@ -212,8 +212,8 @@ const Bancos = () => {
   };
 
   const Pestana = ({ id, icono: Icono, texto }) => (
-    <button onClick={() => cambiarPestana(id)}
-      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs border ${pestana === id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
+    <button role="tab" aria-selected={pestana === id} onClick={() => cambiarPestana(id)}
+      className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 h-8 px-3 rounded-md text-xs border ${pestana === id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-[#efe8dd] hover:bg-slate-50'}`}>
       <Icono size={13} /> {texto}
     </button>
   );
@@ -237,19 +237,17 @@ const Bancos = () => {
         onArchivar={archivar}
       />
 
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-[#efe8dd]">
-        <div className="flex items-center gap-3">
-          <div className={`p-2 rounded-lg ${selectedCompany ? 'bg-blue-500/10 text-blue-600' : 'bg-purple-500/10 text-purple-600'}`}>
-            {selectedCompany ? <Building2 size={20} /> : <ShieldCheck size={20} />}
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Landmark size={16} /> Tesorería y bancos</h1>
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 bg-white px-4 py-3 rounded-xl border border-[#efe8dd]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="hidden md:block p-2 rounded-lg bg-emerald-50 text-emerald-700"><Landmark size={20} /></div>
+          <div className="min-w-0">
+            <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Tesorería y bancos</h1>
             <p className="text-xs text-slate-500">
               {AYUDA[pestana] || <>Cuentas y cartolas de: <span className="font-medium text-slate-700">{nombreVista}</span></>}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="fila-desliza flex md:flex-wrap xl:flex-nowrap xl:shrink-0 items-center gap-2" role="tablist" aria-label="Partes de Bancos">
           <Pestana id="pagos" icono={Inbox} texto="Pagos por aprobar" />
           {esCliente && <Pestana id="conciliar" icono={GitMerge} texto="Conciliar" />}
           <Pestana id="caja" icono={Wallet} texto="Caja" />

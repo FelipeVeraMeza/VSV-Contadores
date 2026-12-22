@@ -218,7 +218,7 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-300 bg-slate-950">
                     <Loader2 className="animate-spin" size={28} />
                     <span className="text-xs font-semibold">Conectando la sala…</span>
-                    <span className="text-[11px] text-slate-500">El navegador va a pedirte permiso de cámara y micrófono</span>
+                    <span className="text-xs text-slate-500">El navegador va a pedirte permiso de cámara y micrófono</span>
                 </div>
             )}
 
@@ -226,12 +226,12 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
                 pero no impide nada, y si no carga es la única salida que hay. */}
             {atascado && !error && (
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-slate-800/95 border border-slate-700 rounded-xl px-4 py-2.5 shadow-xl">
-                    <span className="text-[11px] text-slate-300">¿No carga la sala?</span>
+                    <span className="text-xs text-slate-300">¿No carga la sala?</span>
                     <a href={`https://${DOMINIO}/${sala}`} target="_blank" rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-400 hover:text-emerald-300">
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 hover:text-emerald-300">
                         <ExternalLink size={12} /> Abrirla en otra pestaña
                     </a>
-                    <button onClick={() => setAtascado(false)} className="text-slate-500 hover:text-slate-300 text-[11px]">✕</button>
+                    <button onClick={() => setAtascado(false)} className="text-slate-500 hover:text-slate-300 text-xs">✕</button>
                 </div>
             )}
 
@@ -239,7 +239,7 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center px-8 bg-slate-950">
                     <AlertTriangle className="text-amber-400" size={28} />
                     <span className="text-sm font-bold text-slate-200">{error}</span>
-                    <span className="text-[11px] text-slate-400 max-w-sm">
+                    <span className="text-xs text-slate-400 max-w-sm">
                         Puede ser la red de la oficina bloqueando el video. Se puede entrar igual
                         desde el navegador, en una pestaña aparte.
                     </span>

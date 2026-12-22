@@ -244,10 +244,10 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) resetForm(); setIsOpen(open); }}>
-      <DialogContent className="sm:max-w-[820px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[820px] bg-white border-[#efe8dd] text-slate-700 shadow-2xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-xl font-black tracking-tight text-blue-600 uppercase">
-            Nueva {tLabel}
+          <DialogTitle className="text-lg font-semibold tracking-tight text-slate-900">
+            Nueva {tLabel.toLowerCase()}
           </DialogTitle>
           <DialogDescription className="text-slate-500 text-xs">
             Registra el documento y su asiento contable.
@@ -257,11 +257,11 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
         <div className="space-y-5 mt-2">
           {/* DATOS DEL DOCUMENTO */}
           <div className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4 space-y-4">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Datos del Documento</p>
+            <p className="text-xs text-slate-400 font-medium">Datos del Documento</p>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="relative" ref={rutInputRef}>
-                <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">
+                <label className="text-xs text-slate-400 font-medium mb-1.5 block">
                   RUT {tipo === 'compras' ? 'Proveedor' : 'Cliente'}
                 </label>
                 <div className="relative">
@@ -296,7 +296,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
                         onMouseDown={() => seleccionarCRM(c)}
                         className="w-full text-left px-3 py-2 hover:bg-blue-500/20 transition-colors border-b border-[#efe8dd] last:border-0"
                       >
-                        <p className="text-xs font-mono text-blue-600">{c.rut}</p>
+                        <p className="text-xs font-mono text-emerald-700">{c.rut}</p>
                         <p className="text-xs text-slate-600 truncate">{c.razonSocial || c.razon_social}</p>
                       </button>
                     ))}
@@ -304,7 +304,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
                 )}
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">
+                <label className="text-xs text-slate-400 font-medium mb-1.5 block">
                   {tipo === 'compras' ? 'Nombre del Proveedor' : 'Nombre del Cliente'}
                 </label>
                 <input type="text" placeholder="Razón social" value={nombre}
@@ -315,7 +315,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Tipo Documento</label>
+                <label className="text-xs text-slate-400 font-medium mb-1.5 block">Tipo Documento</label>
                 <select value={tipoDoc} onChange={e => setTipoDoc(e.target.value)}
                   className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 appearance-none transition-colors">
                   {TIPOS_DOCUMENTO.map(t => (
@@ -324,20 +324,20 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
                 </select>
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Folio</label>
+                <label className="text-xs text-slate-400 font-medium mb-1.5 block">Folio</label>
                 <input type="text" placeholder="Nº de folio" value={folio}
                   onChange={e => setFolio(e.target.value)}
                   className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 transition-colors" />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Fecha</label>
+                <label className="text-xs text-slate-400 font-medium mb-1.5 block">Fecha</label>
                 <input type="date" value={fecha} onChange={e => setFecha(e.target.value)}
                   className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 transition-colors" />
               </div>
             </div>
 
             <div>
-              <label className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1.5 block">Glosa / Descripción</label>
+              <label className="text-xs text-slate-400 font-medium mb-1.5 block">Glosa / Descripción</label>
               <input type="text" placeholder="Ej: Compra materiales oficina" value={descripcion}
                 onChange={e => setDescripcion(e.target.value)}
                 className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-emerald-500 transition-colors" />
@@ -346,13 +346,13 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
 
           {/* ASIENTO CONTABLE */}
           <div className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4">
-            <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-4">Asiento Contable — Partida Doble</p>
+            <p className="text-xs text-slate-400 font-medium mb-4">Asiento Contable — Partida Doble</p>
 
             {/* Header */}
-            <div className="grid grid-cols-[1fr_120px_120px_36px] gap-2 mb-2 px-1">
-              <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Cuenta</span>
-              <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest text-right">Debe</span>
-              <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest text-right">Haber</span>
+            <div className="grid grid-cols-[1fr_1fr_40px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px_36px] gap-2 mb-2 px-1">
+              <span className="text-xs text-slate-400 font-medium">Cuenta</span>
+              <span className="text-xs text-slate-400 font-medium text-right">Debe</span>
+              <span className="text-xs text-slate-400 font-medium text-right">Haber</span>
               <span />
             </div>
 
@@ -361,7 +361,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
               const debeOff  = lado === 'haber';
               const haberOff = lado === 'debe';
               return (
-              <div key={linea.id} className="grid grid-cols-[1fr_120px_120px_36px] gap-2 mb-2 items-center">
+              <div key={linea.id} className="grid grid-cols-[1fr_1fr_40px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px_36px] gap-2 mb-2 items-center">
                 {/* Selector de cuenta */}
                 <Select value={linea.cuenta} onValueChange={val => actualizarCuenta(linea.id, val)}>
                   <SelectTrigger className="bg-white border-[#efe8dd] text-xs text-slate-900 h-9 w-full">
@@ -374,7 +374,7 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
                   <SelectContent className="bg-white border-[#efe8dd] text-slate-700 max-h-[260px] overflow-y-auto">
                     {soloImputables(plan).map(c => (
                       <SelectItem key={c.codigo} value={c.codigo} className="text-xs">
-                        <span className="font-mono text-blue-600">{c.codigo}</span>
+                        <span className="font-mono text-emerald-700">{c.codigo}</span>
                         <span className="ml-2 text-slate-600">{c.descripcion}</span>
                       </SelectItem>
                     ))}
@@ -403,8 +403,8 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
             })}
 
             <Button onClick={agregarLinea} variant="outline" size="sm"
-              className="mt-3 bg-transparent border-dashed border-[#efe8dd] text-blue-600 hover:text-blue-700 hover:border-blue-400 w-full text-xs font-bold hover:bg-transparent">
-              <Plus size={13} className="mr-1" /> AÑADIR LÍNEA
+              className="mt-3 bg-transparent border-dashed border-[#efe8dd] text-emerald-700 hover:text-blue-700 hover:border-blue-400 w-full text-xs font-bold hover:bg-transparent">
+              <Plus size={13} className="mr-1" /> Añadir línea
             </Button>
           </div>
         </div>
@@ -413,11 +413,11 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
         <DialogFooter className="mt-4 flex-col sm:flex-row justify-between items-center bg-slate-50 p-4 rounded-xl border border-[#efe8dd] gap-4">
           <div className="flex gap-6 w-full sm:w-auto">
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Debe</p>
+              <p className="text-xs text-slate-400 font-medium">Debe</p>
               <p className="text-lg font-mono font-bold text-emerald-600">${totales.debe.toLocaleString('es-CL')}</p>
             </div>
             <div>
-              <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Haber</p>
+              <p className="text-xs text-slate-400 font-medium">Haber</p>
               <p className="text-lg font-mono font-bold text-orange-600">${totales.haber.toLocaleString('es-CL')}</p>
             </div>
             {totales.debe > 0 && !estaCuadrado && (
@@ -437,9 +437,9 @@ const NuevoMovimientoModal = ({ isOpen, setIsOpen, tipo, empresaId, onGuardado }
               Cancelar
             </Button>
             <Button onClick={handleGuardar} disabled={!esValido || isSaving}
-              className={`font-black uppercase text-xs tracking-widest ${esValido ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-50 text-slate-400'}`}>
+              className={`font-semibold text-xs ${esValido ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-50 text-slate-400'}`}>
               {isSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-              GUARDAR {tLabel.toUpperCase()}
+              Guardar {tLabel.toLowerCase()}
             </Button>
           </div>
         </DialogFooter>

@@ -1,5 +1,13 @@
-/* 1. Importar la tipografía Inter (Moderna y Limpia) */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+/* La letra Inter va en el propio sitio (22-12-2026). Antes se pedía a Google
+   desde el CSS: dos viajes más antes de poder dibujar nada, y con mala señal la
+   página quedaba en blanco esperando la letra. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./assets/fuentes/inter-latin.woff2') format('woff2');
+}
 
 @tailwind base;
 @tailwind components;
@@ -39,6 +47,7 @@
   body {
     @apply bg-[#fbfaf7] text-foreground;
     min-height: 100vh;
+    min-height: 100dvh;
   }
 
   /* Relajar los títulos para que no sean excesivamente gruesos por defecto */
@@ -359,13 +368,20 @@ img, svg, video, canvas {
    Son botones de solo texto, sin relleno vertical: con un mouse se aciertan,
    con el dedo no — se toca al lado y parece que la aplicación no responde.
 
-   32px es un punto medio deliberado. La guía de Apple y Google pide 44px, pero
-   forzar 44 acá deformaría las filas de las tablas y las barras de filtros;
-   32 arregla lo impracticable sin romper lo que ya funciona. */
+   36px es un punto medio deliberado (eran 32 hasta el 22-12-2026). La guía de
+   Apple y Google pide 44: las acciones principales y la barra de abajo lo
+   cumplen; forzarlo en TODO deformaría las filas de las tablas. */
 @media (max-width: 640px) and (pointer: coarse) {
-  button:not([aria-hidden='true']),
+  button:not([aria-hidden='true']):not([role='switch']):not([role='checkbox']):not([role='radio']):not(.dedo-no),
   [role='button'] {
-    min-height: 32px;
+    min-height: 36px;
+  }
+  /* Los interruptores quedaban fuera de la regla recién el 22-12-2026: estirados
+     a 32 px de alto se veían como una mancha. El dedo se cuida con el área
+     invisible de abajo, sin deformar el dibujo. */
+  [role='switch'], [role='checkbox'], [role='radio'] { position: relative; }
+  [role='switch']::after, [role='checkbox']::after, [role='radio']::after {
+    content: ''; position: absolute; inset: -11px;
   }
 }
 
@@ -389,3 +405,126 @@ img, svg, video, canvas {
     transform: translateX(0);
   }
 }
+
+/* ==========================================================================
+   LA APP EN EL TELÉFONO Y EN EL COMPUTADOR · 22-12-2026
+   ==========================================================================
+   Requerimientos y motivos en docs/app-celular-pc-requerimientos.md           */
+:root {
+  --sa-arriba: env(safe-area-inset-top, 0px);
+  --sa-abajo: env(safe-area-inset-bottom, 0px);
+  --sa-izq: env(safe-area-inset-left, 0px);
+  --sa-der: env(safe-area-inset-right, 0px);
+  /* Alto de la barra de abajo: 0 donde no existe. Lo usan los flotantes. */
+  --barra: 0px;
+}
+@media (max-width: 767px) { :root.con-barra { --barra: 3.75rem; } }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overscroll-behavior-y: none; }
+button, a, [role='button'], label, summary, select { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:focus-visible { outline: 2px solid #199b4d; outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; }
+
+/* En Safari de iPhone 100vh incluye la barra del navegador: el pie de la
+   página quedaba escondido detrás. `dvh` mide lo que de verdad se ve. */
+.alto-pantalla { height: 100vh; height: 100dvh; }
+
+/* Montos y RUT: la letra de siempre con las cifras del mismo ancho, para que las
+   columnas calcen. La letra de máquina de escribir queda solo para código. */
+.font-mono:not(code):not(pre) { font-family: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.pie-seguro { padding-bottom: max(0.75rem, var(--sa-abajo)); }
+/* Flotantes: por encima de la barra de abajo y del borde redondo del iPhone. */
+.sobre-barra { bottom: calc(1rem + var(--barra) + var(--sa-abajo)); }
+
+/* Cifras alineadas en las tablas: los números no bailan de una fila a otra. */
+table, .tabular-nums { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 767px) {
+  /* Las barras de desplazamiento se comían 8 px y tapaban filas. En el
+     teléfono se desliza con el dedo. */
+  ::-webkit-scrollbar { width: 0; height: 0; }
+  * { scrollbar-width: none; }
+
+  /* Pantallas que sí llenan el alto (un chat, la bandeja de correo). */
+  .alto-modulo { height: calc(100dvh - 3.5rem - 1.5rem - var(--barra) - var(--sa-arriba) - var(--sa-abajo)); }
+
+  /* UNA SOLA LISTA QUE SE DESLIZA. En el computador la tabla se mueve dentro de
+     su caja; en el teléfono eso dejaba una ventanita de 300 px para leer 130
+     clientes. `fluye` suelta la caja y se mueve la página entera. */
+  .fluye { height: auto !important; max-height: none !important; min-height: 0; overflow: visible !important; flex: none !important; }
+  .fluye-x { height: auto !important; max-height: none !important; overflow-y: visible !important; flex: none !important; }
+
+  /* TABLAS COMO TARJETAS. `lib/tablasMovil.js` le copia a cada celda el nombre
+     de su columna; acá se dibuja. Se activa solo con la clase. */
+  table.tarjetas, table.tarjetas > tbody, table.tarjetas > tfoot { display: block; width: 100% !important; min-width: 0 !important; }
+  table.tarjetas > thead, table.tarjetas > colgroup { display: none; }
+  table.tarjetas > tbody > tr, table.tarjetas > tfoot > tr {
+    display: grid; grid-template-columns: 1fr auto; column-gap: .75rem; row-gap: .125rem;
+    padding: .75rem .875rem; border-bottom: 1px solid #efe8dd; height: auto !important;
+    content-visibility: auto; contain-intrinsic-size: auto 150px;
+  }
+  table.tarjetas > tbody > tr > td, table.tarjetas > tfoot > tr > td {
+    display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; justify-items: end; column-gap: .75rem; row-gap: .125rem; grid-column: 1 / -1;
+    padding: .125rem 0 !important; border: 0 !important; width: auto !important; max-width: none !important; min-width: 0 !important;
+    text-align: right; position: static !important; white-space: normal; background: transparent !important; box-shadow: none !important; height: auto !important;
+  }
+  table.tarjetas > tbody > tr > td > * { max-width: 100%; min-width: 0; grid-column: 2; }
+  table.tarjetas > tbody > tr > td > .flex-col { align-items: flex-end; }
+  table.tarjetas > tbody > tr > td[data-col]:not([data-col=''])::before {
+    content: attr(data-col); grid-column: 1; grid-row: 1; justify-self: start; font-size: 12px; font-weight: 400; color: #64748b; text-align: left;
+  }
+  /* La primera celda con texto es el título de la tarjeta. */
+  table.tarjetas > tbody > tr > td.titulo { display: block; justify-items: start; text-align: left; order: -1; font-size: 14px; padding-bottom: .25rem !important; }
+  table.tarjetas > tbody > tr > td.titulo::before { display: none; }
+  table.tarjetas > tbody > tr > td.marcar { grid-column: 2; grid-row: 1; order: -1; }
+  table.tarjetas > tbody > tr:has(> td.marcar) > td.titulo { grid-column: 1; grid-row: 1; }
+  table.tarjetas > tbody > tr > td.vacia { display: none; }
+  table.tarjetas > tbody > tr > td.completa { display: block; justify-items: normal; text-align: left; }
+  table.tarjetas > tbody > tr > td.titulo > .flex-col { align-items: flex-start; }
+  table.tarjetas > tbody > tr > td.acciones { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; padding-top: .375rem !important; }
+
+  /* Tablas que tienen que seguir siendo tablas (balances, libros): la primera
+     columna queda fija para no perder de vista de qué fila es la cifra. */
+  table.fija-primera > thead > tr > th:first-child, table.fija-primera > tbody > tr > td:first-child {
+    position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 #efe8dd;
+  }
+
+  /* Una rejilla nunca es más ancha que la pantalla: sin esto, un nombre largo
+     estiraba la columna y cortaba el formulario por la derecha. */
+  .grid > * { min-width: 0; }
+
+  /* Barra de búsqueda y filtros: el buscador a todo el ancho, los filtros de a dos
+     y los botones en una sola fila que se desliza. */
+  .barra-filtros { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; align-items: center; }
+  .barra-filtros > * { width: 100% !important; max-width: none !important; min-width: 0 !important; }
+  .barra-filtros > :first-child, .barra-filtros > .entera { grid-column: 1 / -1; }
+  .barra-filtros select { width: 100%; }
+
+  /* Fila que se desliza con el dedo, sin cortar ningún botón. */
+  .fila-desliza { flex-wrap: nowrap !important; overflow-x: auto; max-width: 100%; min-width: 0; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+  .fila-desliza > * { flex-shrink: 0; }
+
+  /* VENTANAS: en el teléfono suben desde abajo, a todo el ancho y con el pie a la
+     mano del pulgar. La clase `ventana` va en el fondo oscuro. */
+  .ventana { align-items: flex-end !important; padding: calc(var(--sa-arriba) + 1.5rem) 0 0 !important; }
+  .ventana > * { width: 100% !important; max-width: none !important; max-height: calc(100dvh - var(--sa-arriba) - 1.5rem) !important;
+    border-radius: 1rem 1rem 0 0 !important; padding-bottom: max(var(--sa-abajo), 0px); }
+  .ventana > :not(.overflow-hidden) { overflow-y: auto; overscroll-behavior: contain; }
+
+  /* Diálogos de Radix y listas: nunca más altos que la pantalla. */
+  [role='dialog'], [role='alertdialog'] { max-height: calc(100dvh - var(--sa-arriba)); }
+}
+
+/* Teléfono acostado: poca altura, todo se compacta. */
+@media (max-height: 480px) and (orientation: landscape) { :root.con-barra { --barra: 0px; } }
+/* Teléfono acostado: hay 390 px de alto. La sección toma un alto cómodo y se
+   desliza entera, en vez de dejar la tabla en un hueco de una fila. */
+@media (min-width: 768px) and (max-height: 480px) { .caja-seccion { height: 620px !important; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Imprimir: solo el contenido, sin menú ni flotantes. */
+@media print { .no-imprimir { display: none !important; } }

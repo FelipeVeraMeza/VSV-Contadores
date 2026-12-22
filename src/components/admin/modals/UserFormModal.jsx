@@ -21,7 +21,7 @@ import { PanelLateral, Seccion, Campo, Interruptor, ConfirmarEliminar, BTN, inpu
 
 const vacioForm = () => ({
   nombre: '', rut: '', email: '', clave: '', invitar: true, rol: 'Consultor', activo: true,
-  veSoloEmpresasAsignadas: false, modulos: modulosCompletos(null), assignedCompanies: [],
+  veSoloEmpresasAsignadas: false, soloCobranza: false, modulos: modulosCompletos(null), assignedCompanies: [],
 });
 
 async function leer(res) {
@@ -48,6 +48,7 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
       nombre: user.nombre || '', rut: formatRut(user.rut || ''), email: user.email || '', clave: '',
       rol: user.rol || 'Consultor', activo: user.activo !== false,
       veSoloEmpresasAsignadas: user.veSoloEmpresasAsignadas === true,
+      soloCobranza: user.soloCobranza === true,
       modulos: modulosCompletos(user.modulos),
       assignedCompanies: (user.assignedCompanies || []).map(String),
     } : vacioForm());
@@ -81,6 +82,7 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
       const cuerpo = {
         nombre: f.nombre.trim(), rut: cleanRut(f.rut), email: f.email.trim().toLowerCase(),
         rol: f.rol, activo: f.activo, veSoloEmpresasAsignadas: f.veSoloEmpresasAsignadas,
+        ...(user?.id && user.id !== sesion?.id ? { soloCobranza: f.rol === 'Administrador' && f.soloCobranza } : {}),
         modulos: f.modulos, assignedCompanies: f.assignedCompanies,
         ...(f.clave ? { clave: f.clave } : {}),
         ...(esNuevo && f.invitar ? { invitar: true } : {}),
@@ -157,7 +159,7 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
               ].map((o) => (
                 <label key={String(o.id)} className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${f.invitar === o.id ? 'border-emerald-500 bg-emerald-50/50' : 'border-[#efe8dd] hover:bg-slate-50'}`}>
                   <input type="radio" name="modo-clave" checked={f.invitar === o.id} onChange={() => setF((p) => ({ ...p, invitar: o.id, clave: '' }))} className="mt-0.5 accent-emerald-600" />
-                  <span><span className="block text-[13px] text-slate-800">{o.t}</span><span className="block text-[11px] text-slate-500">{o.a}</span></span>
+                  <span><span className="block text-[13px] text-slate-800">{o.t}</span><span className="block text-xs text-slate-500">{o.a}</span></span>
                 </label>
               ))}
             </div>
@@ -179,7 +181,7 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
               <button type="button" disabled={guardando} onClick={mandarEnlace} className={BTN.secundario} data-testid="enviar-enlace-clave">
                 Enviar enlace para elegir clave
               </button>
-              <span className="text-[11px] text-slate-500">Le llega a {user?.email || 'su correo'}; la clave actual sigue hasta que use el enlace.</span>
+              <span className="text-xs text-slate-500">Le llega a {user?.email || 'su correo'}; la clave actual sigue hasta que use el enlace.</span>
             </div>
           )}
         </div>
@@ -190,11 +192,11 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
           {ROLES.map((r) => (
             <label key={r.id} className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 ${f.rol === r.id ? 'border-emerald-500 bg-emerald-50/50' : 'border-[#efe8dd] hover:bg-slate-50'} ${esYo ? 'cursor-not-allowed opacity-60' : ''}`}>
               <input type="radio" name="rol" value={r.id} checked={f.rol === r.id} disabled={esYo} onChange={() => poner('rol', r.id)} className="mt-0.5 accent-emerald-600" />
-              <span><span className="block text-[13px] text-slate-800">{r.id}</span><span className="block text-[11px] text-slate-500">{r.ayuda}</span></span>
+              <span><span className="block text-[13px] text-slate-800">{r.id}</span><span className="block text-xs text-slate-500">{r.ayuda}</span></span>
             </label>
           ))}
         </div>
-        {esYo && <p className="mt-1 text-[11px] text-slate-400">No puedes cambiar tu propio rol ni desactivarte: pídeselo a otro administrador.</p>}
+        {esYo && <p className="mt-1 text-xs text-slate-400">No puedes cambiar tu propio rol ni desactivarte: pídeselo a otro administrador.</p>}
         <div className="mt-3">
           <Interruptor checked={f.activo} disabled={esYo} onChange={(v) => poner('activo', v)}
             etiqueta={f.activo ? 'Cuenta activa' : 'Cuenta desactivada'}
@@ -217,23 +219,31 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
         </div>
       </Seccion>
 
-      <Seccion titulo="Empresas" derecha={<span className="text-[11px] tabular-nums text-slate-500">{asignadas.size} asignada{asignadas.size === 1 ? '' : 's'} de {companies.length}</span>}>
+      {/* Se guarda en una cuenta que ya existe, y nunca en la propia. */}
+      {!esNuevo && f.rol === 'Administrador' && user?.id !== sesion?.id && (
+        <Seccion titulo="Perfil">
+          <Interruptor checked={f.soloCobranza} onChange={(v) => poner('soloCobranza', v)} etiqueta="Solo Cobranza"
+            ayuda={f.soloCobranza ? 'Entra únicamente a Cobranza y a su WhatsApp: no emite facturas, no cambia precios y no ve claves.' : 'Entra a todo lo que permitan los módulos de arriba.'} />
+        </Seccion>
+      )}
+
+      <Seccion titulo="Empresas" derecha={<span className="text-xs tabular-nums text-slate-500">{asignadas.size} asignada{asignadas.size === 1 ? '' : 's'} de {companies.length}</span>}>
         <Interruptor checked={f.veSoloEmpresasAsignadas} onChange={(v) => poner('veSoloEmpresasAsignadas', v)}
           etiqueta="Solo ve las empresas asignadas"
           ayuda={f.veSoloEmpresasAsignadas ? 'En todo el sistema verá únicamente las empresas marcadas abajo.' : 'Ve todas las empresas de la organización. Las marcadas son «sus» empresas.'} />
         {f.veSoloEmpresasAsignadas && asignadas.size === 0 && (
-          <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">Con esta opción y ninguna empresa marcada, no verá ninguna empresa.</p>
+          <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">Con esta opción y ninguna empresa marcada, no verá ninguna empresa.</p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="relative min-w-0 flex-1">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar empresa o RUT" className={`${inputCls} pl-7`} />
           </span>
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-500">
+          <label className="flex items-center gap-1.5 text-xs text-slate-500">
             <input type="checkbox" checked={soloMarcadas} onChange={(e) => setSoloMarcadas(e.target.checked)} className="accent-emerald-600" /> Solo marcadas
           </label>
         </div>
-        <div className="mt-1.5 flex gap-3 text-[11px]">
+        <div className="mt-1.5 flex gap-3 text-xs">
           <button type="button" onClick={() => marcarVisibles(true)} className="text-emerald-700 hover:underline">Marcar {q || soloMarcadas ? 'las visibles' : 'todas'}</button>
           <button type="button" onClick={() => marcarVisibles(false)} className="text-slate-500 hover:underline">Desmarcar {q || soloMarcadas ? 'las visibles' : 'todas'}</button>
         </div>
@@ -245,8 +255,8 @@ export default function UserFormModal({ isOpen, onClose, onSaved, user, companie
               <label key={id} className={`flex cursor-pointer items-center gap-2.5 border-b border-slate-100 px-3 py-1.5 last:border-0 ${asignadas.has(id) ? 'bg-emerald-50/40' : 'hover:bg-slate-50'}`}>
                 <input type="checkbox" checked={asignadas.has(id)} onChange={() => alternar(id)} className="accent-emerald-600" />
                 <span className="min-w-0 flex-1 truncate text-[13px] text-slate-800">{c.razonSocial}</span>
-                <span className="shrink-0 tabular-nums text-[11px] text-slate-400">{formatRut(c.rut || '')}</span>
-                {!c.activo && <span className="shrink-0 text-[11px] text-slate-400">inactiva</span>}
+                <span className="shrink-0 tabular-nums text-xs text-slate-400">{formatRut(c.rut || '')}</span>
+                {!c.activo && <span className="shrink-0 text-xs text-slate-400">inactiva</span>}
               </label>
             );
           })}

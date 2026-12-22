@@ -57,17 +57,17 @@ const SesionTabs = ({ sesiones, activaId, onSelect, onNueva, esAdmin }) => (
             <button
                 key={s.id}
                 onClick={() => onSelect(s.id)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-all ${s.id === activaId ? 'bg-emerald-50 border-[#199b4d]/40 text-[#199b4d]' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-all ${s.id === activaId ? 'bg-emerald-50 border-[#199b4d]/40 text-emerald-600' : 'bg-white border-[#efe8dd] text-slate-500 hover:text-slate-900'}`}
             >
                 <span className={`w-2 h-2 rounded-full ${DOT[s.estado] || DOT.desconectado} ${s.estado === 'conectado' ? 'animate-pulse' : ''}`} />
                 {s.nombre}
-                {s.empresaNombre && <span className="text-[9px] text-slate-400 hidden xl:inline">({s.empresaNombre})</span>}
+                {s.empresaNombre && <span className="text-xs text-slate-400 hidden xl:inline">({s.empresaNombre})</span>}
             </button>
         ))}
         {esAdmin && (
             <button
                 onClick={onNueva}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-50 border border-[#efe8dd] border-dashed text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 shrink-0"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-50 border border-[#efe8dd] border-dashed text-xs font-semibold text-slate-500 hover:text-slate-900 shrink-0"
             >
                 <Plus size={12} /> Número
             </button>
@@ -90,13 +90,13 @@ const NuevaSesionModal = ({ onClose, onCrear }) => {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="ventana fixed inset-0 bg-slate-900/45 z-50 flex items-center justify-center p-4">
             <div className="bg-white border border-[#efe8dd] rounded-2xl p-6 w-full max-w-sm">
                 <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-black text-slate-900 text-sm uppercase tracking-widest">Nuevo número</h3>
+                    <h3 className="font-semibold text-slate-900 text-sm">Nuevo número</h3>
                     <button onClick={onClose} className="text-slate-400 hover:text-slate-900"><X size={18} /></button>
                 </div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Nombre</label>
+                <label className="block text-xs font-medium text-slate-500 mb-2">Nombre</label>
                 <input
                     autoFocus
                     value={nombre}
@@ -105,11 +105,11 @@ const NuevaSesionModal = ({ onClose, onCrear }) => {
                     placeholder="Ej: Ventas, Cobranza, Soporte…"
                     className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400"
                 />
-                <p className="text-[10px] text-slate-400 mt-2">Después podrás vincular el teléfono escaneando su QR.</p>
-                {error && <p className="text-[11px] text-red-400 mt-2">{error}</p>}
+                <p className="text-xs text-slate-400 mt-2">Después podrás vincular el teléfono escaneando su QR.</p>
+                {error && <p className="text-xs text-red-700 mt-2">{error}</p>}
                 <div className="flex gap-2 mt-5">
                     <Button onClick={onClose} className="flex-1 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl">Cancelar</Button>
-                    <Button onClick={guardar} disabled={!nombre.trim() || guardando} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl">
+                    <Button onClick={guardar} disabled={!nombre.trim() || guardando} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl">
                         {guardando ? <Loader2 size={14} className="animate-spin" /> : 'Crear'}
                     </Button>
                 </div>
@@ -122,37 +122,37 @@ const NuevaSesionModal = ({ onClose, onCrear }) => {
 const PantallaConexion = ({ sesion, onConectar, conectando }) => (
     <div className="flex-1 min-h-0 flex items-center justify-center">
         <div className="max-w-sm w-full bg-white border border-[#efe8dd] rounded-2xl p-8 text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-700 mb-4">
                 <MessageCircle size={26} />
             </div>
 
             {sesion.estado === 'qr' && sesion.qr ? (
                 <>
-                    <h3 className="font-black text-slate-900 text-lg mb-1">Escanea el código</h3>
+                    <h3 className="font-semibold text-slate-900 text-lg mb-1">Escanea el código</h3>
                     <p className="text-xs text-slate-500 mb-4">
                         En el teléfono de <b>{sesion.nombre}</b>: WhatsApp → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b>.
                     </p>
                     <div className="bg-white rounded-xl p-3 inline-block">
                         <img src={sesion.qr} alt="Código QR de WhatsApp" className="w-56 h-56" />
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-4 flex items-center justify-center gap-1">
+                    <p className="text-xs text-slate-400 mt-4 flex items-center justify-center gap-1">
                         <Loader2 size={12} className="animate-spin" /> Esperando la vinculación…
                     </p>
                 </>
             ) : sesion.estado === 'conectando' || conectando ? (
                 <>
-                    <h3 className="font-black text-slate-900 text-lg mb-1">Conectando…</h3>
+                    <h3 className="font-semibold text-slate-900 text-lg mb-1">Conectando…</h3>
                     <p className="text-xs text-slate-500 mb-4">Generando el código QR, espera un momento.</p>
-                    <Loader2 size={28} className="mx-auto animate-spin text-emerald-400" />
+                    <Loader2 size={28} className="mx-auto animate-spin text-emerald-700" />
                 </>
             ) : (
                 <>
-                    <h3 className="font-black text-slate-900 text-lg mb-1">Conecta “{sesion.nombre}”</h3>
+                    <h3 className="font-semibold text-slate-900 text-lg mb-1">Conecta “{sesion.nombre}”</h3>
                     <p className="text-xs text-slate-500 mb-5">
                         Vincula este número para atender desde aquí, con respuestas automáticas de IA.
                     </p>
-                    {sesion.error && <p className="text-[11px] text-red-400 mb-3">{sesion.error}</p>}
-                    <Button onClick={onConectar} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-6 py-2.5 h-auto font-black">
+                    {sesion.error && <p className="text-xs text-red-700 mb-3">{sesion.error}</p>}
+                    <Button onClick={onConectar} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-6 py-2.5 h-auto font-semibold">
                         <QrCode size={16} className="mr-2" /> Conectar WhatsApp
                     </Button>
                 </>
@@ -199,7 +199,7 @@ const AccionesRapidas = ({ detalle, authSid }) => {
 
     return (
         <div className="w-56 xl:w-64 shrink-0 bg-white border border-[#efe8dd] rounded-2xl p-3 flex-col gap-3 hidden lg:flex">
-            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5"><Zap size={12} /> Acciones rápidas</h4>
+            <h4 className="text-xs font-medium text-slate-400 flex items-center gap-1.5"><Zap size={12} /> Acciones rápidas</h4>
             {!tipo ? (
                 <div className="grid grid-cols-2 gap-2">
                     {ACCIONES.map(a => {
@@ -207,7 +207,7 @@ const AccionesRapidas = ({ detalle, authSid }) => {
                         return (
                             <button key={a.tipo} onClick={() => abrir(a)}
                                 className="flex flex-col items-center gap-1 p-3 rounded-xl border border-[#efe8dd] bg-slate-50 hover:bg-emerald-500/10 hover:border-emerald-500/30 text-slate-600 hover:text-emerald-700 transition-colors">
-                                <I size={16} /><span className="text-[10px] font-bold">{a.label}</span>
+                                <I size={16} /><span className="text-xs font-bold">{a.label}</span>
                             </button>
                         );
                     })}
@@ -219,7 +219,7 @@ const AccionesRapidas = ({ detalle, authSid }) => {
                         después no hay pantalla que lo muestre: si el número no
                         está en el CRM, conviene saberlo ahora y no descubrirlo
                         meses más tarde buscando «todo lo de este cliente». */}
-                    <div className={`text-[10px] rounded-lg px-2.5 py-1.5 border ${detalle?.personaId
+                    <div className={`text-xs rounded-lg px-2.5 py-1.5 border ${detalle?.personaId
                         ? 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30'
                         : 'text-amber-700 bg-amber-500/10 border-amber-500/30'}`}>
                         {detalle?.personaId
@@ -232,12 +232,12 @@ const AccionesRapidas = ({ detalle, authSid }) => {
                     <input type="datetime-local" className={inp} value={form.venceAt} onChange={e => setForm(p => ({ ...p, venceAt: e.target.value }))} />
                     <textarea rows={2} className={`${inp} resize-none`} placeholder="Descripción" value={form.descripcion} onChange={e => setForm(p => ({ ...p, descripcion: e.target.value }))} />
                     <div className="flex gap-2">
-                        <button onClick={() => setTipo(null)} className="flex-1 text-[10px] font-bold text-slate-500 bg-slate-100 rounded-lg py-1.5">Cancelar</button>
-                        <button onClick={guardar} disabled={saving} className="flex-1 text-[10px] font-black text-white bg-emerald-600 rounded-lg py-1.5 flex items-center justify-center gap-1">{saving ? <Loader2 size={12} className="animate-spin" /> : 'Crear'}</button>
+                        <button onClick={() => setTipo(null)} className="flex-1 text-xs font-medium text-slate-500 bg-slate-100 rounded-lg py-1.5">Cancelar</button>
+                        <button onClick={guardar} disabled={saving} className="flex-1 text-xs font-semibold text-white bg-emerald-600 rounded-lg py-1.5 flex items-center justify-center gap-1">{saving ? <Loader2 size={12} className="animate-spin" /> : 'Crear'}</button>
                     </div>
                 </div>
             )}
-            <p className="text-[9px] text-slate-400 mt-auto leading-snug">Se guarda en el CRM con responsable, prioridad y descripción, y aparece en el Dashboard (tareas y calendario).</p>
+            <p className="text-xs text-slate-400 mt-auto leading-snug">Se guarda en el CRM con responsable, prioridad y descripción, y aparece en el Dashboard (tareas y calendario).</p>
         </div>
     );
 };
@@ -512,7 +512,7 @@ const WhatsappPanel = () => {
     if (cargando) {
         return (
             <div className="flex-1 flex items-center justify-center">
-                <Loader2 size={28} className="animate-spin text-emerald-400" />
+                <Loader2 size={28} className="animate-spin text-emerald-700" />
             </div>
         );
     }
@@ -522,17 +522,17 @@ const WhatsappPanel = () => {
             <>
                 <div className="flex-1 flex items-center justify-center">
                     <div className="max-w-sm w-full bg-white border border-[#efe8dd] rounded-2xl p-8 text-center">
-                        <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-4">
+                        <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-700 mb-4">
                             <MessageCircle size={26} />
                         </div>
-                        <h3 className="font-black text-slate-900 text-lg mb-1">Sin números de WhatsApp</h3>
+                        <h3 className="font-semibold text-slate-900 text-lg mb-1">Sin números de WhatsApp</h3>
                         <p className="text-xs text-slate-500 mb-5">
                             {esAdmin
                                 ? 'Crea un número para empezar a atender clientes desde el CRM.'
                                 : 'Todavía no hay un WhatsApp asignado a tu empresa. Contacta a tu contador.'}
                         </p>
                         {esAdmin && (
-                            <Button onClick={() => setShowNueva(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-6 py-2.5 h-auto font-black">
+                            <Button onClick={() => setShowNueva(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-6 py-2.5 h-auto font-semibold">
                                 <Plus size={16} className="mr-2" /> Crear número
                             </Button>
                         )}
@@ -560,7 +560,7 @@ const WhatsappPanel = () => {
                             onClick={toggleAutoSesion}
                             disabled={!sesion.iaDisponible}
                             title={sesion.iaDisponible ? '' : 'Falta configurar GEMINI_API_KEY en el servidor'}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-colors disabled:opacity-40 ${sesion.autoIa ? 'bg-purple-600/80 border-purple-500/50 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
+                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors disabled:opacity-40 ${sesion.autoIa ? 'bg-emerald-600/80 border-emerald-500/50 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
                         >
                             <Bot size={13} /> IA {sesion.autoIa ? 'activada' : 'pausada'}
                         </button>
@@ -568,7 +568,7 @@ const WhatsappPanel = () => {
                     {sesion && !sesion.empresaId && (
                         <select value={sesion.prospectosModo || 'aprobacion'} onChange={(e) => cambiarModoProspectos(e.target.value)}
                             title="Cuándo un número nuevo pasa a Prospectos"
-                            className="h-8 px-2 rounded-lg border border-[#efe8dd] bg-white text-[11px] text-slate-600 focus:outline-none focus:border-slate-400">
+                            className="h-8 px-2 rounded-lg border border-[#efe8dd] bg-white text-xs text-slate-600 focus:outline-none focus:border-slate-400">
                             <option value="aprobacion">Prospectos: los confirmo yo</option>
                             <option value="automatico">Prospectos: automático si la IA está segura</option>
                             <option value="nunca">Prospectos: nunca (número personal)</option>
@@ -592,7 +592,7 @@ const WhatsappPanel = () => {
                     <div className="w-44 lg:w-52 xl:w-56 shrink-0 flex flex-col gap-3 bg-white border border-[#efe8dd] rounded-2xl p-3">
                         {!esCliente && (
                             <button onClick={() => setShowNuevoChat(true)}
-                                className="flex items-center justify-center gap-1.5 w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl py-2 text-[10px] font-black uppercase tracking-widest">
+                                className="flex items-center justify-center gap-1.5 w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-2 text-xs font-semibold">
                                 <Plus size={13} /> Nuevo chat
                             </button>
                         )}
@@ -612,22 +612,22 @@ const WhatsappPanel = () => {
                                     onClick={() => abrirConv(c.id)}
                                     className={`w-full text-left p-3 rounded-xl border transition-all flex items-center gap-3 ${c.id === convId ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-white border-[#efe8dd] hover:bg-slate-100'}`}
                                 >
-                                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500/20 to-blue-500/20 border border-[#efe8dd] flex items-center justify-center text-emerald-400 shrink-0">
+                                    <div className="w-10 h-10 rounded-full bg-emerald-50 border border-[#efe8dd] flex items-center justify-center text-emerald-700 shrink-0">
                                         <User size={18} />
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center justify-between gap-2">
                                             <span className="font-bold text-slate-900 text-xs truncate">{c.nombre}</span>
-                                            <span className="text-[9px] text-slate-400 shrink-0">{hora(c.ultimoMensajeAt)}</span>
+                                            <span className="text-xs text-slate-400 shrink-0">{hora(c.ultimoMensajeAt)}</span>
                                         </div>
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[10px] text-slate-500 truncate">{c.ultimoMensaje || '...'}</span>
+                                            <span className="text-xs text-slate-500 truncate">{c.ultimoMensaje || '...'}</span>
                                             {c.noLeidos > 0 && (
-                                                <span className="bg-emerald-500 text-white text-[9px] font-black rounded-full px-1.5 py-0.5 shrink-0">{c.noLeidos}</span>
+                                                <span className="bg-emerald-600 text-white text-xs font-semibold rounded-full px-1.5 py-0.5 shrink-0">{c.noLeidos}</span>
                                             )}
                                         </div>
                                         {c.empresaNombre && (
-                                            <span className="text-[9px] text-blue-400/70 flex items-center gap-1 mt-0.5 truncate">
+                                            <span className="text-xs text-blue-400/70 flex items-center gap-1 mt-0.5 truncate">
                                                 <Building2 size={9} /> {c.empresaNombre}
                                             </span>
                                         )}
@@ -635,7 +635,7 @@ const WhatsappPanel = () => {
                                 </button>
                             ))}
                             {convsFiltradas.length === 0 && (
-                                <p className="text-[10px] text-slate-400 italic text-center py-4">
+                                <p className="text-xs text-slate-400 italic text-center py-4">
                                     {convs.length === 0 ? 'Aún no hay conversaciones. Cuando alguien escriba, aparecerá aquí.' : 'Sin resultados.'}
                                 </p>
                             )}
@@ -646,13 +646,13 @@ const WhatsappPanel = () => {
                     <div className="flex-1 min-w-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden">
                         {detalle ? (
                             <>
-                                <div className="p-4 border-b border-[#efe8dd] flex items-center gap-3 bg-gradient-to-r from-emerald-50 to-transparent shrink-0">
-                                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-[#efe8dd] flex items-center justify-center text-emerald-400">
+                                <div className="p-4 border-b border-[#efe8dd] flex items-center gap-3 bg-white shrink-0">
+                                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-[#efe8dd] flex items-center justify-center text-emerald-700">
                                         <User size={18} />
                                     </div>
                                     <div className="min-w-0 flex-1">
-                                        <h3 className="font-black text-slate-900 text-sm truncate">{detalle.nombre}</h3>
-                                        <span className="text-[10px] text-slate-500 flex items-center gap-1"><Phone size={10} /> {detalle.telefono}</span>
+                                        <h3 className="font-semibold text-slate-900 text-sm truncate">{detalle.nombre}</h3>
+                                        <span className="text-xs text-slate-500 flex items-center gap-1"><Phone size={10} /> {detalle.telefono}</span>
                                         {/* QUÉ ES ESTE NÚMERO PARA LA OFICINA · 05-10-2026
                                             Un contacto nuevo es PROSPECTO; recién al cerrar la
                                             venta pasa a CLIENTE. Antes lo único que ofrecía el
@@ -660,9 +660,9 @@ const WhatsappPanel = () => {
                                             prospecto. Ahora el bot crea el prospecto solo, y
                                             vincular a un cliente queda como opción secundaria. */}
                                         {detalle.empresaNombre ? (
-                                            <span className="text-[10px] text-blue-500 flex items-center gap-1 truncate"><Building2 size={10} /> Cliente · {detalle.empresaNombre}</span>
+                                            <span className="text-xs text-blue-500 flex items-center gap-1 truncate"><Building2 size={10} /> Cliente · {detalle.empresaNombre}</span>
                                         ) : !esCliente && (
-                                            <span className="text-[10px] flex items-center gap-2 flex-wrap">
+                                            <span className="text-xs flex items-center gap-2 flex-wrap">
                                                 {detalle.personaId ? (
                                                     <button onClick={() => navigate('/CRM?sub=prospectos')}
                                                         title="Abrir Prospectos en el CRM"
@@ -691,7 +691,7 @@ const WhatsappPanel = () => {
                                     <button
                                         onClick={toggleAutoConv}
                                         disabled={!sesion.iaDisponible}
-                                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-colors disabled:opacity-40 ${detalle.autoIa ? 'bg-purple-600/70 border-purple-500/40 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
+                                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-40 ${detalle.autoIa ? 'bg-emerald-600/70 border-emerald-500/40 text-white' : 'bg-slate-50 border-[#efe8dd] text-slate-500'}`}
                                         title="Respuesta automática de IA en este chat"
                                     >
                                         <Bot size={12} /> {detalle.autoIa ? 'IA on' : 'IA off'}
@@ -704,7 +704,7 @@ const WhatsappPanel = () => {
                                         <span className="flex-1 min-w-0 text-amber-900">
                                             <strong className="font-semibold">La IA cree que es prospecto</strong>
                                             {detalle.calificacion.necesidad ? `: ${detalle.calificacion.necesidad}` : ''}
-                                            {detalle.calificacion.razon && <span className="block text-[11px] text-amber-800/80 truncate">{detalle.calificacion.razon}</span>}
+                                            {detalle.calificacion.razon && <span className="block text-xs text-amber-800/80 truncate">{detalle.calificacion.razon}</span>}
                                         </span>
                                         <button onClick={crearProspecto} disabled={creandoProspecto}
                                             className="px-2.5 py-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">Sí, es prospecto</button>
@@ -720,10 +720,10 @@ const WhatsappPanel = () => {
                                                 {!(m.adjunto && esEtiquetaDeArchivo(m.cuerpo)) && (
                                                     <p className="leading-relaxed whitespace-pre-wrap">{m.cuerpo}</p>
                                                 )}
-                                                <div className={`flex items-center gap-1 justify-end mt-1 text-[9px] ${m.direccion === 'out' ? 'text-emerald-100/70' : 'text-slate-400'}`}>
-                                                    {m.esIa && <Sparkles size={10} className="text-purple-200" />}
+                                                <div className={`flex items-center gap-1 justify-end mt-1 text-xs ${m.direccion === 'out' ? 'text-emerald-100/70' : 'text-slate-400'}`}>
+                                                    {m.esIa && <Sparkles size={10} className="text-emerald-700" />}
                                                     {hora(m.timestamp)}
-                                                    {m.direccion === 'out' && <CheckCheck size={11} className={m.estado === 'leido' ? 'text-sky-300' : ''} />}
+                                                    {m.direccion === 'out' && <CheckCheck size={11} className={m.estado === 'leido' ? 'text-sky-700' : ''} />}
                                                 </div>
                                             </div>
                                         </div>
@@ -734,15 +734,15 @@ const WhatsappPanel = () => {
                                     {showPlantillas && (
                                         <div className="absolute bottom-full left-3 mb-2 w-80 bg-white border border-[#efe8dd] rounded-xl shadow-2xl p-2 z-20">
                                             <div className="flex items-center justify-between px-2 py-1">
-                                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Plantillas</p>
+                                                <p className="text-xs font-medium text-slate-400">Plantillas</p>
                                                 <button onClick={() => { setShowPlantillas(false); setShowEditarPlantillas(true); }}
-                                                    className="text-[9px] font-bold text-emerald-600 hover:text-emerald-700">Editar</button>
+                                                    className="text-xs font-bold text-emerald-600 hover:text-emerald-700">Editar</button>
                                             </div>
-                                            {plantillas.length === 0 && <p className="text-[10px] text-slate-400 px-2 py-1">Sin plantillas.</p>}
+                                            {plantillas.length === 0 && <p className="text-xs text-slate-400 px-2 py-1">Sin plantillas.</p>}
                                             {plantillas.map(p => (
                                                 <button key={p.id} onClick={() => aplicarPlantilla(p)} className="w-full text-left px-2 py-2 rounded-lg hover:bg-slate-100 transition-colors">
-                                                    <span className="block text-xs font-bold text-emerald-400">{p.nombre}</span>
-                                                    <span className="block text-[10px] text-slate-400 truncate">{p.contenido}</span>
+                                                    <span className="block text-xs font-bold text-emerald-700">{p.nombre}</span>
+                                                    <span className="block text-xs text-slate-400 truncate">{p.contenido}</span>
                                                 </button>
                                             ))}
                                         </div>
@@ -750,7 +750,7 @@ const WhatsappPanel = () => {
                                     <div className="flex items-center gap-2">
                                         <button
                                             onClick={() => setShowPlantillas(!showPlantillas)}
-                                            className="flex items-center gap-1 px-3 py-2.5 rounded-xl bg-slate-50 border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-600 hover:text-slate-900 shrink-0"
+                                            className="flex items-center gap-1 px-3 py-2.5 rounded-xl bg-slate-50 border border-[#efe8dd] text-xs font-semibold text-slate-600 hover:text-slate-900 shrink-0"
                                         >
                                             Plantilla <ChevronDown size={12} />
                                         </button>
@@ -761,12 +761,12 @@ const WhatsappPanel = () => {
                                             placeholder="Escribe un mensaje..."
                                             className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-xl px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400"
                                         />
-                                        <Button onClick={handleSend} disabled={!input.trim() || enviando} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-4 h-auto py-2.5">
+                                        <Button onClick={handleSend} disabled={!input.trim() || enviando} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-4 h-auto py-2.5">
                                             {enviando ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                                         </Button>
                                     </div>
                                     {detalle.autoIa && sesion.autoIa && sesion.iaDisponible && (
-                                        <p className="text-[9px] text-purple-300/70 mt-2 flex items-center gap-1">
+                                        <p className="text-xs text-emerald-300/70 mt-2 flex items-center gap-1">
                                             <Bot size={10} /> La IA está respondiendo automáticamente en este chat. Desactívala arriba para tomar el control.
                                         </p>
                                     )}

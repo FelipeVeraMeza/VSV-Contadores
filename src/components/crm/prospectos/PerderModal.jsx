@@ -38,7 +38,7 @@ export default function PerderModal({ ids, nombre, sessionId, motivoInicial = nu
       <Opciones opciones={MOTIVOS_PERDIDA.map((m) => [m, m])} valor={motivo} onCambio={setMotivo} />
       <p className="text-[12px] font-medium text-slate-600 mt-3 mb-1.5">Detalle (opcional)</p>
       <input value={detalle} onChange={(e) => setDetalle(e.target.value)} placeholder="Ej: le pareció caro el plan de $60.000" className={INPUT} />
-      <p className="text-[11px] text-slate-500 mt-2">Se puede revivir después desde la pestaña Perdidos.</p>
+      <p className="text-xs text-slate-500 mt-2">Se puede revivir después desde la pestaña Perdidos.</p>
     </Ventana>
   );
 }

@@ -25,7 +25,7 @@ import { PRIO_BARRA, soyColaborador } from '@/components/tareas/estilos';
 const ESTADO = {
     pendiente:   { label: 'Activa',     icon: Circle,       c: 'text-blue-600' },
     en_proceso:  { label: 'En proceso', icon: CircleDot,    c: 'text-amber-600' },
-    en_revision: { label: 'Revisión',   icon: Eye,          c: 'text-violet-600' },
+    en_revision: { label: 'Revisión',   icon: Eye,          c: 'text-sky-600' },
     completada:  { label: 'Finalizada', icon: CheckCircle2, c: 'text-emerald-600' },
     cancelada:   { label: 'Cancelada',  icon: X,            c: 'text-slate-400' },
 };
@@ -99,37 +99,37 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
 
                 <span className={`flex-1 min-w-0 truncate text-[12px] ${
                     hecha ? 'text-slate-400 line-through' : 'text-slate-900'
-                } ${nivel === 0 ? 'font-black' : 'font-medium'}`}>
+                } ${nivel === 0 ? 'font-semibold' : 'font-medium'}`}>
                     {t.titulo}
                 </span>
 
                 {/* Cuántas de sus hijas están cerradas. Solo en las que tienen. */}
                 {hijos.length > 0 && (
-                    <span className="shrink-0 text-[9px] font-black text-slate-400 tabular-nums">
+                    <span className="shrink-0 text-xs font-medium text-slate-400 tabular-nums">
                         {hijos.filter(h => h.estado === 'completada').length}/{hijos.length}
                     </span>
                 )}
 
-                <span className={`shrink-0 hidden sm:flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider ${meta.c}`}>
+                <span className={`shrink-0 hidden sm:flex items-center gap-1 text-xs font-bold ${meta.c}`}>
                     <Icono size={11} /> {meta.label}
                 </span>
 
                 {/* El responsable, y la marca de COLABORAS cuando el responsable
                     es otro: sin ella, en «Mis tareas» la fila parece ajena. */}
-                <span className="shrink-0 hidden md:flex items-center gap-1 w-24 text-[10px] text-slate-500 truncate">
+                <span className="shrink-0 hidden md:flex items-center gap-1 w-24 text-xs text-slate-500 truncate">
                     {t.responsableNombre && <><User size={10} className="text-slate-400 shrink-0" />{nombreCorto(t.responsableNombre)}</>}
                 </span>
 
                 <span className="shrink-0 hidden md:block w-16">
                     {soyColaborador(t) && (
                         <span title="Colaboras en esta tarea"
-                            className="text-[8px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1 py-0.5">
+                            className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1 py-0.5">
                             colaboras
                         </span>
                     )}
                 </span>
 
-                <span className={`shrink-0 hidden md:flex items-center gap-1 w-16 text-[10px] font-bold ${
+                <span className={`shrink-0 hidden md:flex items-center gap-1 w-16 text-xs font-bold ${
                     vencida ? 'text-red-600' : 'text-slate-400'
                 }`}>
                     {t.venceAt && <><Calendar size={10} /> {fechaCorta(t.venceAt)}</>}
@@ -201,7 +201,7 @@ const ArbolTareas = ({ tareas, selId, onAbrir }) => {
                 <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#efe8dd] px-3 py-1.5 flex justify-end">
                     <button
                         onClick={() => setColapsados(todoAbierto ? new Set(conHijos) : new Set())}
-                        className="text-[10px] font-black uppercase tracking-wider text-slate-500 hover:text-slate-900"
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-900"
                     >
                         {todoAbierto ? 'Contraer todo' : 'Desplegar todo'}
                     </button>
@@ -212,8 +212,8 @@ const ArbolTareas = ({ tareas, selId, onAbrir }) => {
                 <div key={g.clave}>
                     <div className="sticky top-[29px] z-10 bg-[#faf7f2]/95 backdrop-blur-sm border-b border-[#efe8dd] px-4 py-1.5 flex items-center gap-2">
                         <FolderOpen size={11} style={{ color: g.color }} className="shrink-0" />
-                        <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest truncate">{g.nombre}</span>
-                        <span className="text-[10px] font-black text-slate-400 tabular-nums">{g.tareas.length}</span>
+                        <span className="text-xs font-semibold text-slate-600 truncate">{g.nombre}</span>
+                        <span className="text-xs font-medium text-slate-400 tabular-nums">{g.tareas.length}</span>
                     </div>
                     {g.tareas.map(t => (
                         <Fila key={t.id} t={t} nivel={0}

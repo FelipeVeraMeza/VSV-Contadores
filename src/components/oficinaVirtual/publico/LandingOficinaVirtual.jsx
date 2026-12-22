@@ -46,7 +46,7 @@ const INCLUYE = [
 
 const ANCHO = 'mx-auto max-w-6xl px-4';
 const TITULO = 'text-[26px] font-bold leading-tight tracking-tight text-[#2f3a40] sm:text-[32px]';
-const ANTETITULO = 'text-[13px] font-semibold uppercase tracking-[0.08em] text-[#1fa34a]';
+const ANTETITULO = 'text-[13px] font-semibold uppercase tracking-[0.08em] text-[#15803f]';
 const BOTON_WHATSAPP = 'inline-flex items-center justify-center gap-2 rounded-lg border-2 border-[#25d366] bg-white px-5 py-3 text-[15px] font-semibold text-[#128c4a] shadow-sm transition-colors hover:bg-[#25d366] hover:text-white';
 
 /** El botón de WhatsApp de ventas. Sin número configurado no se muestra. */
@@ -72,13 +72,13 @@ function TarjetaPlan({ plan: p, destacado }) {
       ? 'border-2 border-[#1fa34a] shadow-[0_24px_60px_-28px_rgba(31,163,74,0.65)] lg:-mt-3 lg:pb-9'
       : 'border border-slate-200 shadow-sm hover:shadow-md'}`}>
       {destacado && (
-        <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#1fa34a] px-3.5 py-1 text-[12px] font-bold uppercase tracking-wide text-white shadow">
+        <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#15803f] px-3.5 py-1 text-[12px] font-bold uppercase tracking-wide text-white shadow">
           Mejor precio
         </span>
       )}
       <div className="flex items-center justify-between gap-2">
         <p className="text-[18px] font-bold text-[#2f3a40]">{p.nombre}</p>
-        {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a]/10 px-2.5 py-0.5 text-[12px] font-semibold text-[#188a3e]">Ahorra {p.ahorro}%</span>}
+        {p.ahorro > 0 && <span className="rounded-full bg-[#1fa34a]/10 px-2.5 py-0.5 text-[12px] font-semibold text-[#15803f]">Ahorra {p.ahorro}%</span>}
       </div>
       <p className="text-[13px] text-slate-500">{p.meses === 12 ? '12 meses' : `${p.plazoLargo}`}</p>
       <p className="mt-5 leading-none">
@@ -90,12 +90,12 @@ function TarjetaPlan({ plan: p, destacado }) {
       <ul className="mt-5 space-y-2.5 border-t border-slate-100 pt-5">
         {INCLUYE.map((t) => (
           <li key={t} className="flex gap-2.5 text-[14px] leading-snug text-[#2f3a40]">
-            <Check size={17} strokeWidth={3} className="mt-0.5 shrink-0 text-[#1fa34a]" /> <span>{t}</span>
+            <Check size={17} strokeWidth={3} className="mt-0.5 shrink-0 text-[#15803f]" /> <span>{t}</span>
           </li>
         ))}
       </ul>
       <Link to={`/oficina-virtual/contratar?plan=${p.id}`} aria-label={`Contratar el plan ${p.nombre.toLowerCase()}`}
-        className={`mt-6 ${destacado ? `${BOTON} w-full py-3.5` : 'inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-[#1fa34a] transition-colors hover:bg-[#1fa34a] hover:text-white'}`}>
+        className={`mt-6 ${destacado ? `${BOTON} w-full py-3.5` : 'inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-[#15803f] transition-colors hover:bg-[#126535] hover:text-white'}`}>
         Contratar {p.nombre.toLowerCase()} <ArrowRight size={18} />
       </Link>
     </li>
@@ -125,7 +125,7 @@ export default function LandingOficinaVirtual() {
         <div aria-hidden className="pointer-events-none absolute -left-24 bottom-0 h-64 w-64 rounded-full bg-[#1fa34a]/5 blur-3xl" />
         <div className={`relative ${ANCHO} grid gap-10 pb-14 pt-10 sm:pt-14 lg:grid-cols-[1.15fr_1fr] lg:items-center lg:pb-20`}>
           <div className="min-w-0">
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-[#1fa34a]/20 bg-white/80 px-3 py-1 text-[13px] font-medium text-[#188a3e] shadow-sm">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-[#1fa34a]/20 bg-white/80 px-3 py-1 text-[13px] font-medium text-[#15803f] shadow-sm">
               <MapPin size={14} /> {c.direccion}, Providencia
             </p>
             <h1 className="mt-4 text-[36px] font-bold leading-[1.05] tracking-tight text-[#2f3a40] sm:text-[52px]">{c.encabezado}</h1>
@@ -133,7 +133,7 @@ export default function LandingOficinaVirtual() {
 
             <p className="mt-6 flex flex-wrap items-baseline gap-x-2">
               <span className="text-[15px] text-slate-500">Desde</span>
-              <span className="text-[34px] font-bold leading-none tracking-tight text-[#1fa34a]">{pesos(desde.mensual)}</span>
+              <span className="text-[34px] font-bold leading-none tracking-tight text-[#15803f]">{pesos(desde.mensual)}</span>
               <span className="text-[15px] text-slate-600">+ IVA al mes</span>
               <span className="w-full text-[13px] text-slate-500 sm:w-auto">({desde.plazo} en un solo pago · anual {pesos(anual.neto)} + IVA)</span>
             </p>
@@ -148,9 +148,9 @@ export default function LandingOficinaVirtual() {
               <BotonWhatsapp href={whatsappVentas} className="py-3.5" />
             </div>
             <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13.5px] text-slate-600">
-              <span className="inline-flex items-center gap-1.5"><ShieldCheck size={16} className="text-[#1fa34a]" /> Pago seguro con Flow</span>
-              <span className="inline-flex items-center gap-1.5"><PenLine size={16} className="text-[#1fa34a]" /> Firma electrónica incluida</span>
-              <span className="inline-flex items-center gap-1.5"><FileCheck2 size={16} className="text-[#1fa34a]" /> Válida ante el SII</span>
+              <span className="inline-flex items-center gap-1.5"><ShieldCheck size={16} className="text-[#15803f]" /> Pago seguro con Flow</span>
+              <span className="inline-flex items-center gap-1.5"><PenLine size={16} className="text-[#15803f]" /> Firma electrónica incluida</span>
+              <span className="inline-flex items-center gap-1.5"><FileCheck2 size={16} className="text-[#15803f]" /> Válida ante el SII</span>
             </p>
           </div>
 
@@ -164,7 +164,7 @@ export default function LandingOficinaVirtual() {
                 </a>
               </div>
               <div className="space-y-2 px-5 py-4 text-[14px]">
-                <p className="flex items-start gap-2.5 font-semibold text-[#2f3a40]"><MapPin size={18} className="mt-0.5 shrink-0 text-[#1fa34a]" /> {direccion}</p>
+                <p className="flex items-start gap-2.5 font-semibold text-[#2f3a40]"><MapPin size={18} className="mt-0.5 shrink-0 text-[#15803f]" /> {direccion}</p>
                 {c.metro && <p className="flex items-start gap-2.5 text-slate-600"><TrainFront size={18} className="mt-0.5 shrink-0 text-slate-400" /> Metro {c.metro}</p>}
                 {c.oficinaSii && <p className="flex items-start gap-2.5 text-slate-600"><Landmark size={18} className="mt-0.5 shrink-0 text-slate-400" /> Oficina del SII: {c.oficinaSii}</p>}
               </div>
@@ -197,7 +197,7 @@ export default function LandingOficinaVirtual() {
               const Icono = ICONOS[i % ICONOS.length];
               return (
                 <div key={i} className="rounded-2xl border border-slate-200 bg-[#f9fbf9] p-6">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1fa34a] text-white shadow-sm"><Icono size={22} /></span>
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#15803f] text-white shadow-sm"><Icono size={22} /></span>
                   <h3 className="mt-4 text-[17px] font-semibold text-[#2f3a40]">{p.titulo}</h3>
                   <p className="mt-1.5 text-[14.5px] leading-relaxed text-slate-600">{p.texto}</p>
                 </div>
@@ -247,9 +247,9 @@ export default function LandingOficinaVirtual() {
             <span aria-hidden className="absolute left-[10%] right-[10%] top-7 hidden h-0.5 bg-[#1fa34a]/20 sm:block" />
             {COMO.map(({ icono: Icono, titulo, texto }, i) => (
               <li key={titulo} className="relative flex gap-4 sm:flex-col sm:items-center sm:text-center">
-                <span className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#1fa34a]/20 bg-white text-[#1fa34a] shadow-sm">
+                <span className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#1fa34a]/20 bg-white text-[#15803f] shadow-sm">
                   <Icono size={24} />
-                  <span className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#1fa34a] text-[12px] font-bold text-white">{i + 1}</span>
+                  <span className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#15803f] text-[12px] font-bold text-white">{i + 1}</span>
                 </span>
                 <span>
                   <h3 className="text-[16px] font-semibold text-[#2f3a40] sm:mt-4">{titulo}</h3>
@@ -274,7 +274,7 @@ export default function LandingOficinaVirtual() {
             {(c.preguntas || []).map((q, i) => (
               <details key={i} className="group bg-white px-5 py-4 open:bg-[#f9fbf9]">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[15.5px] font-semibold text-[#2f3a40]">
-                  {q.p} <ChevronDown size={20} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180 group-open:text-[#1fa34a]" />
+                  {q.p} <ChevronDown size={20} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180 group-open:text-[#15803f]" />
                 </summary>
                 <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-600">{q.r}</p>
               </details>

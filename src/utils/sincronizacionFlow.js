@@ -23,6 +23,10 @@
 // LO QUE NO HACE
 // No aprueba nada ni marca facturas pagadas: los pagos llegan a la bandeja y
 // esperan el visto bueno, igual que con el botón (decisión de Felipe, 06-10).
+// SALVO EL PAGO POR LINK · 21-12-2026 (Felipe: «solo y siempre y cuando el
+// cliente pague por el link»): después de traer los pagos, el link de una factura
+// pagado por su saldo la deja pagada (services/flow/pagoPorEnlace.js), y los
+// depósitos de Flow que ya están en la cartola se unen a sus pagos.
 // ============================================================================
 import cron from 'node-cron';
 import * as pf from '../services/flow/pagosFlow.js';
@@ -75,6 +79,9 @@ export async function pasadaFlow({
   bitacora = (org) => registrarComo({ nombre: 'Sistema (automático)', organizacionId: org }),
   ahora = () => new Date(),
   dias = DIAS_ATRAS,
+  // Lo que se hace después de traer los pagos. Solo con la sincronización real:
+  // una prueba que pasa su propia `sincronizar` nunca toca la base (21-12-2026).
+  despues = sincronizar === pf.sincronizar ? despuesDeTraer : null,
 } = {}) {
   if (!configurado()) return { omitida: 'Flow no está configurado' };
   // Dos pasadas a la vez (el arranque y las 07:00 juntas) no ganan nada.
@@ -91,6 +98,7 @@ export async function pasadaFlow({
       return { omitida: 'Sin organización' };
     }
     const r = await sincronizar({ organizacionId: org, desde, hasta });
+    if (despues) Object.assign(r, await despues(org));
     estado = { ...estado, ultima: { at: ahora().toISOString(), desde, hasta, ...r, error: null } };
     if (r.nuevos || r.pagados) {
       console.log(`💳 Flow automático: ${r.nuevos} pago(s) nuevo(s), ${r.pagados} recién pagado(s) (${desde} al ${hasta}).`);
@@ -113,6 +121,20 @@ export async function pasadaFlow({
   } finally {
     corriendo = false;
   }
+}
+
+/** Aprueba los pagos por link y une los depósitos de Flow. Nunca lanza. */
+export async function despuesDeTraer(org) {
+  const r = {};
+  try {
+    const auto = await (await import('../services/flow/pagoPorEnlace.js')).aplicarPagosPorLink({ organizacionId: org, origen: 'pasada automática' });
+    if (auto.aprobados.length || auto.ligados.length) r.automaticos = auto.aprobados.length + auto.ligados.length;
+  } catch (e) { console.warn('⚠️  Pagos por link de Flow:', e.message); }
+  try {
+    const d = await pf.ligarDepositos({ organizacionId: org });
+    if (d.depositos) r.depositos = d.depositos;
+  } catch (e) { console.warn('⚠️  Depósitos de Flow:', e.message); }
+  return r;
 }
 
 let tarea = null;

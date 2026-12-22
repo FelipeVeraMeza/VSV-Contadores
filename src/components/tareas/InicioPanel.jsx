@@ -42,9 +42,9 @@ const Tarjeta = ({ icono: Icono, n, label, tono, onClick }) => (
         className={`flex-1 min-w-[8.5rem] text-left bg-white border rounded-2xl p-3.5 transition-colors hover:border-emerald-500/50 ${tono.borde}`}>
         <div className="flex items-center gap-2 mb-1.5">
             <Icono size={15} className={tono.icono} />
-            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
+            <span className="text-xs font-medium text-slate-400">{label}</span>
         </div>
-        <span className={`text-2xl font-black ${n > 0 ? tono.numero : 'text-slate-300'}`}>{n}</span>
+        <span className={`text-2xl font-semibold ${n > 0 ? tono.numero : 'text-slate-300'}`}>{n}</span>
     </button>
 );
 
@@ -77,14 +77,14 @@ const FilaTarea = ({ t, atrasada, onAbrir }) => {
                 </p>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     {t.proyectoNombre && (
-                        <span className="text-[9px] font-bold" style={{ color: t.proyectoColor || '#199b4d' }}>● {t.proyectoNombre}</span>
+                        <span className="text-xs font-medium text-slate-600"><span aria-hidden="true" style={{ color: t.proyectoColor || '#199b4d' }}>●</span> {t.proyectoNombre}</span>
                     )}
                     {t.responsableNombre && (
-                        <span className="text-[9px] text-slate-500 flex items-center gap-0.5"><User size={9} /> {t.responsableNombre}</span>
+                        <span className="text-xs text-slate-500 flex items-center gap-0.5"><User size={9} /> {t.responsableNombre}</span>
                     )}
                 </div>
             </div>
-            <span className={`text-[10px] font-bold shrink-0 w-20 text-right ${atrasada ? 'text-red-600' : 'text-slate-500'}`}>
+            <span className={`text-xs font-bold shrink-0 w-20 text-right ${atrasada ? 'text-red-600' : 'text-slate-500'}`}>
                 {cuandoTexto(hecha ? t.completedAt : t.venceAt)}
             </span>
         </div>
@@ -116,19 +116,19 @@ const FilaMio = ({ t, onAbrir }) => {
                 </p>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     {t.proyectoNombre && (
-                        <span className="text-[9px] font-bold" style={{ color: t.proyectoColor || '#199b4d' }}>● {t.proyectoNombre}</span>
+                        <span className="text-xs font-medium text-slate-600"><span aria-hidden="true" style={{ color: t.proyectoColor || '#199b4d' }}>●</span> {t.proyectoNombre}</span>
                     )}
                     {/* A quién se lo pasé: es la mitad de la pregunta «¿en qué va
                         lo que abrí?». */}
-                    <span className="text-[9px] text-slate-500 flex items-center gap-0.5">
+                    <span className="text-xs text-slate-500 flex items-center gap-0.5">
                         <User size={9} /> {t.responsableNombre || 'sin asignar'}
                     </span>
                     {t.subtareasTotal > 0 && (
-                        <span className="text-[9px] text-slate-400">{t.subtareasHechas}/{t.subtareasTotal}</span>
+                        <span className="text-xs text-slate-400">{t.subtareasHechas}/{t.subtareasTotal}</span>
                     )}
                 </div>
             </div>
-            <span className="text-[10px] font-bold shrink-0 w-20 text-right text-slate-500">
+            <span className="text-xs font-medium shrink-0 w-20 text-right text-slate-500">
                 {cuandoTexto(t.createdAt)}
             </span>
         </div>
@@ -138,19 +138,19 @@ const FilaMio = ({ t, onAbrir }) => {
 const Bloque = ({ titulo, icono: Icono, tono, tareas, vacio, atrasadas, onVerTodas, onAbrir }) => (
     <div className="bg-white border border-[#efe8dd] rounded-2xl overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#efe8dd]">
-            <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Icono size={13} className={tono} /> {titulo}
                 {tareas.length > 0 && <span className="text-slate-400">({tareas.length})</span>}
             </span>
             {tareas.length > 0 && onVerTodas && (
-                <button onClick={onVerTodas} className="text-[9px] font-black text-emerald-600 hover:text-emerald-700 uppercase tracking-widest flex items-center gap-0.5">
+                <button onClick={onVerTodas} className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-0.5">
                     Ver todas <ArrowRight size={10} />
                 </button>
             )}
         </div>
         <div className="flex-1">
             {tareas.length === 0
-                ? <p className="text-[11px] text-slate-400 italic px-3.5 py-5 text-center">{vacio}</p>
+                ? <p className="text-xs text-slate-400 italic px-3.5 py-5 text-center">{vacio}</p>
                 : tareas.map(t => (
                     <FilaTarea key={t.id} t={t} atrasada={atrasadas} onAbrir={onAbrir} />
                 ))}
@@ -194,7 +194,7 @@ const InicioPanel = ({ modo = 'todas' }) => {
         <div className="flex flex-col items-center justify-center py-20 text-center gap-2">
             <AlertTriangle className="text-amber-500" size={28} />
             <p className="text-xs text-slate-500">{error}</p>
-            <button onClick={cargar} className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">Reintentar</button>
+            <button onClick={cargar} className="text-xs font-semibold text-emerald-600">Reintentar</button>
         </div>
     );
 
@@ -214,11 +214,11 @@ const InicioPanel = ({ modo = 'todas' }) => {
                 </p>
                 <div className="flex items-center gap-2">
                     <button onClick={() => irA({ nueva: '1' })}
-                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-3 py-2 text-[10px] font-black uppercase tracking-widest">
+                        className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2 text-xs font-semibold">
                         <Plus size={13} /> Tarea
                     </button>
                     <button onClick={() => setSearchParams({ sub: 'proyectos' })}
-                        className="flex items-center gap-1.5 bg-white border border-[#efe8dd] hover:border-emerald-500/50 text-slate-600 rounded-lg px-3 py-2 text-[10px] font-black uppercase tracking-widest">
+                        className="flex items-center gap-1.5 bg-white border border-[#efe8dd] hover:border-emerald-500/50 text-slate-600 rounded-lg px-3 py-2 text-xs font-semibold">
                         <FolderPlus size={13} /> Proyectos
                     </button>
                 </div>
@@ -267,15 +267,15 @@ const InicioPanel = ({ modo = 'todas' }) => {
                 Va abajo y a lo ancho: es seguimiento, no la lista del día. */}
             <div className="bg-white border border-[#efe8dd] rounded-2xl overflow-hidden flex-shrink-0">
                 <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#efe8dd]">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
-                        <PenLine size={13} className="text-violet-500" /> Mis últimos tickets creados
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                        <PenLine size={13} className="text-sky-500" /> Mis últimos tickets creados
                         {(data.misUltimos || []).length > 0 && (
                             <span className="text-slate-400">({data.misUltimos.length})</span>
                         )}
                     </span>
                     {(data.misUltimos || []).length > 0 && (
                         <button onClick={() => irA({})}
-                            className="text-[9px] font-black text-emerald-600 hover:text-emerald-700 uppercase tracking-widest flex items-center gap-0.5">
+                            className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-0.5">
                             Ver todas <ArrowRight size={10} />
                         </button>
                     )}
@@ -284,7 +284,7 @@ const InicioPanel = ({ modo = 'todas' }) => {
                     pantalla una sola columna deja medio bloque en blanco. */}
                 <div className="grid grid-cols-1 lg:grid-cols-2">
                     {(data.misUltimos || []).length === 0
-                        ? <p className="text-[11px] text-slate-400 italic px-3.5 py-5 text-center lg:col-span-2">
+                        ? <p className="text-xs text-slate-400 italic px-3.5 py-5 text-center lg:col-span-2">
                               Todavía no has creado ningún ticket.
                           </p>
                         : data.misUltimos.map(t => (

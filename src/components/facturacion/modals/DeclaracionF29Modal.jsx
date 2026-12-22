@@ -8,14 +8,14 @@ import { toast } from '@/components/ui/use-toast';
 const DeclaracionF29Modal = ({ isOpen, setIsOpen }) => {
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogContent className="sm:max-w-[700px] bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700">
+      <DialogContent className="sm:max-w-[700px] bg-slate-50 border-[#efe8dd] text-slate-700">
         <DialogHeader>
           <DialogTitle className="text-2xl">Propuesta Declaración F29</DialogTitle>
           <DialogDescription>Período Tributario: Mayo 2025</DialogDescription>
         </DialogHeader>
-        <div className="max-h-[60vh] overflow-y-auto p-4 space-y-6">
+        <div className="max-h-[60dvh] overflow-y-auto p-4 space-y-6">
           <div>
-            <h3 className="text-lg font-semibold mb-2 text-green-400">Débitos (Ventas)</h3>
+            <h3 className="text-lg font-semibold mb-2 text-emerald-700">Débitos (Ventas)</h3>
             <div className="p-4 bg-slate-50 rounded-lg space-y-2">
                 <div className="flex justify-between"><span>[502] Ventas afectas a IVA</span><span>$12,547,890</span></div>
                 <div className="flex justify-between font-bold"><span>[503] IVA Débito Fiscal (19%)</span><span>$2,384,100</span></div>
@@ -47,7 +47,7 @@ const DeclaracionF29Modal = ({ isOpen, setIsOpen }) => {
           <Button variant="outline" className="border-[#efe8dd] text-slate-700 hover:bg-slate-100" onClick={() => toast({title:"Próximamente"})}>
             <Download className="mr-2 h-4 w-4" /> Exportar
           </Button>
-          <Button type="button" onClick={() => setIsOpen(false)} className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white">Cerrar</Button>
+          <Button type="button" onClick={() => setIsOpen(false)} className="bg-emerald-600 hover:bg-emerald-700 text-white">Cerrar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

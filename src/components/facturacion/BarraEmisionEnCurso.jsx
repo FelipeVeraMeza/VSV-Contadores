@@ -53,21 +53,21 @@ export default function BarraEmisionEnCurso() {
   }[e.fase] || 'border-slate-200';
 
   return (
-    <div className={`fixed bottom-4 right-4 z-[60] w-[380px] max-w-[calc(100vw-2rem)] rounded-2xl border-2 ${marco} bg-white shadow-2xl p-4 text-slate-700`}
+    <div className={`sobre-barra fixed right-4 z-[60] w-[380px] max-w-[calc(100vw-2rem)] rounded-2xl border-2 ${marco} bg-white shadow-2xl p-4 text-slate-700`}
          role="status" aria-live="polite">
       {emitiendo ? (
         <>
           <div className="flex items-start gap-3">
             <Loader2 className="h-5 w-5 mt-0.5 animate-spin text-blue-500 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-black uppercase tracking-widest text-slate-500">Emitiendo factura</p>
+              <p className="text-xs font-medium text-slate-500">Emitiendo factura</p>
               <p className="text-sm font-bold truncate" title={e.etiqueta}>{e.etiqueta || 'Factura'}</p>
             </div>
-            <span className="text-[11px] font-mono text-slate-400 tabular-nums">{segundos}s</span>
+            <span className="text-xs font-mono text-slate-400 tabular-nums">{segundos}s</span>
           </div>
 
           <div className="mt-3">
-            <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">
+            <div className="flex justify-between text-xs font-medium text-slate-400 mb-1">
               <span>Paso {numero} de {total}</span>
             </div>
             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -78,7 +78,7 @@ export default function BarraEmisionEnCurso() {
           </div>
 
           {av.fallosPrevios?.length > 0 && (
-            <details className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+            <details className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
               <summary className="cursor-pointer font-bold">
                 Reintentando solo · intento {av.intento} de {av.intentos}
               </summary>
@@ -87,11 +87,11 @@ export default function BarraEmisionEnCurso() {
           )}
 
           <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="text-[10px] text-slate-400 leading-snug">
+            <p className="text-xs text-slate-400 leading-snug">
               Puedes seguir usando Octopus. No recargues ni cierres la pestaña.
             </p>
             {yaEnviada ? (
-              <span className="text-[10px] text-slate-500 text-right leading-snug max-w-[150px]">
+              <span className="text-xs text-slate-500 text-right leading-snug max-w-[150px]">
                 Ya se envió al SII: no se puede cancelar.
               </span>
             ) : (
@@ -102,7 +102,7 @@ export default function BarraEmisionEnCurso() {
             )}
           </div>
           {cancelando && !yaEnviada && (
-            <p className="mt-2 text-[10px] text-slate-500">El robot se detiene al terminar el paso en que va, antes de firmar.</p>
+            <p className="mt-2 text-xs text-slate-500">El robot se detiene al terminar el paso en que va, antes de firmar.</p>
           )}
         </>
       ) : (
@@ -111,7 +111,7 @@ export default function BarraEmisionEnCurso() {
           {e.fase === 'error' && <AlertCircle className="h-5 w-5 mt-0.5 text-red-500 shrink-0" />}
           {e.fase === 'cancelada' && <Ban className="h-5 w-5 mt-0.5 text-slate-400 shrink-0" />}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-black uppercase tracking-widest text-slate-500">
+            <p className="text-xs font-medium text-slate-500">
               {e.fase === 'lista' ? 'Factura emitida' : e.fase === 'cancelada' ? 'Emisión cancelada' : 'No se pudo emitir la factura'}
             </p>
             <p className="text-sm font-bold truncate" title={e.etiqueta}>{e.etiqueta}</p>
@@ -130,8 +130,8 @@ export default function BarraEmisionEnCurso() {
                   : e.resultado.pago.pagada && e.resultado.pago.conciliada
                     ? <p className="mt-1 text-xs text-emerald-700">Quedó pagada y conciliada con el abono de la cartola.</p>
                     : e.resultado.pago.pagada
-                      ? <p className="mt-1 text-xs text-emerald-700">Quedó marcada como pagada en el Cobro del Mes.</p>
-                      : <p className="mt-1 text-xs text-amber-700">No quedó marcada como pagada: márcala en Cobro del Mes.</p>)}
+                      ? <p className="mt-1 text-xs text-emerald-700">Quedó marcada como pagada en Cobranza.</p>
+                      : <p className="mt-1 text-xs text-amber-700">No quedó marcada como pagada: márcala en Cobranza.</p>)}
                 <div className="mt-3"><BotonDescargarFolio folio={e.resultado?.folio} tipo={33} /></div>
               </>
             )}

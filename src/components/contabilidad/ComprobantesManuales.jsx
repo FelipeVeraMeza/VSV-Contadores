@@ -131,14 +131,14 @@ const ComprobantesManuales = ({ empresaId, rango }) => {
     return n;
   });
 
-  const chip = (activo) => `h-8 px-3 rounded-md text-sm border transition-colors ${
+  const chip = (activo) => `h-8 px-3 whitespace-nowrap whitespace-nowrap rounded-md text-sm border transition-colors ${
     activo ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`;
 
   return (
     <div className="space-y-3">
       {/* Barra: tipo · origen · búsqueda · nuevo */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
+        <div className="fila-desliza flex items-center gap-1.5">
           <button className={chip(filtroTipo === 'todos')} onClick={() => setFiltroTipo('todos')}>
             Todos <span className="opacity-60 ml-1">{delPeriodo.length}</span>
           </button>
@@ -155,20 +155,20 @@ const ComprobantesManuales = ({ empresaId, rango }) => {
           Incluir los de compras, ventas y caja
         </label>
 
-        <div className="relative ml-auto">
+        <div className="relative w-full md:w-auto md:ml-auto">
           <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Glosa, N° o cuenta"
-            className="h-8 w-56 pl-8 pr-2 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-slate-400" />
+            className="h-8 w-full md:w-56 pl-8 pr-2 rounded-md border border-slate-200 text-sm focus:outline-none focus:border-slate-400" />
         </div>
         <button onClick={() => abrirNuevo()}
-          className="h-8 px-3 rounded-md bg-slate-900 text-white text-sm flex items-center gap-1.5 hover:bg-slate-800">
+          className="h-8 px-3 rounded-md bg-emerald-600 text-white text-sm flex items-center gap-1.5 hover:bg-emerald-700">
           <Plus className="h-4 w-4" /> Nuevo comprobante
         </button>
       </div>
 
       {/* Tabla */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="grid grid-cols-[20px_64px_92px_84px_1fr_110px_120px_100px_64px] gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
+      <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+        <div className="grid min-w-[840px] grid-cols-[20px_64px_92px_84px_1fr_110px_120px_100px_64px] gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
           <span /><span>N°</span><span>Fecha</span><span>Tipo</span><span>Glosa</span>
           <span>Origen</span><span className="text-right">Monto</span><span>Revisión</span><span />
         </div>
@@ -202,7 +202,7 @@ const ComprobantesManuales = ({ empresaId, rango }) => {
               return (
                 <div key={c.id}>
                   <div onClick={() => alternar(c.id)}
-                    className="grid grid-cols-[20px_64px_92px_84px_1fr_110px_120px_100px_64px] gap-2 px-3 py-1.5 items-center text-sm hover:bg-slate-50 cursor-pointer group">
+                    className="grid min-w-[840px] grid-cols-[20px_64px_92px_84px_1fr_110px_120px_100px_64px] gap-2 px-3 py-1.5 items-center text-sm hover:bg-slate-50 cursor-pointer group">
                     <ChevronRight className={`h-3.5 w-3.5 text-slate-400 transition-transform ${exp ? 'rotate-90' : ''}`} />
                     <span className="font-mono text-xs text-slate-500">{c.numero_comprobante}</span>
                     <span className="text-slate-600 tabular-nums">{fechaCorta(c.fecha)}</span>
@@ -241,7 +241,7 @@ const ComprobantesManuales = ({ empresaId, rango }) => {
                         </p>
                       )}
                       {lineas.map((l, i) => (
-                        <div key={l.id || i} className="grid grid-cols-[1fr_120px_120px] gap-2 py-0.5 text-xs">
+                        <div key={l.id || i} className="grid grid-cols-2 [&>:first-child]:col-span-2 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_120px_120px] gap-2 py-0.5 text-xs">
                           <span className="truncate">
                             <span className="font-mono text-slate-500 mr-2">{l.cuenta_codigo}</span>
                             <span className="text-slate-700">{l.descripcion}</span>
@@ -250,7 +250,7 @@ const ComprobantesManuales = ({ empresaId, rango }) => {
                           <span className="text-right font-mono tabular-nums text-slate-800">{Number(l.haber) > 0 ? clp(l.haber) : ''}</span>
                         </div>
                       ))}
-                      <p className="text-[11px] text-slate-400 mt-1">
+                      <p className="text-xs text-slate-400 mt-1">
                         Contabilizó {c.contabilizado_por || '—'}
                         {c.aprobado_por && c.estado === 'Aprobado' ? ` · aprobó ${c.aprobado_por}` : ''}
                         {c.estado !== 'Aprobado' ? ' · se aprueba o devuelve en Centralización' : ''}

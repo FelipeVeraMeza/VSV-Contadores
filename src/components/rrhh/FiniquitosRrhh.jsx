@@ -49,7 +49,7 @@ const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
 
     return (
         <Dialog open onOpenChange={(v) => !v && onClose()}>
-            <DialogContent className="sm:max-w-3xl bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700 max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-3xl bg-slate-50 border-[#efe8dd] text-slate-700 max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="text-2xl">Nuevo finiquito</DialogTitle>
                     <DialogDescription>Selecciona el trabajador, la causal y la fecha de término.</DialogDescription>
@@ -63,8 +63,8 @@ const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
                         <div className="grid grid-cols-2 gap-3">
                             <div><Label>Fecha de término</Label><Input type="date" value={form.fechaTermino} onChange={e => set('fechaTermino', e.target.value)} /></div>
                             <div className="flex items-end">
-                                <label className={`flex items-center gap-2 text-sm cursor-pointer rounded-lg border px-3 h-10 w-full transition ${form.dioAviso ? 'border-purple-500/40 bg-purple-500/10 text-white' : 'border-[#efe8dd] bg-white text-slate-600'}`}>
-                                    <input type="checkbox" checked={form.dioAviso} onChange={e => set('dioAviso', e.target.checked)} className="h-4 w-4 accent-purple-500 [color-scheme:light]" />
+                                <label className={`flex items-center gap-2 text-sm cursor-pointer rounded-lg border px-3 h-10 w-full transition ${form.dioAviso ? 'border-slate-900/40 bg-slate-900/10 text-white' : 'border-[#efe8dd] bg-white text-slate-600'}`}>
+                                    <input type="checkbox" checked={form.dioAviso} onChange={e => set('dioAviso', e.target.checked)} className="h-4 w-4 accent-emerald-500 [color-scheme:light]" />
                                     Dio aviso 30 días
                                 </label>
                             </div>
@@ -80,21 +80,21 @@ const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
                     </div>
 
                     <div className="bg-slate-50 rounded-xl border border-[#efe8dd] p-4">
-                        {calc ? <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-fuchsia-500" /></div>
+                        {calc ? <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-emerald-500" /></div>
                             : !prev ? <div className="h-full flex items-center justify-center text-slate-400 text-sm text-center py-12">Completa trabajador, fecha y causal para ver el cálculo.</div>
                                 : (
                                     <div className="space-y-2 text-sm">
                                         <div className="text-center border-b border-[#efe8dd] pb-2">
                                             <p className="font-bold text-slate-900">{prev.trabajador?.nombre}</p>
-                                            <p className="text-[11px] text-slate-500">{prev.anosServicio} años {prev.restoMeses} meses · {prev.causalLabel}</p>
+                                            <p className="text-xs text-slate-500">{prev.anosServicio} años {prev.restoMeses} meses · {prev.causalLabel}</p>
                                         </div>
                                         <Row label="Vacaciones proporcionales" val={prev.vacProporcional} hint={`${prev.diasVacPendientes} hábiles${prev.diasVacCorridos != null ? ` = ${prev.diasVacCorridos} corridos` : ''}`} />
                                         <Row label="Indemnización años servicio" val={prev.indemAnos} hint={prev.anosIndemnizables ? `${prev.anosIndemnizables} años` : '—'} />
                                         <Row label="Indemnización aviso previo" val={prev.indemAviso} />
                                         {prev.otrosHaberes > 0 && <Row label="Otros haberes" val={prev.otrosHaberes} />}
                                         {prev.descuentos > 0 && <Row label="Descuentos" val={-prev.descuentos} color="text-red-500" />}
-                                        <div className="flex justify-between text-lg font-black text-slate-900 bg-fuchsia-500/10 rounded-lg px-3 py-2 border border-fuchsia-500/20 mt-2">
-                                            <span>TOTAL FINIQUITO</span><span className="text-fuchsia-300">{clp(prev.total)}</span>
+                                        <div className="flex justify-between text-lg font-semibold text-slate-900 bg-emerald-500/10 rounded-lg px-3 py-2 border border-emerald-500/20 mt-2">
+                                            <span>TOTAL FINIQUITO</span><span className="text-emerald-700">{clp(prev.total)}</span>
                                         </div>
                                     </div>
                                 )}
@@ -102,7 +102,7 @@ const NuevoFiniquitoModal = ({ empresaId, onClose }) => {
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose} className="border-[#efe8dd] text-slate-700 hover:bg-slate-100">Cancelar</Button>
-                    <Button onClick={() => guardar.mutate()} disabled={!prev || guardar.isPending} className="bg-gradient-to-r from-fuchsia-500 to-purple-600 text-white">
+                    <Button onClick={() => guardar.mutate()} disabled={!prev || guardar.isPending} className="bg-emerald-600 text-white">
                         {guardar.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Calculator className="h-4 w-4 mr-2" />}Guardar finiquito
                     </Button>
                 </DialogFooter>
@@ -175,22 +175,22 @@ const DetalleModal = ({ id, onClose }) => {
 
     return (
         <Dialog open onOpenChange={(v) => !v && onClose()}>
-            <DialogContent className="sm:max-w-lg bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700">
+            <DialogContent className="sm:max-w-lg bg-slate-50 border-[#efe8dd] text-slate-700">
                 <DialogHeader><DialogTitle>Finiquito</DialogTitle></DialogHeader>
-                {isLoading || !f ? <div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-fuchsia-500" /></div> : (
+                {isLoading || !f ? <div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-emerald-500" /></div> : (
                     <div className="space-y-3 py-2 text-sm">
                         <div className="text-center border-b border-[#efe8dd] pb-3">
                             <p className="text-lg font-bold text-slate-900">{f.empleado}</p>
                             <p className="text-slate-500">{f.rut} · {f.empresa}</p>
-                            <p className="text-[11px] text-slate-400 mt-1">Término {String(f.fechaTermino || '').slice(0, 10)} · {f.causalLabel}</p>
+                            <p className="text-xs text-slate-400 mt-1">Término {String(f.fechaTermino || '').slice(0, 10)} · {f.causalLabel}</p>
                         </div>
                         <Row label="Vacaciones proporcionales" val={f.vacProporcional} hint={`${f.diasVacPendientes} días hábiles`} />
                         <Row label="Indemnización años servicio" val={f.indemAnos} />
                         <Row label="Indemnización aviso previo" val={f.indemAviso} />
                         {f.otrosHaberes > 0 && <Row label="Otros haberes" val={f.otrosHaberes} />}
                         {f.descuentos > 0 && <Row label="Descuentos" val={-f.descuentos} color="text-red-500" />}
-                        <div className="flex justify-between text-lg font-black bg-fuchsia-500/10 rounded-lg px-4 py-3 border border-fuchsia-500/20">
-                            <span>TOTAL</span><span className="text-fuchsia-300">{clp(f.total)}</span>
+                        <div className="flex justify-between text-lg font-semibold bg-emerald-500/10 rounded-lg px-4 py-3 border border-emerald-500/20">
+                            <span>TOTAL</span><span className="text-emerald-700">{clp(f.total)}</span>
                         </div>
                     </div>
                 )}
@@ -217,31 +217,31 @@ const FiniquitosRrhh = ({ empresaId }) => {
     return (
         <div className="space-y-5">
             <div className="flex justify-end">
-                <Button onClick={() => setNuevo(true)} className="bg-gradient-to-r from-fuchsia-500 to-purple-600 text-slate-900 font-semibold h-10 shadow-lg shadow-fuchsia-900/20"><Plus className="h-4 w-4 mr-2" />Nuevo finiquito</Button>
+                <Button onClick={() => setNuevo(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-10 shadow-lg"><Plus className="h-4 w-4 mr-2" />Nuevo finiquito</Button>
             </div>
 
-            {isLoading ? <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-fuchsia-500" /></div> : (
+            {isLoading ? <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-emerald-500" /></div> : (
                 <div className="rounded-2xl border border-[#efe8dd] bg-white overflow-hidden">
                     <div className="overflow-x-auto">
                         <table className="w-full">
                             <thead>
                                 <tr className="border-b border-[#efe8dd] bg-white">
-                                    <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Trabajador</th>
-                                    {consolidado && <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Empresa</th>}
-                                    <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Causal</th>
-                                    <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Término</th>
-                                    <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total</th>
-                                    <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                                    <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Trabajador</th>
+                                    {consolidado && <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Empresa</th>}
+                                    <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Causal</th>
+                                    <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Término</th>
+                                    <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Total</th>
+                                    <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/[0.06]">
                                 {filas.length ? filas.map((f, i) => (
-                                    <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25, delay: i * 0.03 }} className="hover:bg-white">
-                                        <td className="px-5 py-3.5 text-sm text-slate-900">{f.empleado}<div className="text-[10px] text-slate-400">{f.cargo}</div></td>
+                                    <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="hover:bg-white">
+                                        <td className="px-5 py-3.5 text-sm text-slate-900">{f.empleado}<div className="text-xs text-slate-400">{f.cargo}</div></td>
                                         {consolidado && <td className="px-5 py-3.5 text-sm text-slate-500 truncate max-w-[180px]">{f.empresa || '—'}</td>}
                                         <td className="px-5 py-3.5 text-xs text-slate-500 max-w-[240px]">{f.causalLabel}</td>
                                         <td className="px-5 py-3.5 text-sm text-slate-500 font-mono text-xs">{String(f.fechaTermino || '').slice(0, 10)}</td>
-                                        <td className="px-5 py-3.5 text-right text-sm text-fuchsia-300 font-bold">{clp(f.total)}</td>
+                                        <td className="px-5 py-3.5 text-right text-sm text-emerald-700 font-bold">{clp(f.total)}</td>
                                         <td className="px-5 py-3.5 text-right"><Button variant="ghost" size="sm" onClick={() => setDetalle(f.id)} className="h-8 w-8 p-0 text-blue-600 hover:bg-blue-500/10"><Eye className="h-4 w-4" /></Button></td>
                                     </motion.tr>
                                 )) : (

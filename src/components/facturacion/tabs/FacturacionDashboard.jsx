@@ -24,9 +24,9 @@ const diasDesde = (f) => Math.max(0, Math.floor((Date.now() - new Date(f).getTim
 const Tarjeta = ({ titulo, accion, onAccion, children, className = '' }) => (
     <section className={`bg-white border border-[#efe8dd] rounded-xl p-4 flex flex-col min-w-0 ${className}`}>
         <header className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">{titulo}</h3>
+            <h3 className="text-xs font-medium text-slate-500">{titulo}</h3>
             {accion && (
-                <button onClick={onAccion} className="text-[11px] text-slate-500 hover:text-slate-900 flex items-center gap-1">
+                <button onClick={onAccion} className="text-xs text-slate-500 hover:text-slate-900 flex items-center gap-1">
                     {accion} <ArrowRight size={12} />
                 </button>
             )}
@@ -37,9 +37,9 @@ const Tarjeta = ({ titulo, accion, onAccion, children, className = '' }) => (
 
 const Cifra = ({ label, valor, detalle, tono = 'text-slate-900', onClick }) => (
     <button onClick={onClick} className="text-left bg-white border border-[#efe8dd] rounded-xl px-4 py-3 hover:border-slate-300 transition-colors min-w-0">
-        <p className="text-[11px] text-slate-500 truncate">{label}</p>
+        <p className="text-xs text-slate-500 truncate">{label}</p>
         <p className={`text-xl font-semibold tabular-nums leading-tight mt-0.5 ${tono}`}>{valor}</p>
-        {detalle && <p className="text-[11px] text-slate-400 tabular-nums truncate">{detalle}</p>}
+        {detalle && <p className="text-xs text-slate-400 tabular-nums truncate">{detalle}</p>}
     </button>
 );
 
@@ -53,8 +53,8 @@ const FacturacionDashboard = () => {
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState(null);
 
-    const ir = (filtro) => navigate(`/facturacion?sub=cobros${filtro ? `&filtro=${filtro}` : ''}`);
-    const irMes = (periodo) => navigate(`/facturacion?sub=cobros&periodo=${periodo}&filtro=POR_EMITIR`);
+    const ir = (filtro) => navigate(`/facturacion?sub=cobranza${filtro ? `&filtro=${filtro}` : ''}`);
+    const irMes = (periodo) => navigate(`/facturacion?sub=cobranza&periodo=${periodo}&filtro=POR_EMITIR`);
 
     const cargar = useCallback(async () => {
         if (!user?.sessionId) return;
@@ -98,7 +98,7 @@ const FacturacionDashboard = () => {
     const listas = resumen?.facturables || 0;
     const enCero = Math.max((resumen?.porEmitir || 0) - listas - bloq, 0);
     const tramos = [
-        { n: listas, color: 'bg-[#199b4d]', texto: `${listas} listos para facturar`, monto: Math.max((resumen?.montoPorEmitir || 0) - (resumen?.montoBloqueadoMora || 0), 0) },
+        { n: listas, color: 'bg-emerald-600', texto: `${listas} listos para facturar`, monto: Math.max((resumen?.montoPorEmitir || 0) - (resumen?.montoBloqueadoMora || 0), 0) },
         { n: bloq, color: 'bg-amber-500', texto: `${bloq} bloqueados por deuda`, monto: resumen?.montoBloqueadoMora || 0, filtro: 'VENCIDOS' },
         { n: enCero, color: 'bg-slate-300', texto: `${enCero} sin precio`, monto: 0, filtro: 'POR_EMITIR' },
     ].filter(t => t.n > 0);
@@ -134,16 +134,16 @@ const FacturacionDashboard = () => {
                         <>
                             <div className="flex items-baseline justify-between gap-2">
                                 <span className="text-2xl font-semibold text-emerald-700 tabular-nums">{Math.round(avance)}%</span>
-                                <span className="text-[11px] text-slate-500">cobrado de {clp(co.emitidoBruto)} emitido</span>
+                                <span className="text-xs text-slate-500">cobrado de {clp(co.emitidoBruto)} emitido</span>
                             </div>
                             <div className="h-2 rounded-full bg-slate-100 overflow-hidden mt-2">
-                                <div className="h-full bg-[#199b4d]" style={{ width: `${avance}%` }} />
+                                <div className="h-full bg-emerald-600" style={{ width: `${avance}%` }} />
                             </div>
-                            <div className="grid grid-cols-2 gap-2 mt-3 text-[11px]">
+                            <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
                                 <p className="text-slate-500">Pagado <span className="block text-sm font-semibold text-slate-900 tabular-nums">{clp(co.pagado)}</span></p>
                                 <p className="text-slate-500">Por cobrar <span className="block text-sm font-semibold text-amber-700 tabular-nums">{clp(co.falta)}</span></p>
                             </div>
-                            <p className="text-[11px] text-slate-400 tabular-nums mt-2">neto {clp(co.neto)} · IVA {clp(co.iva)} · total {clp(co.bruto)}</p>
+                            <p className="text-xs text-slate-400 tabular-nums mt-2">neto {clp(co.neto)} · IVA {clp(co.iva)} · total {clp(co.bruto)}</p>
                         </>
                     ) : (
                         <p className="text-xs text-slate-400">Todavía no se emite nada este mes.</p>
@@ -165,13 +165,13 @@ const FacturacionDashboard = () => {
                                         </span>
                                         <span className="flex items-center gap-2">
                                             {t.monto > 0 && <span className="tabular-nums text-slate-600">{clp(t.monto)}</span>}
-                                            {t.filtro && <button onClick={() => ir(t.filtro)} className="text-[11px] text-slate-400 hover:text-slate-900 underline decoration-dotted">ver</button>}
+                                            {t.filtro && <button onClick={() => ir(t.filtro)} className="text-xs text-slate-400 hover:text-slate-900 underline decoration-dotted">ver</button>}
                                         </span>
                                     </li>
                                 ))}
                             </ul>
                             {bloq > 0 && (
-                                <p className="text-[11px] text-amber-700 mt-3 flex items-start gap-1.5">
+                                <p className="text-xs text-amber-700 mt-3 flex items-start gap-1.5">
                                     <AlertTriangle size={12} className="mt-0.5 shrink-0" />
                                     Si algún pago quedó sin registrar, ese cliente se está quedando sin facturar.
                                 </p>
@@ -188,29 +188,29 @@ const FacturacionDashboard = () => {
                 dos cosas se veía sin ir a buscarla. */}
             {control && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    <Tarjeta titulo="Correos de las facturas del mes" accion="Ir a Envío de facturas"
-                        onAccion={() => navigate('/facturacion?sub=envios')}>
+                    <Tarjeta titulo="Correos de las facturas del mes" accion="Ver en Cobranza"
+                        onAccion={() => ir('CORREO')}>
                         {control.correos.total === 0 ? (
                             <p className="text-xs text-slate-400">Todavía no hay facturas emitidas este mes.</p>
                         ) : (
                             <div className="grid grid-cols-3 gap-2">
                                 <div>
-                                    <p className="text-[11px] text-slate-500 flex items-center gap-1"><CheckCircle2 size={11} className="text-emerald-600" /> Enviados</p>
+                                    <p className="text-xs text-slate-500 flex items-center gap-1"><CheckCircle2 size={11} className="text-emerald-600" /> Enviados</p>
                                     <p className="text-xl font-semibold tabular-nums text-slate-900">{control.correos.enviados}</p>
                                 </div>
                                 <div>
-                                    <p className="text-[11px] text-slate-500">Fallidos</p>
+                                    <p className="text-xs text-slate-500">Fallidos</p>
                                     <p className={`text-xl font-semibold tabular-nums ${control.correos.fallidos > 0 ? 'text-red-600' : 'text-slate-300'}`}>{control.correos.fallidos}</p>
                                 </div>
                                 <div>
-                                    <p className="text-[11px] text-slate-500 flex items-center gap-1"><Mail size={11} /> Sin enviar</p>
+                                    <p className="text-xs text-slate-500 flex items-center gap-1"><Mail size={11} /> Sin enviar</p>
                                     <p className={`text-xl font-semibold tabular-nums ${control.correos.sinEnviar > 0 ? 'text-amber-700' : 'text-slate-300'}`}>{control.correos.sinEnviar}</p>
                                 </div>
                             </div>
                         )}
                         {(control.correos.fallidos > 0 || control.correos.sinEnviar > 0) && (
-                            <p className="text-[11px] text-amber-700 mt-2">
-                                Hay clientes que no recibieron su factura por correo. Reenvíalas desde Envío de facturas.
+                            <p className="text-xs text-amber-700 mt-2">
+                                Hay clientes que no recibieron su factura por correo. Envíalas desde Cobranza → «Correo con problema».
                             </p>
                         )}
                     </Tarjeta>
@@ -232,12 +232,12 @@ const FacturacionDashboard = () => {
                                             </span>
                                             <span className="flex items-center gap-3">
                                                 <span className="tabular-nums text-amber-700 font-semibold">{clp(m.monto)}</span>
-                                                <button onClick={() => irMes(m.periodo)} className="text-[11px] text-slate-500 hover:text-slate-900 underline decoration-dotted">revisar</button>
+                                                <button onClick={() => irMes(m.periodo)} className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted">revisar</button>
                                             </span>
                                         </li>
                                     ))}
                                 </ul>
-                                <p className="text-[11px] text-slate-500 mt-2">
+                                <p className="text-xs text-slate-500 mt-2">
                                     Nadie los facturó y no aparecen en el mes actual. Revisa si se deben cobrar o si hay que darlos de baja.
                                 </p>
                             </>
@@ -257,7 +257,7 @@ const FacturacionDashboard = () => {
                                 <li key={i} className="flex items-center justify-between gap-3 py-1.5 text-xs">
                                     <span className="truncate text-slate-800">{d.razonSocial}</span>
                                     <span className="flex items-center gap-3 shrink-0">
-                                        <span className="text-[11px] text-slate-400">
+                                        <span className="text-xs text-slate-400">
                                             {d.facturas > 1 ? `${d.facturas} facturas · ` : ''}hace {diasDesde(d.desde)} días
                                         </span>
                                         <span className="font-semibold text-red-600 tabular-nums w-20 text-right">{clp(d.falta)}</span>
@@ -266,7 +266,7 @@ const FacturacionDashboard = () => {
                             ))}
                         </ul>
                     )}
-                    {deudores.length > 8 && <p className="text-[11px] text-slate-400 mt-2">y {deudores.length - 8} más.</p>}
+                    {deudores.length > 8 && <p className="text-xs text-slate-400 mt-2">y {deudores.length - 8} más.</p>}
                 </Tarjeta>
 
                 {/* Los últimos seis meses: facturado (neto) y cuánto de eso ya se pagó. */}
@@ -283,15 +283,15 @@ const FacturacionDashboard = () => {
                                         <div key={m.periodo} className="flex-1 flex flex-col items-center gap-1 min-w-0 h-full justify-end"
                                             title={`${m.periodo}: facturado ${clp(m.facturado)} · pagado ${clp(m.pagado)} · pendiente ${clp(m.pendiente)}`}>
                                             <div className="w-full max-w-[36px] rounded-t-md bg-slate-200 relative overflow-hidden" style={{ height: `${Math.max(alto, 2)}%` }}>
-                                                <div className="absolute bottom-0 left-0 right-0 bg-[#199b4d]" style={{ height: `${pagado}%` }} />
+                                                <div className="absolute bottom-0 left-0 right-0 bg-emerald-600" style={{ height: `${pagado}%` }} />
                                             </div>
-                                            <span className="text-[10px] text-slate-500">{mesCorto(m.periodo)}</span>
+                                            <span className="text-xs text-slate-500">{mesCorto(m.periodo)}</span>
                                         </div>
                                     );
                                 })}
                             </div>
-                            <p className="text-[10px] text-slate-400 mt-2 flex items-center gap-3">
-                                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-[#199b4d]" /> pagado</span>
+                            <p className="text-xs text-slate-400 mt-2 flex items-center gap-3">
+                                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-emerald-600" /> pagado</span>
                                 <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-slate-200" /> facturado</span>
                             </p>
                         </>
@@ -302,7 +302,7 @@ const FacturacionDashboard = () => {
             {/* Tasa de cobro, proyección y quién se atrasa (27-10-2026). */}
             <IndicadoresCobranza sessionId={user?.sessionId} />
 
-            <button onClick={cargar} className="self-end text-[11px] text-slate-400 hover:text-slate-700 flex items-center gap-1">
+            <button onClick={cargar} className="self-end text-xs text-slate-400 hover:text-slate-700 flex items-center gap-1">
                 <RefreshCw size={11} className={cargando ? 'animate-spin' : ''} /> Actualizar
             </button>
         </div>

@@ -16,7 +16,7 @@ import { problemasDeClave } from '@/lib/politicaClave';
 // rechaza el cambio: dejarlo escribir solo terminaba en un error).
 const Campo = ({ icon: Icon, label, fijo, ...props }) => (
   <div>
-    <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">{label}</label>
+    <label className="block text-xs font-medium text-slate-400 mb-1.5">{label}</label>
     <div className="relative">
       <Icon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
       <input
@@ -169,29 +169,28 @@ const ProfileEditor = () => {
       className="max-w-5xl mx-auto space-y-6"
     >
       {/* HERO: avatar + identidad */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-white to-[#f4eee3] rounded-3xl border border-[#efe8dd] shadow-2xl p-6 sm:p-8">
-        <div className="absolute -top-10 -right-10 opacity-[0.04]"><ShieldCheck size={180} /></div>
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-5">
-          <div className="h-20 w-20 rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center text-white text-2xl font-black shadow-lg shadow-emerald-900/40 shrink-0">
+      <div className="relative overflow-hidden bg-white rounded-2xl border border-[#efe8dd] p-4 sm:p-6">
+        <div className="flex items-center gap-4">
+          <div className="h-14 w-14 rounded-2xl bg-emerald-600 flex items-center justify-center text-white text-lg font-semibold shrink-0">
             {iniciales}
           </div>
           <div className="min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight truncate">{formData.nombre || 'Mi Perfil'}</h1>
+            <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900 truncate">{formData.nombre || 'Mi Perfil'}</h1>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               {/* Al cliente el rol no le dice nada; su empresa sí. */}
               {esCliente ? (
                 (selectedCompany?.razonSocial || selectedCompany?.razon_social) && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-800 text-[11px] font-bold rounded-full border border-emerald-500/25">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-800 text-xs font-bold rounded-full border border-emerald-500/25">
                     <Building2 size={12} /> {selectedCompany.razonSocial || selectedCompany.razon_social}
                   </span>
                 )
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/15 text-amber-700 text-[10px] font-black uppercase tracking-widest rounded-full border border-amber-500/30">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-slate-50 text-slate-700 text-xs font-medium rounded-full border border-[#efe8dd]">
                   <BadgeCheck size={12} /> {user?.rol || 'Usuario'}
                 </span>
               )}
               {formData.email && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 text-slate-600 text-[10px] font-bold tracking-wider rounded-full border border-[#efe8dd]">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-50 text-slate-600 text-xs font-bold rounded-full border border-[#efe8dd]">
                   <Mail size={11} /> {formData.email}
                 </span>
               )}
@@ -206,35 +205,35 @@ const ProfileEditor = () => {
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* INFORMACIÓN PERSONAL */}
-        <div className="bg-slate-50/60 border border-[#efe8dd] rounded-3xl p-6 space-y-5">
-          <h2 className="text-slate-900 font-black uppercase tracking-widest text-xs flex items-center gap-2">
-            <span className="p-1.5 bg-blue-500/15 rounded-lg"><User className="h-4 w-4 text-blue-600" /></span>
-            Información Personal
+        <div className="bg-white border border-[#efe8dd] rounded-2xl p-4 sm:p-6 space-y-5">
+          <h2 className="text-slate-900 font-semibold text-sm flex items-center gap-2">
+            <User className="h-4 w-4 text-emerald-700" />
+            Información personal
           </h2>
           <div className="space-y-4">
-            <Campo icon={User} label="Nombre Completo" type="text" name="nombre" value={formData.nombre} onChange={handleChange} placeholder="Tu nombre" />
+            <Campo icon={User} label="Nombre completo" type="text" name="nombre" value={formData.nombre} onChange={handleChange} placeholder="Tu nombre" />
             <Campo icon={Mail} label="Email" type="email" name="email" value={formData.email} onChange={handleChange} placeholder="tu@email.com" fijo={esCliente} />
             <Campo icon={Fingerprint} label="RUT" type="text" name="rut" value={formData.rut} onChange={handleChange} placeholder="XX.XXX.XXX-X" fijo={esCliente} />
             {esCliente && (
-              <p className="text-[11px] text-slate-500">Tu correo y tu RUT los cambia Simple Pyme: pídelo desde <b>Mi empresa › Pedir un cambio</b>. A ese correo llega el enlace si olvidas tu clave.</p>
+              <p className="text-xs text-slate-500">Tu correo y tu RUT los cambia Simple Pyme: pídelo desde <b>Mi empresa › Pedir un cambio</b>. A ese correo llega el enlace si olvidas tu clave.</p>
             )}
           </div>
         </div>
 
         {/* SEGURIDAD */}
-        <div className="bg-slate-50/60 border border-[#efe8dd] rounded-3xl p-6 space-y-5">
+        <div className="bg-white border border-[#efe8dd] rounded-2xl p-4 sm:p-6 space-y-5">
           <div>
-            <h2 className="text-slate-900 font-black uppercase tracking-widest text-xs flex items-center gap-2">
-              <span className="p-1.5 bg-purple-500/15 rounded-lg"><Lock className="h-4 w-4 text-purple-600" /></span>
-              Cambiar Contraseña
+            <h2 className="text-slate-900 font-semibold text-sm flex items-center gap-2">
+              <Lock className="h-4 w-4 text-emerald-700" />
+              Cambiar contraseña
             </h2>
-            <p className="text-[11px] text-slate-400 mt-2 font-medium">Déjalos vacíos si no la cambias. La clave actual también se pide para cambiar tu correo o tu RUT.</p>
+            <p className="text-xs text-slate-400 mt-2 font-medium">Déjalos vacíos si no la cambias. La clave actual también se pide para cambiar tu correo o tu RUT.</p>
           </div>
 
           <div className="space-y-4">
-            {/* Contraseña Actual */}
+            {/* Contraseña actual */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Contraseña Actual</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Contraseña actual</label>
               <div className="relative">
                 <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -253,7 +252,7 @@ const ProfileEditor = () => {
 
             {/* Nueva Contraseña */}
             <div>
-              <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Nueva contraseña</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Nueva contraseña</label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
@@ -274,7 +273,7 @@ const ProfileEditor = () => {
             {/* Confirmar */}
             {formData.claveNueva && (
               <div>
-                <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Confirmar Nueva Contraseña</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Confirmar nueva contraseña</label>
                 <div className="relative">
                   <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                   <input
@@ -290,7 +289,7 @@ const ProfileEditor = () => {
                   />
                 </div>
                 {formData.claveConfirm && formData.claveConfirm !== formData.claveNueva && (
-                  <p className="text-[10px] text-red-500 font-bold mt-1.5">Las contraseñas no coinciden</p>
+                  <p className="text-xs text-red-500 font-bold mt-1.5">Las contraseñas no coinciden</p>
                 )}
               </div>
             )}
@@ -299,10 +298,10 @@ const ProfileEditor = () => {
 
         {/* AVISO + GUARDAR (ancho completo) */}
         <div className="lg:col-span-2 space-y-5">
-          <div className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border border-blue-500/20 rounded-2xl p-4 flex gap-3">
-            <ShieldCheck className="h-5 w-5 text-blue-600 flex-shrink-0 mt-0.5" />
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex gap-3">
+            <ShieldCheck className="h-5 w-5 text-emerald-700 flex-shrink-0 mt-0.5" />
             <div className="text-xs text-slate-600 leading-relaxed">
-              <p className="font-black uppercase tracking-widest text-blue-700 text-[10px] mb-0.5">Seguridad</p>
+              <p className="font-semibold text-emerald-800 text-xs mb-0.5">Seguridad</p>
               Tus datos se encriptan automáticamente en la base de datos. Nunca compartas tu contraseña con nadie.
             </div>
           </div>
@@ -310,10 +309,10 @@ const ProfileEditor = () => {
           <Button
             type="submit"
             disabled={loading}
-            className="w-full sm:w-auto sm:min-w-[220px] sm:ml-auto flex bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-black uppercase tracking-widest text-xs py-6 rounded-xl transition-all items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 disabled:opacity-60"
+            className="w-full sm:w-auto sm:min-w-[220px] sm:ml-auto flex bg-emerald-600 text-white font-semibold text-xs py-6 rounded-xl transition-all items-center justify-center gap-2 shadow-lg disabled:opacity-60"
           >
             <Save size={16} />
-            {loading ? 'Guardando...' : 'Guardar Cambios'}
+            {loading ? 'Guardando...' : 'Guardar cambios'}
           </Button>
         </div>
       </form>

@@ -27,7 +27,7 @@ import {
     X, Upload, FileSpreadsheet, Loader2, CheckCircle2, AlertTriangle,
     Play, Download,
 } from 'lucide-react';
-import { read, utils, write } from 'xlsx';
+import { cargarXlsx, xlsxYa } from '@/lib/planilla';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { crearTareaApi, listarProyectosApi, listarTareasApi, agregarComentarioApi } from '@/services/crmService';
@@ -397,6 +397,7 @@ const juntarDescripcion = (row) => {
         if (!file) return;
         setLeyendo(true); setResultado(null); setNombreArchivo(file.name);
         try {
+            const { read, utils } = await cargarXlsx();
             const data = await file.arrayBuffer();
             // `cellDates` hace que las fechas lleguen como Date y no como el
             // número de serie de Excel, que sin esto se lee como 45.000 y pico.
@@ -441,7 +442,8 @@ const juntarDescripcion = (row) => {
 
     // La plantilla de ejemplo. Es más rápido que explicar el formato por escrito,
     // y garantiza que los encabezados calcen a la primera.
-    const descargarPlantilla = () => {
+    const descargarPlantilla = async () => {
+        const { utils, write } = await cargarXlsx();
         const ejemplo = [{
             'Título': 'Ejemplo: corregir el cálculo del F29',
             'Descripción': 'Lo que hay que hacer, con el detalle que haga falta.',
@@ -472,7 +474,7 @@ const juntarDescripcion = (row) => {
 
     const cambiarHoja = (nombre) => {
         setHojaElegida(nombre);
-        setCrudo(libro ? utils.sheet_to_json(libro.Sheets[nombre], { defval: '' }) : []);
+        setCrudo(libro ? xlsxYa().utils.sheet_to_json(libro.Sheets[nombre], { defval: '' }) : []);
     };
 
     const importables = useMemo(() => filas.filter(f => f.valida), [filas]);
@@ -597,12 +599,12 @@ const juntarDescripcion = (row) => {
     return (
         <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="ventana fixed inset-0 z-[100] bg-slate-900/45 flex items-center justify-center p-4"
             onClick={onClose}
         >
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
-                className="w-full max-w-3xl bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[90vh]"
+                className="w-full max-w-3xl bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[90dvh]"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Encabezado */}
@@ -612,8 +614,8 @@ const juntarDescripcion = (row) => {
                             <FileSpreadsheet size={20} />
                         </div>
                         <div className="min-w-0">
-                            <h2 className="text-sm font-black text-slate-900 uppercase tracking-tight">Importar tareas</h2>
-                            <p className="text-[11px] text-slate-500">Desde una planilla de Excel o CSV</p>
+                            <h2 className="text-sm font-semibold text-slate-900 tracking-tight">Importar tareas</h2>
+                            <p className="text-xs text-slate-500">Desde una planilla de Excel o CSV</p>
                         </div>
                     </div>
                     <button onClick={onClose} aria-label="Cerrar"
@@ -629,7 +631,7 @@ const juntarDescripcion = (row) => {
                             ? <Loader2 size={28} className="mx-auto text-violet-600 animate-spin" />
                             : <Upload size={28} className="mx-auto text-slate-400" />}
                         <p className="text-xs text-slate-700 mt-2 font-bold">{nombreArchivo || 'Pulsa para elegir la planilla'}</p>
-                        <p className="text-[11px] text-slate-400 mt-1">
+                        <p className="text-xs text-slate-400 mt-1">
                             Columnas: <b>Título</b> (la única obligatoria), Descripción, Proyecto, Responsable, Prioridad, Estado, Vence
                         </p>
                     </div>
@@ -640,7 +642,7 @@ const juntarDescripcion = (row) => {
                     {hojas.length > 1 && !resultado && (
                         <div className="rounded-xl border border-[#efe8dd] bg-slate-50 px-4 py-3">
                             <label className="block">
-                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                <span className="text-xs font-medium text-slate-400">
                                     Hoja del libro · el archivo tiene {hojas.length}
                                 </span>
                                 <select
@@ -655,7 +657,7 @@ const juntarDescripcion = (row) => {
                                         </option>
                                     ))}
                                 </select>
-                                <span className="block text-[10px] text-slate-400 mt-1">
+                                <span className="block text-xs text-slate-400 mt-1">
                                     Se eligió sola la primera hoja con una columna de título. Cámbiala si no es esa.
                                 </span>
                             </label>
@@ -663,7 +665,7 @@ const juntarDescripcion = (row) => {
                     )}
 
                     <button onClick={descargarPlantilla}
-                        className="text-[11px] font-bold text-violet-700 hover:text-violet-900 inline-flex items-center gap-1.5">
+                        className="text-xs font-bold text-violet-700 hover:text-violet-900 inline-flex items-center gap-1.5">
                         <Download size={13} /> Descargar la plantilla de ejemplo
                     </button>
 
@@ -672,7 +674,7 @@ const juntarDescripcion = (row) => {
                     {!resultado && (
                         <div className="rounded-2xl border border-[#efe8dd] bg-white px-4 py-3.5">
                             <label className="block">
-                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                <span className="text-xs font-medium text-slate-400">
                                     Responsable de todas
                                 </span>
                                 <select
@@ -683,7 +685,7 @@ const juntarDescripcion = (row) => {
                                     <option value="">Sin asignar</option>
                                     {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
                                 </select>
-                                <span className="block text-[10px] text-slate-400 mt-1">
+                                <span className="block text-xs text-slate-400 mt-1">
                                     Si la planilla trae columna «Responsable», lo que diga cada fila manda sobre esto.
                                 </span>
                                 {/* DEJARLO EN «SIN ASIGNAR» NO ES NEUTRO, y ahí está la trampa:
@@ -692,7 +694,7 @@ const juntarDescripcion = (row) => {
                                     y Victor no vio ninguna —una tarea se ve si es tuya, y no eran
                                     suyas—. El aviso dice lo que va a pasar ANTES de que pase. */}
                                 {!responsableLote && importables.length > 0 && (
-                                    <span className="block text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
+                                    <span className="block text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
                                         Sin elegir a nadie, las {importables.length} tareas quedan <b>a tu nombre</b> y
                                         solo tú las verás. Si son de otra persona, elígela acá.
                                     </span>
@@ -713,7 +715,7 @@ const juntarDescripcion = (row) => {
                                     <span className="block text-[13px] font-bold text-slate-800">
                                         Agrupar todo bajo una tarea madre
                                     </span>
-                                    <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">
+                                    <span className="block text-xs text-slate-500 leading-relaxed mt-0.5">
                                         Las filas entran como subtareas de una sola. Quedan juntas y no llenan
                                         la lista diaria.
                                     </span>
@@ -723,7 +725,7 @@ const juntarDescripcion = (row) => {
                             {agrupar && (
                                 <div className="mt-3 space-y-2.5 pl-6">
                                     <label className="block">
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                        <span className="text-xs font-medium text-slate-400">
                                             Nombre de la tarea madre
                                         </span>
                                         <input
@@ -732,14 +734,14 @@ const juntarDescripcion = (row) => {
                                             placeholder="Ej: Tareas Victor"
                                             className="mt-1 w-full bg-white border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-violet-500"
                                         />
-                                        <span className="block text-[10px] text-slate-400 mt-1">
+                                        <span className="block text-xs text-slate-400 mt-1">
                                             Si ya existe una tarea con ese nombre, las nuevas se le cuelgan en vez
                                             de crear una segunda igual.
                                         </span>
                                     </label>
 
                                     <label className="block">
-                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                        <span className="text-xs font-medium text-slate-400">
                                             Proyecto de la madre
                                         </span>
                                         <select
@@ -750,7 +752,7 @@ const juntarDescripcion = (row) => {
                                             <option value="">Sin proyecto</option>
                                             {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                                         </select>
-                                        <span className="block text-[10px] text-slate-400 mt-1">
+                                        <span className="block text-xs text-slate-400 mt-1">
                                             Las subtareas <b>heredan el proyecto de su madre</b>: eligiéndolo acá una
                                             vez, quedan todas dentro y el equipo las ve. Sin proyecto, solo las ve
                                             quien las crea.
@@ -758,7 +760,7 @@ const juntarDescripcion = (row) => {
                                     </label>
 
                                     {/* La contra, dicha antes y no después. */}
-                                    <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
+                                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 leading-relaxed">
                                         <b>Ojo:</b> las subtareas no aparecen sueltas en la lista de Tareas —se ven
                                         dentro de la madre o en la vista <b>Árbol</b>— y el avance del proyecto solo
                                         cuenta tareas madre, así que estas suman como <b>una</b>.
@@ -771,10 +773,10 @@ const juntarDescripcion = (row) => {
                     {/* Avisos de las filas con algo raro */}
                     {conAvisos.length > 0 && !resultado && (
                         <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-                            <p className="text-[11px] font-bold text-amber-800 flex items-center gap-1.5 mb-1">
+                            <p className="text-xs font-bold text-amber-800 flex items-center gap-1.5 mb-1">
                                 <AlertTriangle size={13} /> {conAvisos.length} fila{conAvisos.length !== 1 ? 's' : ''} con algo que revisar
                             </p>
-                            <ul className="text-[11px] text-amber-800/90 space-y-0.5 max-h-24 overflow-y-auto">
+                            <ul className="text-xs text-amber-800/90 space-y-0.5 max-h-24 overflow-y-auto">
                                 {conAvisos.slice(0, 8).map(f => (
                                     <li key={f.fila}>Fila {f.fila}: {f.avisos.join(' · ')}</li>
                                 ))}
@@ -786,7 +788,7 @@ const juntarDescripcion = (row) => {
                     {/* La previa: qué va a entrar exactamente */}
                     {filas.length > 0 && !resultado && (
                         <div>
-                            <p className="text-[11px] font-bold text-slate-700 mb-2">
+                            <p className="text-xs font-bold text-slate-700 mb-2">
                                 {importables.length} de {filas.length} se van a crear
                                 {filas.length !== importables.length && <span className="text-slate-400"> · las demás no tienen título</span>}
                             </p>
@@ -795,30 +797,30 @@ const juntarDescripcion = (row) => {
                                     <thead className="bg-slate-50">
                                         <tr className="text-left">
                                             {['#', 'Título', 'Proyecto', 'Responsable', 'Prioridad', 'Estado'].map(h => (
-                                                <th key={h} className="px-3 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest whitespace-nowrap border-b border-[#efe8dd]">{h}</th>
+                                                <th key={h} className="px-3 py-2 text-xs font-medium text-slate-400 whitespace-nowrap border-b border-[#efe8dd]">{h}</th>
                                             ))}
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {filas.slice(0, 40).map(f => (
                                             <tr key={f.fila} className={`border-b border-[#f5f0e8] last:border-0 ${f.valida ? '' : 'opacity-40'}`}>
-                                                <td className="px-3 py-1.5 text-[10px] text-slate-400 tabular-nums">{f.fila}</td>
-                                                <td className="px-3 py-1.5 text-[11px] font-bold text-slate-800 max-w-[18rem] truncate">{f.titulo || '—'}</td>
-                                                <td className="px-3 py-1.5 text-[11px] text-slate-500 whitespace-nowrap">
+                                                <td className="px-3 py-1.5 text-xs text-slate-400 tabular-nums">{f.fila}</td>
+                                                <td className="px-3 py-1.5 text-xs font-bold text-slate-800 max-w-[18rem] truncate">{f.titulo || '—'}</td>
+                                                <td className="px-3 py-1.5 text-xs text-slate-500 whitespace-nowrap">
                                                     {f.proyectoNombre || <span className="text-slate-300 italic">sin proyecto</span>}
                                                 </td>
-                                                <td className="px-3 py-1.5 text-[11px] text-slate-500 whitespace-nowrap">
+                                                <td className="px-3 py-1.5 text-xs text-slate-500 whitespace-nowrap">
                                                     {f.responsableNombre || <span className="text-slate-300 italic">sin asignar</span>}
                                                 </td>
-                                                <td className="px-3 py-1.5 text-[11px] text-slate-500">{f.prioridad}</td>
-                                                <td className="px-3 py-1.5 text-[11px] text-slate-500">{f.estado}</td>
+                                                <td className="px-3 py-1.5 text-xs text-slate-500">{f.prioridad}</td>
+                                                <td className="px-3 py-1.5 text-xs text-slate-500">{f.estado}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
                             {filas.length > 40 && (
-                                <p className="text-[10px] text-slate-400 mt-1.5">Se muestran las primeras 40; se importan las {importables.length}.</p>
+                                <p className="text-xs text-slate-400 mt-1.5">Se muestran las primeras 40; se importan las {importables.length}.</p>
                             )}
                         </div>
                     )}
@@ -829,7 +831,7 @@ const juntarDescripcion = (row) => {
                             <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
                                 <div className="h-full bg-violet-600 transition-all" style={{ width: `${avance}%` }} />
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-1.5 tabular-nums">{avance}%</p>
+                            <p className="text-xs text-slate-500 mt-1.5 tabular-nums">{avance}%</p>
                         </div>
                     )}
 
@@ -844,7 +846,7 @@ const juntarDescripcion = (row) => {
                                         {resultado.comentados > 0 && <> con <b>{resultado.comentados}</b> comentarios</>}.
                                     </p>
                                     {resultado.madre && (
-                                        <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                                             Colgando de <b>«{resultado.madre.titulo}»</b>
                                             {resultado.madre.reusada
                                                 ? ', que ya existía y se reutilizó.'
@@ -857,15 +859,15 @@ const juntarDescripcion = (row) => {
                             </div>
                             {resultado.comentariosPerdidos?.length > 0 && (
                                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-                                    <p className="text-[11px] font-bold text-amber-800 mb-1 flex items-center gap-1.5">
+                                    <p className="text-xs font-bold text-amber-800 mb-1 flex items-center gap-1.5">
                                         <AlertTriangle size={13} />
                                         {resultado.comentariosPerdidos.length} comentario{resultado.comentariosPerdidos.length !== 1 ? 's' : ''} no se pudo guardar
                                     </p>
-                                    <p className="text-[10px] text-amber-800/80 mb-1.5 leading-relaxed">
+                                    <p className="text-xs text-amber-800/80 mb-1.5 leading-relaxed">
                                         Las tareas sí quedaron creadas. Estos comentarios hay que agregarlos a mano
                                         desde la tarea, o volver a importar solo esas filas.
                                     </p>
-                                    <ul className="text-[11px] text-amber-800/90 space-y-0.5 max-h-28 overflow-y-auto">
+                                    <ul className="text-xs text-amber-800/90 space-y-0.5 max-h-28 overflow-y-auto">
                                         {resultado.comentariosPerdidos.slice(0, 10).map((c, i) => (
                                             <li key={i}>Fila {c.fila} «{c.titulo}»: {c.texto}…</li>
                                         ))}
@@ -878,10 +880,10 @@ const juntarDescripcion = (row) => {
 
                             {resultado.errores.length > 0 && (
                                 <div className="rounded-xl border border-red-200 bg-red-50/70 px-4 py-3">
-                                    <p className="text-[11px] font-bold text-red-700 mb-1">
+                                    <p className="text-xs font-bold text-red-700 mb-1">
                                         {resultado.errores.length} no se pudo crear:
                                     </p>
-                                    <ul className="text-[11px] text-red-700/90 space-y-0.5 max-h-32 overflow-y-auto">
+                                    <ul className="text-xs text-red-700/90 space-y-0.5 max-h-32 overflow-y-auto">
                                         {resultado.errores.map((e, i) => (
                                             <li key={i}>Fila {e.fila} «{e.titulo}»: {e.motivo}</li>
                                         ))}

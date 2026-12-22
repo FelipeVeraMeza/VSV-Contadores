@@ -33,7 +33,7 @@ const fecha = (f) => f ? new Date(f).toLocaleDateString('es-CL') : null;
 const ESTADO = {
     pendiente:   { txt: 'Pendiente',   c: 'text-slate-600 bg-slate-100 border-slate-200' },
     en_proceso:  { txt: 'En proceso',  c: 'text-sky-700 bg-sky-50 border-sky-200' },
-    en_revision: { txt: 'En revisión', c: 'text-violet-700 bg-violet-50 border-violet-200' },
+    en_revision: { txt: 'En revisión', c: 'text-sky-700 bg-sky-50 border-sky-200' },
     completada:  { txt: 'Hecha',       c: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
     cancelada:   { txt: 'Cancelada',   c: 'text-slate-400 bg-slate-50 border-slate-200' },
 };
@@ -65,12 +65,12 @@ const TareasDelCliente = ({ empresaId, limite = 8 }) => {
     useEffect(() => { cargar(); }, [cargar]);
 
     if (cargando) return (
-        <div className="flex items-center gap-2 text-[11px] text-slate-400 py-2">
+        <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
             <Loader2 size={12} className="animate-spin" /> Cargando tareas…
         </div>
     );
     if (error) return (
-        <p className="text-[11px] text-amber-700 flex items-center gap-1.5 py-2">
+        <p className="text-xs text-amber-700 flex items-center gap-1.5 py-2">
             <AlertTriangle size={12} /> {error}
         </p>
     );
@@ -80,7 +80,7 @@ const TareasDelCliente = ({ empresaId, limite = 8 }) => {
     // Sin tareas no se calla: se dice que se pueden vincular. Si no, parece que
     // la sección estuviera rota, que es justo lo que pasaba antes.
     if (!tareas.length) return (
-        <p className="text-[11px] text-slate-400 py-2">
+        <p className="text-xs text-slate-400 py-2">
             No hay tareas asociadas a este cliente. Se vinculan al crear la tarea,
             eligiendo la empresa.
         </p>
@@ -105,37 +105,37 @@ const TareasDelCliente = ({ empresaId, limite = 8 }) => {
                          className={`flex items-center gap-2.5 bg-white border rounded-lg px-2.5 py-1.5 ${
                             t.vencida ? 'border-red-200' : 'border-[#efe8dd]'}`}>
                         {cerrada
-                            ? <CheckCircle2 size={12} className="text-emerald-400 shrink-0" />
-                            : <Layers size={12} className={t.vencida ? 'text-red-400 shrink-0' : 'text-slate-300 shrink-0'} />}
+                            ? <CheckCircle2 size={12} className="text-emerald-700 shrink-0" />
+                            : <Layers size={12} className={t.vencida ? 'text-red-700 shrink-0' : 'text-slate-300 shrink-0'} />}
 
                         <span className="min-w-0 flex-1">
                             <span className="flex items-center gap-1.5 flex-wrap">
-                                <span className={`text-[11px] font-bold truncate ${
+                                <span className={`text-xs font-bold truncate ${
                                     cerrada ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
                                     {t.titulo}
                                 </span>
-                                <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${e.c}`}>
+                                <span className={`text-xs font-medium px-1.5 py-0.5 rounded border ${e.c}`}>
                                     {e.txt}
                                 </span>
                                 {!cerrada && PRIORIDAD[t.prioridad] && (
-                                    <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${PRIORIDAD[t.prioridad]}`}>
+                                    <span className={`text-xs font-medium px-1.5 py-0.5 rounded border ${PRIORIDAD[t.prioridad]}`}>
                                         {t.prioridad}
                                     </span>
                                 )}
                             </span>
                             <span className="flex items-center gap-2 mt-0.5 flex-wrap">
                                 {venceTxt && (
-                                    <span className={`text-[11.5px] ${t.vencida ? 'text-red-600 font-bold' : 'text-slate-400'}`}>
+                                    <span className={`text-xs ${t.vencida ? 'text-red-600 font-bold' : 'text-slate-400'}`}>
                                         {t.vencida ? 'Venció' : 'Vence'} {venceTxt}
                                     </span>
                                 )}
                                 {t.responsable && (
-                                    <span className="text-[11.5px] text-slate-400 flex items-center gap-0.5">
+                                    <span className="text-xs text-slate-400 flex items-center gap-0.5">
                                         <User size={8} /> {t.responsable}
                                     </span>
                                 )}
                                 {t.subtareasAbiertas > 0 && (
-                                    <span className="text-[11.5px] text-sky-700">
+                                    <span className="text-xs text-sky-700">
                                         {t.subtareasAbiertas === 1
                                             ? '1 subtarea abierta'
                                             : `${t.subtareasAbiertas} subtareas abiertas`}
@@ -150,7 +150,7 @@ const TareasDelCliente = ({ empresaId, limite = 8 }) => {
             {/* «3 de 12»: el listado viene limitado y sin esto uno creería que
                 el cliente tiene solo las que se ven. */}
             {datos.total > tareas.length && (
-                <p className="text-[11.5px] text-slate-400 px-1 pt-1">
+                <p className="text-xs text-slate-400 px-1 pt-1">
                     Se muestran {tareas.length} de {datos.total} · {datos.abiertas} abiertas
                 </p>
             )}

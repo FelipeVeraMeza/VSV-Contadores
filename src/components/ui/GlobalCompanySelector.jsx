@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Building2, ChevronDown, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Building2, ChevronDown, CheckCircle2, Layers, AlertTriangle, Search, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth.jsx';
 import { useBunkerData } from '../crm/crmData';
 import { useEmpresasLista } from '@/hooks/useEmpresasLista';
@@ -106,6 +107,14 @@ const GlobalCompanySelector = () => {
         }
     };
 
+    // Las pantallas que necesitan una empresa traen su propio botón «Elegir
+    // empresa»: abre esta misma lista sin que haya que buscarla arriba.
+    React.useEffect(() => {
+        const abrir = () => setIsOpen(true);
+        window.addEventListener('octopus:elegir-empresa', abrir);
+        return () => window.removeEventListener('octopus:elegir-empresa', abrir);
+    }, []);
+
     // Se apaga solo. `selectedCompany?.id` en las dependencias: sin eso, elegir
     // otra empresa mientras el destello sigue encendido no lo reiniciaba.
     React.useEffect(() => {
@@ -133,92 +142,119 @@ const GlobalCompanySelector = () => {
         return (
             <div className="flex items-center gap-2 bg-white border border-[#e5ddd0] text-slate-700 text-xs font-bold px-3 sm:px-4 py-2 rounded-xl min-w-0 max-w-[180px] sm:max-w-xs lg:max-w-sm"
                 title={unicaDelCliente.nombre}>
-                <Building2 size={14} className="text-[#199b4d] flex-shrink-0" aria-hidden="true" />
+                <Building2 size={14} className="text-emerald-600 flex-shrink-0" aria-hidden="true" />
                 <span className="truncate">{unicaDelCliente.nombre}</span>
             </div>
         );
     }
 
+    // LA LISTA, UNA SOLA PARA LOS DOS TAMAÑOS (22-12-2026). En el computador cae
+    // bajo el botón; en el teléfono sube desde abajo, con filas de 48 px y el
+    // nombre completo: en 288 px flotando arriba se cortaban casi todos.
+    const lista = (movil) => (
+        <>
+            <div className={movil ? 'px-4 pb-2' : 'p-2'}>
+                <div className="relative">
+                    <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                        autoFocus={!movil}
+                        type="search"
+                        aria-label="Buscar empresa por nombre o RUT"
+                        placeholder="Buscar por nombre o RUT..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Escape') { setIsOpen(false); setSearch(''); }
+                            if (e.key === 'Enter' && q && filtered.length) elegirEmpresa(filtered[0]);
+                        }}
+                        className={`w-full rounded-lg border border-[#e5ddd0] bg-white pl-9 pr-2 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none ${movil ? 'h-11 text-base' : 'h-9 text-[13px]'}`}
+                    />
+                </div>
+            </div>
+            <div className={`overflow-y-auto overscroll-contain custom-scrollbar ${movil ? 'min-h-0 flex-1 px-2 pb-2' : 'max-h-[min(24rem,60vh)]'}`}>
+                {/* Vista consolidada: TODAS las empresas de la organización.
+                    Es una vista, no una empresa — por eso va aparte y rotulada como tal. */}
+                {/* Al cliente no: el consolidado mezcla sus empresas y
+                    los módulos que usa piden una concreta. */}
+                {user?.rol !== 'Cliente' && !q && <button
+                    onClick={elegirConsolidado}
+                    className={`mb-1 flex w-full items-center justify-between gap-2 rounded-lg border-b border-[#efe8dd] px-3 text-left font-medium text-slate-700 hover:bg-slate-100 ${movil ? 'h-12 text-[15px]' : 'h-9 text-[13px]'}`}
+                >
+                    <span className="flex items-center gap-2"><Layers size={15} className="text-slate-400" />{LABEL_CONSOLIDADO}</span>
+                    {!selectedCompany && <CheckCircle2 size={15} className="text-emerald-600" />}
+                </button>}
+
+                {error && (
+                    <div className="m-1 flex gap-2 rounded-lg bg-amber-50 px-3 py-3 text-xs text-amber-800">
+                        <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+                        <span>No se pudo cargar la lista de empresas. Revisa tu conexión e inténtalo de nuevo.</span>
+                    </div>
+                )}
+                {isLoading && !error && <div className="px-3 py-4 text-[13px] text-slate-400">Cargando empresas…</div>}
+                {!isLoading && !error && filtered.length === 0 && <div className="px-3 py-4 text-[13px] text-slate-400">Ninguna empresa calza con «{search.trim()}».</div>}
+
+                {filtered.map(o => (
+                    <button
+                        key={o.id}
+                        onClick={() => elegirEmpresa(o)}
+                        aria-current={selectedCompany?.id === o.id ? 'true' : undefined}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 text-left hover:bg-slate-100 ${movil ? 'min-h-[48px] py-1.5 text-[15px]' : 'min-h-[34px] text-[13px]'} ${o.esPrincipal ? 'font-semibold text-emerald-700' : 'text-slate-700'} ${selectedCompany?.id === o.id ? 'bg-emerald-50' : ''}`}
+                        style={{ contentVisibility: 'auto', containIntrinsicSize: movil ? 'auto 48px' : 'auto 34px' }}
+                    >
+                        <span className={movil ? 'line-clamp-2' : 'truncate'} title={o.nombre}>{o.nombre}</span>
+                        <span className="flex flex-shrink-0 items-center gap-1.5">
+                            {o.esPrincipal && <span className="text-xs font-medium text-emerald-700">Principal</span>}
+                            {selectedCompany?.id === o.id && <CheckCircle2 size={15} className="text-emerald-600" />}
+                        </span>
+                    </button>
+                ))}
+            </div>
+        </>
+    );
+    const cerrar = () => { setIsOpen(false); setSearch(''); };
+    const esTelefono = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches;
+
     return (
         <div className="relative">
             <button
+                type="button"
+                aria-haspopup="listbox" aria-expanded={isOpen}
+                title={etiquetaBoton}
                 onClick={() => setIsOpen(!isOpen)}
                 // El ancho era fijo (w-64 = 256px). En un teléfono de 375px, sumado
                 // al botón de menú, la campana y el resto del encabezado, empujaba
                 // la barra fuera de la pantalla y dejaba TODA la aplicación con
                 // scroll horizontal. Ahora se encoge hasta 140px y crece si hay sitio.
-                className={`flex items-center gap-2 bg-white border text-slate-700 text-xs font-black uppercase px-3 sm:px-4 py-2 rounded-xl hover:bg-slate-50 transition-all min-w-0 w-[140px] sm:w-56 lg:w-64 shadow-sm ${
-                    !selectedCompany ? 'border-dashed border-[#199b4d]' : 'border-[#e5ddd0]'} ${
+                className={`flex items-center gap-2 bg-white border text-slate-800 text-[13.5px] font-medium px-3 h-10 rounded-lg hover:bg-slate-50 transition-colors min-w-0 w-full md:w-64 lg:w-80 ${
+                    !selectedCompany ? 'border-[#e5ddd0]' : 'border-emerald-300 bg-emerald-50/50'} ${
                     recienCambiada ? 'ring-2 ring-[#199b4d] ring-offset-1 border-[#199b4d]' : ''}`}
             >
                 {selectedCompany
-                    ? <Building2 size={14} className="text-[#199b4d]" />
-                    : <Layers size={14} className="text-slate-400" />}
+                    ? <Building2 size={14} className="text-emerald-600" />
+                    : <Layers size={16} className="flex-shrink-0 text-slate-400" />}
                 <span className="truncate flex-1 text-left">{etiquetaBoton}</span>
-                <ChevronDown size={14} />
+                <ChevronDown size={16} className={`flex-shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
             </button>
 
-            {isOpen && (
+            {isOpen && (esTelefono ? createPortal(
+                <div className="fixed inset-0 z-[95] flex items-end bg-black/40" onClick={cerrar}>
+                    <div role="dialog" aria-label="Elegir empresa" className="pie-seguro flex h-[85dvh] w-full flex-col rounded-t-2xl bg-white" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between py-1.5 pl-5 pr-2">
+                            <h2 className="text-[17px] font-semibold text-slate-900">Elige una empresa</h2>
+                            <button type="button" aria-label="Cerrar" onClick={cerrar} className="flex h-11 w-11 items-center justify-center text-slate-500"><X size={20} /></button>
+                        </div>
+                        {lista(true)}
+                    </div>
+                </div>,
+                document.body,
+            ) : (
                 <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
-                    {/* `w-72` fijo se salía por el borde en pantallas angostas.
-                        Con `max-w-[calc(100vw-2rem)]` nunca pasa del ancho visible. */}
-                    <div className="absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white border border-[#e5ddd0] rounded-xl shadow-xl shadow-black/[0.08] p-2 z-50">
-                        <div className="p-2">
-                            <input
-                                autoFocus
-                                placeholder="Buscar por nombre o RUT..."
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                className="w-full bg-white border border-[#e5ddd0] rounded-lg p-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#199b4d]"
-                            />
-                        </div>
-
-                        <div className="max-h-60 overflow-y-auto custom-scrollbar">
-                            {/* Vista consolidada: TODAS las empresas de la organización.
-                                Es una vista, no una empresa — por eso va aparte y rotulada como tal. */}
-                            {/* Al cliente no: el consolidado mezcla sus empresas y
-                                los módulos que usa piden una concreta. */}
-                            {user?.rol !== 'Cliente' && <button
-                                onClick={elegirConsolidado}
-                                className="w-full text-left px-4 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg border-b border-[#efe8dd] font-bold uppercase tracking-widest flex items-center justify-between gap-2"
-                            >
-                                <span className="flex items-center gap-2"><Layers size={12} />{LABEL_CONSOLIDADO}</span>
-                                {!selectedCompany && <CheckCircle2 size={12} className="text-[#199b4d]" />}
-                            </button>}
-
-                            {error && (
-                                <div className="px-4 py-4 text-[11px] text-amber-700 bg-amber-50 rounded-lg m-1 flex gap-2">
-                                    <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
-                                    <span>No se pudo cargar la lista de empresas. Reinicia el backend e inténtalo de nuevo.</span>
-                                </div>
-                            )}
-
-                            {isLoading && !error && (
-                                <div className="px-4 py-4 text-xs text-slate-400">Cargando empresas…</div>
-                            )}
-
-                            {!isLoading && !error && filtered.length === 0 && (
-                                <div className="px-4 py-4 text-xs text-slate-400">Sin resultados</div>
-                            )}
-
-                            {filtered.map(o => (
-                                <button
-                                    key={o.id}
-                                    onClick={() => elegirEmpresa(o)}
-                                    className={`w-full text-left px-4 py-2 text-xs rounded-lg flex items-center justify-between gap-2 hover:bg-slate-100 ${o.esPrincipal ? 'text-[#199b4d] font-bold border-b border-[#efe8dd]' : 'text-slate-700'}`}
-                                >
-                                    <span className="truncate">{o.nombre}</span>
-                                    <span className="flex items-center gap-1.5 flex-shrink-0">
-                                        {o.esPrincipal && <span className="text-[9px] uppercase tracking-widest text-[#199b4d]">Principal</span>}
-                                        {selectedCompany?.id === o.id && <CheckCircle2 size={12} className="text-[#199b4d]" />}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
+                    <div className="fixed inset-0 z-40" onClick={cerrar} />
+                    <div className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[#e5ddd0] bg-white p-1.5 shadow-xl shadow-black/[0.08]">
+                        {lista(false)}
                     </div>
                 </>
-            )}
+            ))}
         </div>
     );
 };

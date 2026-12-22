@@ -211,12 +211,12 @@ function PasoContrato({ s, token, setS, corregir }) {
       {msg.t && <div className="mt-3"><Aviso tono={msg.tono}>{msg.t}</Aviso></div>}
       <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
         {puedeLeerse(s) ? <LecturaContrato s={s} />
-          : url ? <iframe title="Vista previa del contrato" src={url} className="h-[60vh] w-full border-0 bg-white" />
+          : url ? <iframe title="Vista previa del contrato" src={url} className="h-[60dvh] w-full border-0 bg-white" />
             : <div className="flex h-40 items-center justify-center"><Loader2 className="animate-spin text-slate-400" /></div>}
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
-        {blob && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#188a3e] hover:underline"><ExternalLink size={14} /> Abrir el PDF</a>}
-        {blob && <a href={url} download={nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelCliente(d) })} className="inline-flex items-center gap-1 text-[#188a3e] hover:underline"><FileText size={14} /> Descargar</a>}
+        {blob && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#15803f] hover:underline"><ExternalLink size={14} /> Abrir el PDF</a>}
+        {blob && <a href={url} download={nombreArchivoContrato({ codigo: s.codigo, cliente: nombreDelCliente(d) })} className="inline-flex items-center gap-1 text-[#15803f] hover:underline"><FileText size={14} /> Descargar</a>}
       </div>
       <dl className="mt-4 grid gap-x-4 gap-y-1 rounded-xl bg-slate-50 p-4 text-[13px] sm:grid-cols-2">
         <div><dt className="text-slate-500">{d.tipoCliente === 'persona' ? 'Nombre' : 'Razón social'}</dt><dd className="font-medium">{d.razonSocial}</dd></div>
@@ -260,13 +260,13 @@ function PasoFirma({ s, token }) {
   ];
   return (
     <Tarjeta>
-      <ShieldCheck className="h-10 w-10 text-[#1fa34a]" />
+      <ShieldCheck className="h-10 w-10 text-[#15803f]" />
       <h1 className="mt-3 text-[20px] font-bold">Ahora, la firma</h1>
       <p className="mt-1 text-[14px] text-slate-600">Firmas electrónicamente en MiGrup. La firma está incluida en el precio y nunca te pediremos claves.</p>
       <ol className="mt-5 space-y-3">
         {lineas.map((l, i) => (
           <li key={i} className="flex gap-3">
-            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${l.hecho ? 'bg-[#1fa34a] text-white' : 'border border-slate-300 text-slate-400'}`}>{l.hecho ? '✓' : i + 1}</span>
+            <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${l.hecho ? 'bg-[#15803f] text-white' : 'border border-slate-300 text-slate-400'}`}>{l.hecho ? '✓' : i + 1}</span>
             <span><span className="block text-[14px] font-medium">{l.t}</span>{l.d && <span className="block text-[13px] text-slate-500">{l.d}</span>}</span>
           </li>
         ))}
@@ -281,7 +281,7 @@ function PasoFirma({ s, token }) {
 function PasoEntregado({ s, token }) {
   return (
     <Tarjeta>
-      <CheckCircle2 className="h-10 w-10 text-[#1fa34a]" />
+      <CheckCircle2 className="h-10 w-10 text-[#15803f]" />
       <h1 className="mt-3 text-[20px] font-bold">Tu contrato está firmado</h1>
       <p className="mt-1 text-[14px] text-slate-600">Te enviamos el contrato firmado y sus anexos a tu correo.</p>
       <dl className="mt-4 space-y-1 rounded-xl bg-slate-50 p-4 text-[14px]">

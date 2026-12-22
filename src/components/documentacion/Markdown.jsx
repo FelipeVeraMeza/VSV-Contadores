@@ -36,7 +36,7 @@ const conFormato = (texto, clave) => {
         if (p.startsWith('`') && p.endsWith('`') && p.length > 2) {
             return (
                 <code key={`${clave}-${i}`}
-                      className="font-mono text-[11px] bg-slate-100 text-slate-700 rounded px-1 py-0.5">
+                      className="font-mono text-xs bg-slate-100 text-slate-700 rounded px-1 py-0.5">
                     {p.slice(1, -1)}
                 </code>
             );
@@ -78,7 +78,7 @@ const Markdown = ({ texto }) => {
             i++;   // se salta el ``` de cierre
             bloques.push(
                 <pre key={`c${i}`}
-                     className="bg-slate-900 text-slate-100 rounded-xl p-3 my-3 overflow-x-auto text-[11px] font-mono leading-relaxed">
+                     className="bg-slate-900 text-slate-100 rounded-xl p-3 my-3 overflow-x-auto text-xs font-mono leading-relaxed">
                     {cuerpo.join('\n')}
                 </pre>
             );
@@ -97,7 +97,7 @@ const Markdown = ({ texto }) => {
                 // La tabla scrollea en su propio contenedor: si no, una tabla
                 // ancha empuja la página entera y se lee peor todo lo demás.
                 <div key={`t${i}`} className="overflow-x-auto my-3">
-                    <table className="w-full text-[11.5px] border-collapse">
+                    <table className="w-full text-xs border-collapse">
                         <thead>
                             <tr className="border-b border-[#efe8dd]">
                                 {cabecera.map((c, j) => (

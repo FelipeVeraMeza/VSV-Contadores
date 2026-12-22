@@ -68,7 +68,7 @@ const AsistenciaRrhh = ({ empresaId }) => {
     // Función (no componente) para no remontar el input y perder el foco al tipear.
     const campo = (label, k, { max, step = '1' } = {}) => (
         <div key={k}>
-            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</label>
+            <label className="text-xs font-medium text-slate-400">{label}</label>
             <Input type="number" min={0} max={max} step={step} value={form[k]} onChange={e => set(k, e.target.value)} className="bg-slate-50 border-[#efe8dd]" />
         </div>
     );
@@ -94,15 +94,15 @@ const AsistenciaRrhh = ({ empresaId }) => {
                     </div>
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
                         <div className="flex-1">
-                            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Observación</label>
+                            <label className="text-xs font-medium text-slate-400">Observación</label>
                             <Input value={form.obs} onChange={e => set('obs', e.target.value)} placeholder="Detalle…" className="bg-slate-50 border-[#efe8dd]" />
                         </div>
-                        <Button onClick={() => guardar.mutate()} disabled={guardar.isPending} className="bg-gradient-to-r from-purple-500 to-violet-600 hover:from-purple-600 hover:to-violet-700 text-slate-900 font-semibold h-10">
+                        <Button onClick={() => guardar.mutate()} disabled={guardar.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-10">
                             {guardar.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar período
                         </Button>
                     </div>
                     <div className="flex items-start gap-2.5 text-xs text-slate-500 bg-white border border-[#efe8dd] rounded-xl p-3">
-                        <Info className="h-4 w-4 flex-shrink-0 mt-0.5 text-purple-600/70" />
+                        <Info className="h-4 w-4 flex-shrink-0 mt-0.5 text-emerald-600/70" />
                         <span>Registro de control. No modifica la liquidación automáticamente (los días de la liquidación se ajustan con <b>Licencias Médicas</b> y las horas extra con <b>Novedades del período</b>).</span>
                     </div>
                 </div>
@@ -111,25 +111,25 @@ const AsistenciaRrhh = ({ empresaId }) => {
             {/* Registro */}
             <div className="rounded-2xl border border-[#efe8dd] bg-white overflow-hidden">
                 {isLoading ? (
-                    <div className="flex items-center justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-purple-500" /></div>
+                    <div className="flex items-center justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-emerald-500" /></div>
                 ) : lista.length ? (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
+                        <table className="tarjetas w-full text-sm">
                             <thead>
                                 <tr className="border-b border-[#efe8dd] bg-white text-slate-400">
-                                    {!trabajadorId && <th className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-wider">Trabajador</th>}
-                                    <th className="px-5 py-3 text-left text-[10px] font-semibold uppercase tracking-wider">Período</th>
-                                    <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Días trab.</th>
-                                    <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Ausente</th>
-                                    <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Atrasos</th>
-                                    <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">H. extra</th>
-                                    <th className="px-5 py-3 text-right text-[10px] font-semibold uppercase tracking-wider">Acción</th>
+                                    {!trabajadorId && <th className="px-5 py-3 text-left text-xs font-semibold">Trabajador</th>}
+                                    <th className="px-5 py-3 text-left text-xs font-semibold">Período</th>
+                                    <th className="px-5 py-3 text-right text-xs font-semibold">Días trab.</th>
+                                    <th className="px-5 py-3 text-right text-xs font-semibold">Ausente</th>
+                                    <th className="px-5 py-3 text-right text-xs font-semibold">Atrasos</th>
+                                    <th className="px-5 py-3 text-right text-xs font-semibold">H. extra</th>
+                                    <th className="px-5 py-3 text-right text-xs font-semibold">Acción</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/[0.06]">
                                 {lista.map((a, i) => (
-                                    <motion.tr key={a.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, delay: i * 0.02 }} className="group hover:bg-white">
-                                        {!trabajadorId && <td className="px-5 py-3 text-slate-700 font-medium">{a.empleado}{a.empresa ? <span className="block text-[11px] text-slate-400">{a.empresa}</span> : null}</td>}
+                                    <motion.tr key={a.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="group hover:bg-white">
+                                        {!trabajadorId && <td className="px-5 py-3 text-slate-700 font-medium">{a.empleado}{a.empresa ? <span className="block text-xs text-slate-400">{a.empresa}</span> : null}</td>}
                                         <td className="px-5 py-3 text-slate-500">{periodoTexto(a.periodo)}</td>
                                         <td className="px-5 py-3 text-right text-slate-700">{a.diasTrabajados}</td>
                                         <td className="px-5 py-3 text-right text-slate-500">{a.diasAusente}</td>
@@ -145,7 +145,7 @@ const AsistenciaRrhh = ({ empresaId }) => {
                     </div>
                 ) : (
                     <div className="flex flex-col items-center text-slate-400 py-20">
-                        <div className="w-14 h-14 rounded-2xl bg-white border border-[#efe8dd] flex items-center justify-center mb-4"><Clock className="h-6 w-6 text-purple-600/60" /></div>
+                        <div className="w-14 h-14 rounded-2xl bg-white border border-[#efe8dd] flex items-center justify-center mb-4"><Clock className="h-6 w-6 text-emerald-600/60" /></div>
                         <h3 className="text-base font-semibold text-slate-900">{trabajadorId ? 'Sin registros de este trabajador' : `Sin asistencia en ${periodoTexto(periodo)}`}</h3>
                         <p className="text-sm mt-1">{trabajadorId ? 'Completa el formulario y guarda.' : 'Elige un trabajador para registrar su asistencia.'}</p>
                     </div>

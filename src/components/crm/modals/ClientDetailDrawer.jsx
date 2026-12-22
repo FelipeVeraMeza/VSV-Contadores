@@ -680,7 +680,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: 'tween', duration: 0.2 }}
-            className="pointer-events-auto w-full max-w-3xl max-h-[88vh] bg-white border border-[#e8e2d6] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+            className="pointer-events-auto w-full max-w-3xl max-h-[88dvh] bg-white border border-[#e8e2d6] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
         >
             {/* ================================================================
                 CABECERA (16-12-2026)
@@ -730,7 +730,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 {telParaLink.length >= 8 && (
                                     <>
                                         <a href={`https://wa.me/${telParaLink}`} target="_blank" rel="noreferrer" title="WhatsApp" className={BOTON_CHICO}>
-                                            <MessageSquare size={13} className="text-[#199b4d]" /> WhatsApp
+                                            <MessageSquare size={13} className="text-emerald-600" /> WhatsApp
                                         </a>
                                         <a href={`tel:+${telParaLink}`} title="Llamar" className={BOTON_CHICO}>
                                             <Phone size={13} className="text-slate-400" /> Llamar
@@ -771,7 +771,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         title={isSelected
                             ? 'El resto del sistema ya está trabajando con esta empresa'
                             : 'Contabilidad, facturación y bancos pasarán a trabajar con esta empresa'}
-                        className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors ${isSelected ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-[#199b4d] hover:bg-[#147f3f] text-white shadow-sm'}`}
+                        className={`flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors ${isSelected ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-emerald-600 hover:bg-[#126535] text-white shadow-sm'}`}
                     >
                         {isSelected ? (
                             <><CheckCircle2 size={14} /> Trabajando con esta</>
@@ -798,11 +798,9 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             <button onClick={() => navigate('/bancos')} className={BOTON_ATAJO}>
                                 <Landmark size={14} /> Bancos
                             </button>
-                            <button onClick={() => navigate('/facturacion?sub=cobros')} title="Ver el cobro del mes de este cliente" className={BOTON_ATAJO}>
-                                <DollarSign size={14} /> Cobro del mes
-                            </button>
-                            <button onClick={() => navigate('/facturacion?sub=envios')} title="Ver los correos que se le enviaron" className={BOTON_ATAJO}>
-                                <Send size={14} /> Correos
+                            {/* Llega con el cliente ya buscado: antes abría la lista de todos. */}
+                            <button onClick={() => navigate(`/facturacion?sub=cobranza&q=${encodeURIComponent(client?.razonSocial || client?.razon_social || '')}`)} title="Ver los cobros y los correos de este cliente" className={BOTON_ATAJO}>
+                                <DollarSign size={14} /> Cobranza
                             </button>
                             {/* Antes iba a /tareas?sub=todas: la lista COMPLETA, sin
                                 filtrar por el cliente que uno tiene abierto. */}
@@ -828,7 +826,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 {/* RECORDATORIOS / ALERTAS */}
                 {recordatorios.length > 0 && (
                     <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-2 flex items-center gap-2">
+                        <h3 className="text-xs font-medium text-slate-500 mb-2 flex items-center gap-2">
                             <Bell size={13} /> Recordatorios ({recordatorios.length})
                         </h3>
                         <div className="flex flex-wrap gap-1.5">
@@ -844,11 +842,11 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 {/* 0. ESTADO Y CLASIFICACIÓN */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
                     <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] flex items-center gap-2">
+                        <h3 className="text-xs font-medium text-slate-500 flex items-center gap-2">
                             <CheckCircle2 size={14} /> Estado y Clasificación
                         </h3>
                         {!isEditing && (
-                            <button onClick={() => setIsEditing(true)} className="text-[12.5px] font-medium text-[#199b4d] hover:text-[#147f3f] flex items-center gap-1">
+                            <button onClick={() => setIsEditing(true)} className="text-[12.5px] font-medium text-emerald-600 hover:text-[#147f3f] flex items-center gap-1">
                                 <Edit size={11} /> Editar
                             </button>
                         )}
@@ -860,9 +858,9 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     ciclo de cobro. Editarlo a mano era lo que hacía que
                                     la ficha dijera una cosa y la lista mostrara otra. */}
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium text-slate-500">Estado de Pago</span>
+                                    <span className="text-xs font-medium text-slate-500">Estado de Pago</span>
                                     <span className={`${PILDORA} ${tonoPildora(pagoServicio === 'AL DIA' ? 'ok' : pagoServicio === 'NO PAGADO' ? 'error' : 'neutro')}`}>{pagoServicio}</span>
-                                    <span className="text-[11.5px] text-slate-400 leading-snug">Sale del ciclo de cobro. Se cambia registrando el pago, no acá.</span>
+                                    <span className="text-xs text-slate-400 leading-snug">Sale del ciclo de cobro. Se cambia registrando el pago, no acá.</span>
                                 </div>
                                 {/* Parte del estado QUE SE VE (con su mes), no del texto crudo:
                                     un «DECLARADO» de agosto en octubre se ve pendiente, y
@@ -872,22 +870,22 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     onChange={(e) => { setF29Tocado(true); handleInputChange(e); }}
                                     options={conActual(OPCIONES_F29, f29Tocado ? formData.estadoFormulario : estadoF29)} />
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium text-slate-500">Score (automático)</span>
+                                    <span className="text-xs font-medium text-slate-500">Score (automático)</span>
                                     <span className="text-[12px] text-slate-400">Se recalcula según los estados</span>
                                 </div>
                             </>
                         ) : (
                             <>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium text-slate-500">Estado de Pago</span>
+                                    <span className="text-xs font-medium text-slate-500">Estado de Pago</span>
                                     <span className={`${PILDORA} ${tonoPildora((pagoServicio === 'PAGADO' || pagoServicio === 'AL DIA') ? 'ok' : pagoServicio === 'NO PAGADO' ? 'error' : 'neutro')}`}>{pagoServicio}</span>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium text-slate-500">Estado F29</span>
+                                    <span className="text-xs font-medium text-slate-500">Estado F29</span>
                                     <span className={`${PILDORA} ${tonoPildora((estadoF29 === 'DECLARADO' || estadoF29 === 'NO DECLARAR') ? 'ok' : 'aviso')}`}>{mesF29}: {estadoF29}</span>
                                 </div>
                                 <div className="flex flex-col gap-1.5">
-                                    <span className="text-[11px] font-medium text-slate-500">Score</span>
+                                    <span className="text-xs font-medium text-slate-500">Score</span>
                                     <span className={`${PILDORA} ${tonoPildora(score >= 80 ? 'ok' : score >= 50 ? 'aviso' : 'error')}`}>Score {score}</span>
                                 </div>
                             </>
@@ -896,7 +894,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                     {/* Estado del servicio: Activo / De baja (controla en qué pestaña aparece) */}
                     <div className="mt-3 pt-3 border-t border-[#efe8dd] flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-medium text-slate-500">Estado del servicio</span>
+                        <span className="text-xs font-medium text-slate-500">Estado del servicio</span>
                         {isEditing ? (
                             <div className="flex bg-[#efebe3] p-0.5 rounded-lg">
                                 <button type="button" onClick={() => setFormData(prev => ({ ...prev, activo: true }))} className={`px-3 h-7 rounded-md text-[12.5px] font-medium transition-colors ${formData.activo !== false ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}>Activo</button>
@@ -919,7 +917,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 {/* PLAN Y SERVICIOS CONTRATADOS */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
                     <div className="flex items-center justify-between mb-3">
-                        <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] flex items-center gap-2">
+                        <h3 className="text-xs font-medium text-slate-500 flex items-center gap-2">
                             <Layers size={14} /> Plan y Servicios
                         </h3>
                         {planHistorial.length > 0 && (
@@ -935,7 +933,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     {/* Plan actual + selector */}
                     <div className="flex flex-wrap items-end gap-2 mb-2">
                         <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
-                            <span className="text-[11px] font-medium text-slate-500">Plan actual</span>
+                            <span className="text-xs font-medium text-slate-500">Plan actual</span>
                             <select
                                 value={selectedPlanId}
                                 onChange={(e) => setSelectedPlanId(e.target.value)}
@@ -959,7 +957,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         <Button
                             onClick={() => setConfirmPlan(true)}
                             disabled={isSavingPlan || !selectedPlanId || selectedPlanId === formData.planId}
-                            className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium"
+                            className="bg-emerald-600 hover:bg-[#126535] text-white rounded-lg px-3.5 h-9 text-[13px] font-medium"
                         >
                             Cambiar
                         </Button>
@@ -981,7 +979,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                         <Button onClick={() => setConfirmPlan(false)} disabled={isSavingPlan} className="flex-1 bg-white border border-[#e8e2d6] hover:bg-slate-50 text-slate-700 rounded-lg h-8 text-[12.5px] font-medium">
                                             Cancelar
                                         </Button>
-                                        <Button onClick={handleCambiarPlan} disabled={isSavingPlan} className="flex-1 bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg h-8 text-[12.5px] font-medium">
+                                        <Button onClick={handleCambiarPlan} disabled={isSavingPlan} className="flex-1 bg-emerald-600 hover:bg-[#126535] text-white rounded-lg h-8 text-[12.5px] font-medium">
                                             {isSavingPlan ? 'Cambiando…' : 'Sí, cambiar'}
                                         </Button>
                                     </div>
@@ -993,8 +991,8 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     {precioSeleccionado && (
                         <div className="bg-[#faf8f4] border border-[#efe8dd] rounded-lg p-3 mb-2">
                             <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-medium text-slate-500">Valor del plan</span>
-                                <span className="text-[11.5px] text-slate-400">
+                                <span className="text-xs font-medium text-slate-500">Valor del plan</span>
+                                <span className="text-xs text-slate-400">
                                     {precioSeleccionado.fijo ? 'Precio fijo' : `Facturación: ${fmt(facturacionMensual)}`}
                                 </span>
                             </div>
@@ -1036,7 +1034,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     </AnimatePresence>
 
                     {/* Servicios contratados (activos) */}
-                    <span className="text-[11px] font-medium text-slate-500">Servicios contratados</span>
+                    <span className="text-xs font-medium text-slate-500">Servicios contratados</span>
                     <div className="flex flex-col gap-1.5 mt-2 mb-3">
                         {serviciosActivos.length > 0 ? serviciosActivos.map(s => (
                             editandoServicio === s.id ? (
@@ -1063,7 +1061,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                 </div>
                                 <div className="flex gap-1.5">
                                     <button onClick={() => guardarServicio(s)} disabled={guardandoServicio}
-                                        className="flex items-center gap-1 text-[12px] font-medium text-white bg-[#199b4d] hover:bg-[#147f3f] disabled:opacity-40 px-2.5 h-7 rounded-md transition-colors">
+                                        className="flex items-center gap-1 text-[12px] font-medium text-white bg-emerald-600 hover:bg-[#126535] disabled:opacity-40 px-2.5 h-7 rounded-md transition-colors">
                                         {guardandoServicio ? <Loader2 size={10} className="animate-spin" /> : <Check size={10} />} Guardar
                                     </button>
                                     <button onClick={() => setEditandoServicio(null)}
@@ -1076,7 +1074,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             <div key={s.id} className="flex items-center justify-between gap-2 bg-white border border-[#ebe5da] rounded-lg px-3 py-2">
                                 <div className="flex flex-col min-w-0">
                                     <span className="text-[13px] font-medium text-slate-800 truncate">{s.nombre}</span>
-                                    <span className="text-[11.5px] text-slate-400">
+                                    <span className="text-xs text-slate-400">
                                         {etiquetaPeriodicidad(s.periodicidad)}
                                         {s.primeraFacturacion ? ` · 1ª fact. ${aFechaTexto(s.primeraFacturacion)}` : (s.fechaInicio ? ` · desde ${s.fechaInicio}` : '')}
                                     </span>
@@ -1101,18 +1099,18 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     {/* Servicios suspendidos (con opción de reactivar) */}
                     {serviciosSuspendidos.length > 0 && (
                         <div className="mb-3">
-                            <span className="text-[11px] font-medium text-slate-500">Suspendidos</span>
+                            <span className="text-xs font-medium text-slate-500">Suspendidos</span>
                             <div className="flex flex-col gap-1.5 mt-2">
                                 {serviciosSuspendidos.map(s => (
                                     <div key={s.id} className="flex items-center justify-between gap-2 bg-[#faf8f4] border border-[#ebe5da] rounded-lg px-3 py-2">
                                         <div className="flex flex-col min-w-0">
                                             <span className="text-[13px] text-slate-400 line-through truncate">{s.nombre}</span>
-                                            {s.fechaTermino && <span className="text-[11.5px] text-slate-400">Baja: {s.fechaTermino}</span>}
+                                            {s.fechaTermino && <span className="text-xs text-slate-400">Baja: {s.fechaTermino}</span>}
                                         </div>
                                         <button
                                             onClick={() => handleReactivarServicio(s)}
                                             title="Reactivar servicio"
-                                            className="flex items-center gap-1 text-[12px] font-medium text-[#199b4d] hover:text-[#147f3f] px-2 h-7 rounded-md hover:bg-emerald-50 transition-colors shrink-0"
+                                            className="flex items-center gap-1 text-[12px] font-medium text-emerald-600 hover:text-[#147f3f] px-2 h-7 rounded-md hover:bg-emerald-50 transition-colors shrink-0"
                                         >
                                             <RotateCcw size={10} /> Reactivar
                                         </button>
@@ -1170,7 +1168,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             <Button
                                 onClick={handleAddServicio}
                                 disabled={isSavingServicio || !newServicioId}
-                                className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-9 flex items-center gap-1 text-[13px] font-medium"
+                                className="bg-emerald-600 hover:bg-[#126535] text-white rounded-lg px-3.5 h-9 flex items-center gap-1 text-[13px] font-medium"
                             >
                                 <Plus size={14} /> Agregar
                             </Button>
@@ -1205,18 +1203,18 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     {/* Sugerido (matriz) vs. configurado (servicios) */}
                     {sugeridoVsCobrado && (
                         <div className="mt-2 bg-[#faf8f4] border border-[#efe8dd] rounded-lg p-3">
-                            <span className="text-[11px] font-medium text-slate-500">Sugerido vs. configurado</span>
+                            <span className="text-xs font-medium text-slate-500">Sugerido vs. configurado</span>
                             <div className="flex items-center justify-between mt-1.5 text-[13px]">
                                 <div className="flex flex-col">
-                                    <span className="text-slate-400 text-[11.5px]">Sugerido (plan/tramo)</span>
+                                    <span className="text-slate-400 text-xs">Sugerido (plan/tramo)</span>
                                     <span className="font-semibold text-slate-900 tabular-nums">{fmt(sugeridoVsCobrado.sugerido)}</span>
                                 </div>
                                 <div className="flex flex-col text-center">
-                                    <span className="text-slate-400 text-[11.5px]">Cobrado (honorario)</span>
+                                    <span className="text-slate-400 text-xs">Cobrado (honorario)</span>
                                     <span className="font-semibold text-slate-900 tabular-nums">{fmt(sugeridoVsCobrado.cobrado)}</span>
                                 </div>
                                 <div className="flex flex-col text-right">
-                                    <span className="text-slate-400 text-[11.5px]">Diferencia</span>
+                                    <span className="text-slate-400 text-xs">Diferencia</span>
                                     <span className={`font-semibold tabular-nums ${sugeridoVsCobrado.dif < 0 ? 'text-red-700' : sugeridoVsCobrado.dif > 0 ? 'text-emerald-700' : 'text-slate-500'}`}>
                                         {sugeridoVsCobrado.dif > 0 ? '+' : ''}{fmt(sugeridoVsCobrado.dif)}
                                     </span>
@@ -1231,7 +1229,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* 3. OPERACIÓN MENSUAL (FINANZAS) */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <DollarSign size={14} /> Operación Mensual (F29)
                     </h3>
                     <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
@@ -1252,7 +1250,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         Acá van las últimas de verdad, con su fecha, su estado,
                         quién las pagó y si quedaron anuladas por nota de crédito. */}
                     <div className="mt-3 pt-3 border-t border-[#efe8dd]">
-                        <span className="text-[11px] font-medium text-slate-500 block mb-1.5">
+                        <span className="text-xs font-medium text-slate-500 block mb-1.5">
                             Últimas facturas
                         </span>
                         <UltimasFacturas empresaId={client?.id} limite={3} />
@@ -1268,7 +1266,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     tareas, pero no se veía desde acá: por eso de 661 tareas
                     ninguna tenía empresa asignada. */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <Layers size={14} /> Tareas de este cliente
                     </h3>
                     <TareasDelCliente empresaId={client?.id} limite={8} />
@@ -1276,7 +1274,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* 1. INFO GENERAL */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <User size={14} /> Contacto y Representante
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -1299,7 +1297,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         Va aparte del representante legal justamente para que no se
                         confundan: los dos son "el contacto", pero de lados opuestos. */}
                     <div className="mt-3 pt-3 border-t border-[#efe8dd] flex items-center gap-2">
-                        <span className="text-[11px] font-medium text-slate-500">Responsable del servicio</span>
+                        <span className="text-xs font-medium text-slate-500">Responsable del servicio</span>
                         {client.responsableNombre ? (
                             <span className="text-[13px] font-medium text-slate-800">
                                 {client.responsableNombre}
@@ -1313,7 +1311,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         uno: con uno solo ya está arriba y repetirlo sobra. */}
                     {Array.isArray(client.representantes) && client.representantes.length > 1 && (
                         <div className="mt-3 pt-3 border-t border-[#efe8dd]">
-                            <span className="text-[11px] font-medium text-slate-500">
+                            <span className="text-xs font-medium text-slate-500">
                                 Otros representantes legales ({client.representantes.length - 1})
                             </span>
                             <div className="mt-1.5 space-y-1">
@@ -1347,7 +1345,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     ante el SII y de quien el robot toma el RUT para entrar al
                     portal. Acá van las personas con las que uno trata. */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <Users size={14} /> Personas de la empresa
                     </h3>
                     <ContactosEmpresa empresaId={client?.id} />
@@ -1355,7 +1353,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* DIRECCIÓN */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <Landmark size={14} /> Dirección (Casa Matriz)
                     </h3>
                     <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1364,7 +1362,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                         <EditableField label="Ciudad" name="ciudad" value={isEditing ? formData.ciudad : ciudad} isEditing={isEditing} onChange={handleInputChange} />
                         {isEditing && (
                             <div className="col-span-2 lg:col-span-3">
-                                <p className="text-[11px] font-medium text-slate-500 mb-1.5">Logo del cliente</p>
+                                <p className="text-xs font-medium text-slate-500 mb-1.5">Logo del cliente</p>
                                 <LogoUploader
                                     value={formData.logo || formData.logo_url || ''}
                                     onChange={(dataUri) => setFormData(prev => ({ ...prev, logo: dataUri }))}
@@ -1377,7 +1375,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* 2. CREDENCIALES */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <Key size={14} /> Accesos y Credenciales
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -1392,7 +1390,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* 4. RENTA ANUAL */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <FileSpreadsheet size={14} /> Renta Anual (AT 2026)
                     </h3>
                     <div className="grid grid-cols-2 gap-3 mb-3">
@@ -1407,7 +1405,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
 
                 {/* 5. DIRECCIÓN DEL TRABAJO (DT) */}
                 <div className="bg-white border border-[#ebe5da] rounded-xl p-4">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.07em] mb-3 flex items-center gap-2">
+                    <h3 className="text-xs font-medium text-slate-500 mb-3 flex items-center gap-2">
                         <Briefcase size={14} /> Dirección del Trabajo (DT)
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
@@ -1415,11 +1413,11 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             se veían como alarma sin haber nada pendiente. Ahora
                             la cifra se pinta solo cuando hay algo. */}
                         <div className="bg-[#faf8f4] border border-[#efe8dd] px-3 py-2.5 rounded-lg">
-                            <span className="block text-[11px] font-medium text-slate-500 mb-1">Trámites atrasados</span>
+                            <span className="block text-xs font-medium text-slate-500 mb-1">Trámites atrasados</span>
                             <span className={`text-[20px] font-semibold tabular-nums ${Number(dtAtrasados) > 0 ? 'text-red-700' : 'text-slate-900'}`}>{dtAtrasados}</span>
                         </div>
                         <div className="bg-[#faf8f4] border border-[#efe8dd] px-3 py-2.5 rounded-lg">
-                            <span className="block text-[11px] font-medium text-slate-500 mb-1">Pendientes de firma</span>
+                            <span className="block text-xs font-medium text-slate-500 mb-1">Pendientes de firma</span>
                             <span className={`text-[20px] font-semibold tabular-nums ${Number(dtPendientesFirma) > 0 ? 'text-amber-700' : 'text-slate-900'}`}>{dtPendientesFirma}</span>
                         </div>
                     </div>
@@ -1439,7 +1437,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             onClick={() => setBitacoraTab('ticket')}
                             className={`flex-1 flex items-center justify-center gap-1.5 px-3 h-8 rounded-md text-[12.5px] font-medium transition-colors ${bitacoraTab === 'ticket' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
                         >
-                            <Ticket size={13} /> Tickets {ticketsAbiertos > 0 && <span className="bg-red-50 text-red-700 text-[11.5px] px-1.5 rounded-full tabular-nums">{ticketsAbiertos}</span>}
+                            <Ticket size={13} /> Tickets {ticketsAbiertos > 0 && <span className="bg-red-50 text-red-700 text-xs px-1.5 rounded-full tabular-nums">{ticketsAbiertos}</span>}
                         </button>
                     </div>
 
@@ -1453,7 +1451,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                             className="flex-1 bg-white border border-[#e5ddd0] rounded-lg px-3 py-2 text-[13px] text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/15 transition-colors placeholder:text-slate-400"
                             onKeyDown={(e) => e.key === 'Enter' && addNote()}
                         />
-                        <Button onClick={addNote} disabled={isSavingNote || !newNote.trim()} className="bg-[#199b4d] hover:bg-[#147f3f] text-white rounded-lg px-3.5 h-auto" aria-label="Guardar en la bitácora">
+                        <Button onClick={addNote} disabled={isSavingNote || !newNote.trim()} className="bg-emerald-600 hover:bg-[#126535] text-white rounded-lg px-3.5 h-auto" aria-label="Guardar en la bitácora">
                             <Send size={16} />
                         </Button>
                     </div>
@@ -1507,16 +1505,16 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     <div className="flex items-center justify-between gap-2 mb-1">
                                         <div className="flex items-center gap-1.5 text-slate-400 min-w-0">
                                             <Clock size={10} className="shrink-0" />
-                                            <span className="text-[11.5px] tabular-nums truncate">{nota.fecha}</span>
-                                            {nota.autor && <span className="text-[11.5px] text-slate-400 truncate">· {nota.autor}</span>}
-                                            {nota.editado && <span className="text-[11.5px] text-slate-400">· editado</span>}
+                                            <span className="text-xs tabular-nums truncate">{nota.fecha}</span>
+                                            {nota.autor && <span className="text-xs text-slate-400 truncate">· {nota.autor}</span>}
+                                            {nota.editado && <span className="text-xs text-slate-400">· editado</span>}
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
                                             {nota.tipo === 'ticket' && (
                                                 <button
                                                     onClick={() => handleToggleTicket(nota)}
                                                     title={nota.resuelto ? 'Reabrir ticket' : 'Marcar como resuelto'}
-                                                    className={`flex items-center gap-1 text-[11.5px] font-medium px-1.5 py-0.5 rounded-md transition-colors ${nota.resuelto ? 'text-emerald-800 bg-emerald-50' : 'text-amber-800 bg-amber-50 hover:bg-amber-100'}`}
+                                                    className={`flex items-center gap-1 text-xs font-medium px-1.5 py-0.5 rounded-md transition-colors ${nota.resuelto ? 'text-emerald-800 bg-emerald-50' : 'text-amber-800 bg-amber-50 hover:bg-amber-100'}`}
                                                 >
                                                     {nota.resuelto ? <><CheckCircle2 size={10} /> Resuelto</> : <><RotateCcw size={10} /> Abierto</>}
                                                 </button>
@@ -1539,17 +1537,17 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                     {nota.tipo === 'ticket' && (nota.prioridad || nota.responsable || nota.fechaVencimiento) && (
                                         <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                             {nota.prioridad && (
-                                                <span className={`flex items-center gap-1 text-[11.5px] font-medium px-1.5 py-0.5 rounded-md ${nota.prioridad === 'Alta' ? 'text-red-700 bg-red-50' : nota.prioridad === 'Media' ? 'text-amber-800 bg-amber-50' : 'text-slate-600 bg-slate-100'}`}>
+                                                <span className={`flex items-center gap-1 text-xs font-medium px-1.5 py-0.5 rounded-md ${nota.prioridad === 'Alta' ? 'text-red-700 bg-red-50' : nota.prioridad === 'Media' ? 'text-amber-800 bg-amber-50' : 'text-slate-600 bg-slate-100'}`}>
                                                     <Flag size={9} /> {nota.prioridad}
                                                 </span>
                                             )}
                                             {nota.responsable && (
-                                                <span className="flex items-center gap-1 text-[11.5px] text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
+                                                <span className="flex items-center gap-1 text-xs text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
                                                     <User size={9} /> {nota.responsable}
                                                 </span>
                                             )}
                                             {nota.fechaVencimiento && (
-                                                <span className="flex items-center gap-1 text-[11.5px] text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
+                                                <span className="flex items-center gap-1 text-xs text-slate-600 px-1.5 py-0.5 rounded-md bg-slate-100">
                                                     <CalendarClock size={9} /> {nota.fechaVencimiento}
                                                 </span>
                                             )}
@@ -1566,7 +1564,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                                                 autoFocus
                                                 className="flex-1 bg-white border border-[#199b4d]/50 rounded-lg px-2 py-1.5 text-[13px] text-slate-900 outline-none"
                                             />
-                                            <button onClick={() => handleSaveEditNote(nota)} className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"><Save size={12} /></button>
+                                            <button onClick={() => handleSaveEditNote(nota)} className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"><Save size={12} /></button>
                                             <button onClick={() => setEditingNoteId(null)} className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-500"><X size={12} /></button>
                                         </div>
                                     ) : (
@@ -1583,7 +1581,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                 </div>
 
                 {formData.ultimaModificacion && (
-                    <p className="text-[11.5px] text-slate-400 text-center pt-1">Última modificación: {formData.ultimaModificacion}</p>
+                    <p className="text-xs text-slate-400 text-center pt-1">Última modificación: {formData.ultimaModificacion}</p>
                 )}
 
             </div>
@@ -1630,7 +1628,7 @@ const ClientDetailDrawer = ({ client, planesVigentes, onClose, onUpdateClient, o
                     <Button variant="ghost" onClick={() => { setIsEditing(false); setFormData(client); setF29Tocado(false); }} className="flex-1 text-[13px] font-medium text-slate-700 h-10 rounded-lg bg-white border border-[#e8e2d6] hover:bg-slate-50 transition-colors">
                         Cancelar
                     </Button>
-                    <Button onClick={handleSave} className="flex-1 bg-[#199b4d] hover:bg-[#147f3f] text-white text-[13px] font-medium h-10 rounded-lg flex items-center justify-center gap-2 transition-colors">
+                    <Button onClick={handleSave} className="flex-1 bg-emerald-600 hover:bg-[#126535] text-white text-[13px] font-medium h-10 rounded-lg flex items-center justify-center gap-2 transition-colors">
                         <Save size={14} /> Guardar cambios
                     </Button>
                 </div>

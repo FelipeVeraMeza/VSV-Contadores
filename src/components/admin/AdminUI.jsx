@@ -10,7 +10,7 @@ export const inputCls = 'w-full h-8 rounded-md border border-[#e5ddd0] bg-white 
 
 const btn = 'inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-xs font-medium transition-colors disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap';
 export const BTN = {
-  primario: `${btn} bg-slate-900 text-white hover:bg-slate-800`,
+  primario: `${btn} bg-emerald-600 text-white hover:bg-emerald-700`,
   guardar: `${btn} bg-emerald-600 text-white hover:bg-emerald-700`,
   secundario: `${btn} border border-[#e5ddd0] bg-white text-slate-700 hover:bg-slate-50`,
   peligro: `${btn} text-rose-700 hover:bg-rose-50`,
@@ -27,7 +27,7 @@ export function Encabezado({ titulo, subtitulo, volver, acciones }) {
           </Link>
         )}
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-slate-900">{titulo}</h1>
+          <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">{titulo}</h1>
           {subtitulo && <p className="text-xs text-slate-500">{subtitulo}</p>}
         </div>
       </div>
@@ -72,7 +72,7 @@ export function Seccion({ titulo, ayuda, children, derecha }) {
         <p className="text-xs font-semibold text-slate-700">{titulo}</p>
         {derecha}
       </div>
-      {ayuda && <p className="-mt-1 mb-2 text-[11px] text-slate-400">{ayuda}</p>}
+      {ayuda && <p className="-mt-1 mb-2 text-xs text-slate-400">{ayuda}</p>}
       {children}
     </section>
   );
@@ -82,10 +82,10 @@ export function Seccion({ titulo, ayuda, children, derecha }) {
 export function Campo({ etiqueta, obligatorio, error, ayuda, children, className = '' }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-[11px] text-slate-500">{etiqueta}{obligatorio && <span className="text-rose-600"> *</span>}</span>
+      <span className="mb-1 block text-xs text-slate-500">{etiqueta}{obligatorio && <span className="text-rose-600"> *</span>}</span>
       {children}
-      {error ? <span className="mt-0.5 block text-[11px] text-rose-600">{error}</span>
-        : ayuda ? <span className="mt-0.5 block text-[11px] text-slate-400">{ayuda}</span> : null}
+      {error ? <span className="mt-0.5 block text-xs text-rose-600">{error}</span>
+        : ayuda ? <span className="mt-0.5 block text-xs text-slate-400">{ayuda}</span> : null}
     </label>
   );
 }
@@ -100,7 +100,7 @@ export function Interruptor({ checked, onChange, etiqueta, ayuda, disabled }) {
       </button>
       <span className="min-w-0">
         <span className="block text-[13px] text-slate-800">{etiqueta}</span>
-        {ayuda && <span className="block text-[11px] text-slate-400">{ayuda}</span>}
+        {ayuda && <span className="block text-xs text-slate-400">{ayuda}</span>}
       </span>
     </label>
   );
@@ -118,9 +118,9 @@ export const Chip = ({ children, tono = 'slate' }) => {
     amber: 'bg-amber-50 text-amber-800 ring-amber-200',
     emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
     sky: 'bg-sky-50 text-sky-700 ring-sky-200',
-    violet: 'bg-violet-50 text-violet-700 ring-violet-200',
+    violet: 'bg-sky-50 text-sky-700 ring-sky-200',
   }[tono];
-  return <span className={`inline-flex items-center rounded px-1.5 py-px text-[11px] ring-1 ring-inset ${t}`}>{children}</span>;
+  return <span className={`inline-flex items-center rounded px-1.5 py-px text-xs ring-1 ring-inset ${t}`}>{children}</span>;
 };
 
 /**

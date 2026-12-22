@@ -370,9 +370,11 @@ describe('Vencimientos: qué plan tiene cada cliente y cuándo vence', () => {
     const orden = { vencido: 0, por_vencer: 1, sin_fecha: 2, vigente: 3, mensual: 4 };
     for (let i = 1; i < lista.length; i++) assert.ok(orden[lista[i - 1].estado] <= orden[lista[i].estado], `${lista[i - 1].estado} antes de ${lista[i].estado}`);
   });
-  test('Q58 C · renovar un vencido empieza HOY, no en el pasado (cláusula 7ª)', { skip: sinMigracion() }, async () => {
+  // Desde el 10-12-2026 (a1ea0c9) la renovación atrasada sigue donde terminó la
+  // anterior, para no dejar un hueco sin contrato; más de un año atrás, parte hoy.
+  test('Q58 P · renovar un vencido sigue desde el día después de su vencimiento', { skip: sinMigracion() }, async () => {
     const p = await ce.prepararDesdeEmpresa(org, emp.vencido, { hoy });
-    assert.equal(p.sugerido.inicio, hoy); assert.equal(p.sugerido.motivo, 'renovacion'); assert.equal(p.planActual.plan, 'OFICINA VIRTUAL');
+    assert.equal(p.sugerido.inicio, sumarDias(p.planActual.vence, 1)); assert.ok(p.sugerido.inicio < hoy); assert.equal(p.sugerido.motivo, 'renovacion'); assert.equal(p.planActual.plan, 'OFICINA VIRTUAL');
   });
   test('Q59 P · renovar uno por vencer empieza el día después de su vencimiento, con el mismo plazo', { skip: sinMigracion() }, async () => {
     const x = await de('porVencer');

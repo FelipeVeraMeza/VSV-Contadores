@@ -614,7 +614,8 @@ describe('Prueba de verdad en MiGrup (MIGRUP_EN_PRUEBA=1)', () => {
     assert.deepEqual(r, { ok: true, id: 'doc-prueba-43' });
     assert.equal(m.aperturas, 1); assert.equal(m.envios.length, 1);
     const e = m.envios[0];
-    assert.match(e.nombre, /^PRUEBA-\d{4}-\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
+    // Desde el 16-12-2026 el nombre es «OFV-» + cliente; la P antes del número dice que es de prueba.
+    assert.match(e.nombre, /^OFV-.+ P\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.notEqual(sha256(e.pdf), doc.sha256, 'no se envía el contrato limpio');
     const pag = await leerUltimaPagina(e.pdf);

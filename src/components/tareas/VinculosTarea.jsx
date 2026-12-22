@@ -27,8 +27,8 @@ import { toast } from '@/components/ui/use-toast';
 // Cómo se dice cada vínculo EN LA FICHA DE ESTA TAREA. Los tipos entrantes ya
 // vienen invertidos del servidor: «A bloquea a B» leído desde B es «me bloquea».
 const ETIQUETA = {
-    duplica:        { texto: 'es lo mismo que',  icono: Copy,      color: 'text-violet-600' },
-    duplicada_por:  { texto: 'es lo mismo que',  icono: Copy,      color: 'text-violet-600' },
+    duplica:        { texto: 'es lo mismo que',  icono: Copy,      color: 'text-sky-600' },
+    duplicada_por:  { texto: 'es lo mismo que',  icono: Copy,      color: 'text-sky-600' },
     bloquea:        { texto: 'bloquea a',        icono: Ban,       color: 'text-red-600' },
     bloqueada_por:  { texto: 'está bloqueada por', icono: Ban,     color: 'text-red-600' },
     relacionada:    { texto: 'tiene que ver con', icono: Link2,    color: 'text-slate-500' },
@@ -116,7 +116,7 @@ export default function VinculosTarea({ sessionId, tareaId, onCambio }) {
                         return (
                             <li key={v.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm group">
                                 <Icono size={13} className={`shrink-0 ${e.color}`} />
-                                <span className="text-[11px] text-slate-400 shrink-0 w-[104px]">{e.texto}</span>
+                                <span className="text-xs text-slate-400 shrink-0 w-[104px]">{e.texto}</span>
                                 <Flecha size={11} className="text-slate-300 shrink-0" />
 
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${ESTADO_PUNTO?.[v.tarea.estado] || 'bg-slate-300'}`} />
@@ -124,7 +124,7 @@ export default function VinculosTarea({ sessionId, tareaId, onCambio }) {
                                     {v.tarea.titulo}
                                 </span>
                                 {v.tarea.madre && (
-                                    <span className="text-[11px] text-slate-400 truncate shrink-0">
+                                    <span className="text-xs text-slate-400 truncate shrink-0">
                                         en {v.tarea.madre}
                                     </span>
                                 )}
@@ -185,7 +185,7 @@ function BuscadorDeTarea({ sessionId, excluir, onElegir }) {
                         <option key={t.valor} value={t.valor}>{t.nombre}</option>
                     ))}
                 </select>
-                <span className="text-[11px] text-slate-400 self-center">
+                <span className="text-xs text-slate-400 self-center">
                     {TIPOS_ELEGIBLES.find(t => t.valor === tipo)?.ayuda}
                 </span>
             </div>
@@ -213,7 +213,7 @@ function BuscadorDeTarea({ sessionId, excluir, onElegir }) {
                             className="w-full text-sm border border-slate-200 rounded pl-7 pr-2 py-1.5 bg-white"
                         />
                     </div>
-                    {buscando && <p className="text-[11px] text-slate-400 mt-1">Buscando…</p>}
+                    {buscando && <p className="text-xs text-slate-400 mt-1">Buscando…</p>}
                     {!!resultados.length && (
                         <ul className="mt-1 max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded bg-white">
                             {resultados.map(t => (
@@ -269,7 +269,7 @@ export function SugerenciasAlCompletar({ sugerencias, onCerrarTarea, onDescartar
                             <li key={v.id} className="flex items-center gap-2">
                                 <span className="truncate text-slate-700">{v.tarea.titulo}</span>
                                 {v.tarea.madre && (
-                                    <span className="text-[11px] text-slate-400 shrink-0">en {v.tarea.madre}</span>
+                                    <span className="text-xs text-slate-400 shrink-0">en {v.tarea.madre}</span>
                                 )}
                                 <button
                                     type="button"

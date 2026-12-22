@@ -77,7 +77,7 @@ const SelectorServicios = ({
                 className={`flex flex-wrap items-center gap-1 bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 min-h-[34px] ${disabled ? 'opacity-60' : 'cursor-text focus-within:border-emerald-500'}`}
             >
                 {elegidos.map(s => (
-                    <span key={s.id} className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                    <span key={s.id} className="flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
                         {s.nombre}
                         <button
                             type="button" disabled={disabled}
@@ -97,7 +97,7 @@ const SelectorServicios = ({
                         onFocus={() => setAbierto(true)}
                         onKeyDown={onKeyDown}
                         placeholder={elegidos.length === 0 ? placeholder : 'Agregar otro…'}
-                        className="flex-1 min-w-0 bg-transparent text-[11px] text-slate-900 outline-none placeholder:text-slate-400"
+                        className="flex-1 min-w-0 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
                     />
                 </div>
             </div>
@@ -108,14 +108,14 @@ const SelectorServicios = ({
                         <button
                             type="button" key={s.id}
                             onClick={() => { onToggle(s.id); setQuery(''); }}
-                            className="block w-full text-left px-3 py-1.5 text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-emerald-700"
+                            className="block w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-emerald-50 hover:text-emerald-700"
                         >
                             {s.nombre}
                         </button>
                     ))}
 
                     {candidatos.length === 0 && !puedeCrear && (
-                        <p className="px-3 py-2 text-[10px] text-slate-400 italic">
+                        <p className="px-3 py-2 text-xs text-slate-400 italic">
                             {servicios.length === 0
                                 ? 'El catálogo está vacío. Escribe para crear el primero.'
                                 : q ? 'Sin coincidencias.' : 'Ya están todos elegidos.'}
@@ -126,7 +126,7 @@ const SelectorServicios = ({
                     {puedeCrear && (
                         <button
                             type="button" onClick={crear} disabled={creando}
-                            className="flex items-center gap-1.5 w-full text-left px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 border-t border-[#efe8dd] mt-1 pt-2 disabled:opacity-50"
+                            className="flex items-center gap-1.5 w-full text-left px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 border-t border-[#efe8dd] mt-1 pt-2 disabled:opacity-50"
                         >
                             {creando ? <Loader2 size={11} className="animate-spin" /> : <Plus size={11} />}
                             Crear «{query.trim()}»

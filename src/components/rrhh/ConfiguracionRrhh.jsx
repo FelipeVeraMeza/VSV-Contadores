@@ -155,12 +155,12 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
         return (
             <div className="space-y-5">
                 <div className="flex items-center gap-3">
-                    <Calendar className="h-5 w-5 text-purple-600" />
+                    <Calendar className="h-5 w-5 text-emerald-600" />
                     <Label className="text-slate-700">Período</Label>
                     <Input type="month" value={periodo} onChange={e => setPeriodo(e.target.value)} className="w-44 bg-slate-50 border-[#efe8dd]" />
                 </div>
                 {paramData && !paramData.esDelPeriodo && (
-                    <div className="flex items-start gap-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-300 text-sm">
+                    <div className="flex items-start gap-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-amber-700 text-sm">
                         <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
                         <span>Este período aún no tiene indicadores propios; se muestran los del anterior como base. Ajusta y guarda para fijarlos en <b>{periodo}</b>.</span>
                     </div>
@@ -169,7 +169,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                     <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
                     <span>Estos valores alimentan el cálculo de liquidaciones. Cárgalos con los valores oficiales del período antes de aprobar sueldos.</span>
                 </div>
-                {loadingParam ? <div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-purple-500" /></div> : (
+                {loadingParam ? <div className="flex justify-center py-12"><Loader2 className="h-8 w-8 animate-spin text-emerald-500" /></div> : (
                     <Card icon={Calendar} color="text-cyan-600" titulo={`Indicadores previsionales — ${periodo}`}>
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                             {CAMPOS.map(({ k, label, step }) => (
@@ -178,7 +178,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                             ))}
                         </div>
                         <div className="flex justify-end mt-5">
-                            <Button onClick={() => guardarParametros.mutate()} disabled={guardarParametros.isPending} className="bg-gradient-to-r from-purple-500 to-violet-600 text-white">
+                            <Button onClick={() => guardarParametros.mutate()} disabled={guardarParametros.isPending} className="bg-emerald-600 text-white">
                                 {guardarParametros.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar indicadores
                             </Button>
                         </div>
@@ -190,7 +190,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
 
     if (seccion === 'afp') {
         return (
-            <Card icon={Percent} color="text-rose-400" titulo="Comisiones AFP" desc="Descuento AFP = 10% obligatorio + comisión de administración.">
+            <Card icon={Percent} color="text-rose-700" titulo="Comisiones AFP" desc="Descuento AFP = 10% obligatorio + comisión de administración.">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {(catalogos?.afp || []).map(a => (
                         <div key={a.id}><Label className="text-xs">{a.nombre}</Label>
@@ -202,7 +202,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                     ))}
                 </div>
                 <div className="flex justify-end mt-5">
-                    <Button onClick={() => guardarAfp.mutate()} disabled={guardarAfp.isPending} className="bg-gradient-to-r from-rose-500 to-pink-600 text-white">
+                    <Button onClick={() => guardarAfp.mutate()} disabled={guardarAfp.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                         {guardarAfp.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar comisiones
                     </Button>
                 </div>
@@ -212,27 +212,27 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
 
     if (seccion === 'isapres') {
         return (
-            <Card icon={HeartPulse} color="text-pink-400" titulo="Isapres" desc="Catálogo de instituciones de salud disponibles al crear un trabajador.">
+            <Card icon={HeartPulse} color="text-rose-700" titulo="Isapres" desc="Catálogo de instituciones de salud disponibles al crear un trabajador.">
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
                     {isapres.map(s => (
                         <div key={s.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-[#efe8dd] text-sm text-slate-700">
-                            <HeartPulse className="h-3.5 w-3.5 text-pink-400 flex-shrink-0" />{s.nombre}
+                            <HeartPulse className="h-3.5 w-3.5 text-rose-700 flex-shrink-0" />{s.nombre}
                         </div>
                     ))}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-4">La edición del catálogo de isapres estará disponible próximamente.</p>
+                <p className="text-xs text-slate-400 mt-4">La edición del catálogo de isapres estará disponible próximamente.</p>
             </Card>
         );
     }
 
     if (seccion === 'conceptos') {
         return (
-            <Card icon={ListChecks} color="text-violet-400" titulo="Conceptos (Haberes y Descuentos)" desc="Catálogo de conceptos con su tratamiento tributario (imponible / tributable / gratificación).">
+            <Card icon={ListChecks} color="text-emerald-700" titulo="Conceptos (Haberes y Descuentos)" desc="Catálogo de conceptos con su tratamiento tributario (imponible / tributable / gratificación).">
                 <div className="flex flex-col sm:flex-row gap-2 mb-4">
                     <div className="relative flex-1">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                         <input value={qConcepto} onChange={e => setQConcepto(e.target.value)} placeholder="Buscar por código o descripción…"
-                            className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-9 pr-4 py-2 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/40" />
+                            className="w-full bg-slate-50 border border-[#efe8dd] rounded-xl pl-9 pr-4 py-2 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
                     </div>
                     <div className="w-full sm:w-44">
                         <ThemedSelect value={natFiltro} onChange={(v) => setNatFiltro(v === '__all__' ? '' : v)} placeholder="Naturaleza"
@@ -244,19 +244,19 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                         <table className="w-full text-sm">
                             <thead className="sticky top-0">
                                 <tr className="bg-white text-slate-400">
-                                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider">Código</th>
-                                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider">Descripción</th>
-                                    <th className="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider">Naturaleza</th>
-                                    <th className="px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider">Imp.</th>
-                                    <th className="px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider">Trib.</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold">Código</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold">Descripción</th>
+                                    <th className="px-4 py-2.5 text-left text-xs font-semibold">Naturaleza</th>
+                                    <th className="px-4 py-2.5 text-center text-xs font-semibold">Imp.</th>
+                                    <th className="px-4 py-2.5 text-center text-xs font-semibold">Trib.</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/[0.06]">
                                 {conceptos.map(c => (
                                     <tr key={c.id} className="hover:bg-white">
                                         <td className="px-4 py-2 font-mono text-xs text-slate-500">{c.codigo}</td>
-                                        <td className="px-4 py-2 text-slate-700">{c.descripcion}{c.obsoleto && <span className="ml-2 text-[9px] uppercase text-amber-500/70">obsoleto</span>}</td>
-                                        <td className="px-4 py-2"><span className={`inline-flex px-2 py-0.5 text-[10px] font-semibold rounded-md ${c.naturaleza === 'DESCUENTO' ? 'bg-red-500/10 text-red-500' : 'bg-emerald-500/10 text-emerald-600'}`}>{c.naturaleza === 'DESCUENTO' ? 'Descuento' : 'Haber'}</span></td>
+                                        <td className="px-4 py-2 text-slate-700">{c.descripcion}{c.obsoleto && <span className="ml-2 text-xs text-amber-500/70">obsoleto</span>}</td>
+                                        <td className="px-4 py-2"><span className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-md ${c.naturaleza === 'DESCUENTO' ? 'bg-red-500/10 text-red-500' : 'bg-emerald-500/10 text-emerald-600'}`}>{c.naturaleza === 'DESCUENTO' ? 'Descuento' : 'Haber'}</span></td>
                                         <td className="px-4 py-2 text-center">{c.imponible ? '✓' : '—'}</td>
                                         <td className="px-4 py-2 text-center">{c.tributable ? '✓' : '—'}</td>
                                     </tr>
@@ -265,14 +265,14 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                         </table>
                     </div>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-4">La edición de flags y la creación de conceptos personalizados estarán disponibles próximamente.</p>
+                <p className="text-xs text-slate-400 mt-4">La edición de flags y la creación de conceptos personalizados estarán disponibles próximamente.</p>
             </Card>
         );
     }
 
     // Secciones por empresa: mutual, mapeo, empresa
     if (necesitaEmpresa && !empresaId) {
-        return <Card icon={Building2} color="text-indigo-400" titulo="Configuración por empresa" desc="Esta sección se configura por empresa."><PideEmpresa texto="Elige una empresa para configurar esta sección." /></Card>;
+        return <Card icon={Building2} color="text-emerald-700" titulo="Configuración por empresa" desc="Esta sección se configura por empresa."><PideEmpresa texto="Elige una empresa para configurar esta sección." /></Card>;
     }
 
     if (seccion === 'mutual') {
@@ -285,7 +285,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                         <Input type="number" step="0.01" value={cfgForm.tasaMutual ?? ''} onChange={e => setCfg('tasaMutual', e.target.value)} className="bg-slate-50 border-[#efe8dd]" /></div>
                 </div>
                 <div className="flex justify-end mt-5">
-                    <Button onClick={() => guardarConfig.mutate(['mutual', 'tasaMutual'])} disabled={guardarConfig.isPending} className="bg-gradient-to-r from-amber-500 to-orange-600 text-white">
+                    <Button onClick={() => guardarConfig.mutate(['mutual', 'tasaMutual'])} disabled={guardarConfig.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                         {guardarConfig.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar mutual
                     </Button>
                 </div>
@@ -304,7 +304,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                             options={[{ value: 'no', label: 'No aplica' }, { value: 'tope_475', label: 'Tope 4,75 IMM' }, { value: 'porcentaje', label: 'Porcentaje (25%)' }]} /></div>
                 </div>
                 <div className="flex justify-end mt-5">
-                    <Button onClick={() => guardarConfig.mutate(['moneda', 'gratificacionDefault'])} disabled={guardarConfig.isPending} className="bg-gradient-to-r from-cyan-500 to-blue-600 text-white">
+                    <Button onClick={() => guardarConfig.mutate(['moneda', 'gratificacionDefault'])} disabled={guardarConfig.isPending} className="bg-emerald-600 text-white">
                         {guardarConfig.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar configuración
                     </Button>
                 </div>
@@ -314,7 +314,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
 
     // seccion === 'mapeo'
     return (
-        <Card icon={BookCopy} color="text-indigo-400" titulo="Mapeo contable (centralización)" desc="Cuentas del plan a las que se imputa el asiento de la nómina de esta empresa.">
+        <Card icon={BookCopy} color="text-emerald-700" titulo="Mapeo contable (centralización)" desc="Cuentas del plan a las que se imputa el asiento de la nómina de esta empresa.">
             <p className="text-xs text-slate-400 mb-3">{planCuentas.length ? `${planCuentas.length} cuentas disponibles en el plan.` : 'Esta empresa no tiene plan de cuentas cargado; ingresa los códigos manualmente.'}</p>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {CUENTAS.map(({ k, label }) => (
@@ -326,7 +326,7 @@ const SeccionConfig = ({ empresaId, seccion = 'parametros' }) => {
                 ))}
             </div>
             <div className="flex justify-end mt-5">
-                <Button onClick={() => guardarConfig.mutate(CUENTAS.map(c => c.k))} disabled={guardarConfig.isPending} className="bg-gradient-to-r from-indigo-500 to-blue-600 text-white">
+                <Button onClick={() => guardarConfig.mutate(CUENTAS.map(c => c.k))} disabled={guardarConfig.isPending} className="bg-emerald-600 text-white">
                     {guardarConfig.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}Guardar cuentas
                 </Button>
             </div>
@@ -358,7 +358,7 @@ const ConfiguracionRrhh = ({ empresaId, seccion }) => {
                     const activo = tab === t.id;
                     return (
                         <button key={t.id} onClick={() => setTab(t.id)}
-                            className={`inline-flex items-center gap-2 px-3.5 h-9 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${activo ? 'bg-gradient-to-r from-purple-500 to-violet-600 text-white shadow' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                            className={`inline-flex items-center gap-2 px-3.5 h-9 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${activo ? ' bg-slate-900 text-white' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
                             <Icon className="h-4 w-4" />{t.label}
                         </button>
                     );

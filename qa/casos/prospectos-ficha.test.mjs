@@ -181,9 +181,9 @@ describe('Los cuatro pedidos siguen aplicados', () => {
 
     test('4 · el alta se llama PROSPECTO, no cliente', () => {
         const src = alta();
-        assert.ok(!/Crear Cliente/.test(src),
+        assert.ok(!/Crear cliente/i.test(src),
             'el formulario volvió a decir «Crear Cliente»: lo que crea es un prospecto ' +
             '(un cliente es una empresa con RUT, y se crea en otro formulario)');
-        assert.ok(/Crear Prospecto/.test(src), 'el formulario no dice «Crear Prospecto»');
+        assert.ok(/Crear prospecto/i.test(src), 'el formulario no dice «Crear Prospecto»');
     });
 });

@@ -18,12 +18,12 @@ function Detalle({ e, empresaId, sid, guardar, ocupado }) {
   const { data: docs = [], isLoading } = useQuery({ queryKey: ['respaldos', e.id], queryFn: () => respaldosApi(sid, empresaId, e.id) });
   return (
     <div className="grid gap-3 border-t border-slate-100 bg-slate-50 px-4 py-3 sm:grid-cols-3">
-      <label className="text-[11px] text-slate-500">Para qué fue
+      <label className="text-xs text-slate-500">Para qué fue
         <select className={CAMPO} value={f.categoria} onChange={(x) => setF({ ...f, categoria: x.target.value })}><option value="">Elige…</option>{CATEGORIAS.map((k) => <option key={k.id} value={k.id}>{k.nombre}</option>)}</select></label>
-      <label className="text-[11px] text-slate-500">A quién<input className={CAMPO} value={f.destinatario} onChange={(x) => setF({ ...f, destinatario: x.target.value })} placeholder="Nombre" /></label>
-      <label className="text-[11px] text-slate-500">Motivo<input className={CAMPO} value={f.nota} onChange={(x) => setF({ ...f, nota: x.target.value })} placeholder="Opcional" /></label>
+      <label className="text-xs text-slate-500">A quién<input className={CAMPO} value={f.destinatario} onChange={(x) => setF({ ...f, destinatario: x.target.value })} placeholder="Nombre" /></label>
+      <label className="text-xs text-slate-500">Motivo<input className={CAMPO} value={f.nota} onChange={(x) => setF({ ...f, nota: x.target.value })} placeholder="Opcional" /></label>
       <div className="sm:col-span-2">
-        <p className="text-[11px] text-slate-500">Documento por este monto</p>
+        <p className="text-xs text-slate-500">Documento por este monto</p>
         {e.respaldo && <p className="text-xs text-emerald-700"><Paperclip size={11} className="mr-1 inline" />{e.respaldo}</p>}
         {!isLoading && !docs.length && !e.respaldo && <p className="text-xs text-slate-400">No hay ninguno que calce.</p>}
         {docs.filter((d) => d.texto !== e.respaldo).map((d) => (
@@ -118,9 +118,9 @@ export default function Egresos() {
                     <span className="w-14 shrink-0 text-slate-500">{diaCorto(e.fecha)}</span>
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate ${e.destinatario ? 'font-medium text-slate-900' : 'text-slate-500'}`}>{e.destinatario || 'No se sabe a quién'}</span>
-                      <span className="block truncate text-[11px] text-slate-500">{e.categoria ? nombreCategoria(e.categoria) : e.propuesta ? `Sugerido: ${nombreCategoria(e.propuesta.categoria)}` : 'Sin clasificar'}{e.nota ? ` · ${e.nota}` : ''}{e.respaldo ? ` · ${e.respaldo}` : ''}</span>
+                      <span className="block truncate text-xs text-slate-500">{e.categoria ? nombreCategoria(e.categoria) : e.propuesta ? `Sugerido: ${nombreCategoria(e.propuesta.categoria)}` : 'Sin clasificar'}{e.nota ? ` · ${e.nota}` : ''}{e.respaldo ? ` · ${e.respaldo}` : ''}</span>
                     </span>
-                    {e.repetido && <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-800 ring-1 ring-amber-200"><AlertTriangle size={10} className="mr-0.5 inline" />¿Pago doble?</span>}
+                    {e.repetido && <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800 ring-1 ring-amber-200"><AlertTriangle size={10} className="mr-0.5 inline" />¿Pago doble?</span>}
                     <span className="shrink-0 font-medium tabular-nums text-slate-900">{clp(e.cargo)}</span>
                   </button>
                 </div>
@@ -137,8 +137,8 @@ export default function Egresos() {
                 <button className="w-full text-left" onClick={() => setFiltro(`cat:${f.categoria}`)} title={k.meses.map((m) => `${mesCorto(m)}: ${clp(f.porMes[m] || 0)}`).join(' · ')}>
                   <span className="flex justify-between gap-2 text-xs"><span className="text-slate-700">{f.nombre}</span><span className="tabular-nums text-slate-900">{clp(f.total)}</span></span>
                   <span className="mt-1 block h-1.5 rounded-r bg-emerald-600" style={{ width: `${Math.max(1, (f.total / maximo) * 100)}%` }} />
-                  <span className="mt-1 block text-[11px] text-slate-500">{k.meses.slice(-3).map((m) => `${mesCorto(m)} ${clp(f.porMes[m] || 0)}`).join(' · ')}</span>
-                  {f.fueraDeLoNormal && <span className="text-[11px] text-amber-700"><AlertTriangle size={10} className="mr-0.5 inline" />Muy por sobre lo habitual ({clp(f.promedio)})</span>}
+                  <span className="mt-1 block text-xs text-slate-500">{k.meses.slice(-3).map((m) => `${mesCorto(m)} ${clp(f.porMes[m] || 0)}`).join(' · ')}</span>
+                  {f.fueraDeLoNormal && <span className="text-xs text-amber-700"><AlertTriangle size={10} className="mr-0.5 inline" />Muy por sobre lo habitual ({clp(f.promedio)})</span>}
                 </button>
               </li>
             ))}

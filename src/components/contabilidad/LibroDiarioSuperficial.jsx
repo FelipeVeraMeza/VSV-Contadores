@@ -14,14 +14,14 @@ const LibroDiarioSuperficial = ({ asientos }) => {
   const currentData = asientos.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
   return (
-    <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden backdrop-blur-md shadow-2xl flex flex-col animate-in fade-in duration-500">
+    <div className="bg-white rounded-xl border border-[#efe8dd] overflow-hidden shadow-sm flex flex-col animate-in fade-in duration-500">
       {/* CABECERA */}
       <div className="p-4 border-b border-[#efe8dd] flex justify-between items-center bg-slate-50">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-blue-500/10 rounded-lg text-blue-600"><BookOpen size={18} /></div>
-          <h3 className="text-slate-900 font-black uppercase tracking-widest text-sm">Borrador: Libro Diario</h3>
+          <h3 className="text-slate-900 font-semibold text-sm">Borrador: Libro Diario</h3>
         </div>
-        <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20">
+        <span className="text-xs font-semibold text-emerald-600 bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20">
           Modo Superficial (No guardado en BD)
         </span>
       </div>
@@ -31,16 +31,16 @@ const LibroDiarioSuperficial = ({ asientos }) => {
           <div className="bg-slate-50 p-5 rounded-full mb-4 border border-[#efe8dd]">
             <FileWarning className="h-8 w-8 text-slate-400" />
           </div>
-          <h4 className="text-slate-900 font-black tracking-wide uppercase text-sm">Libro Diario Vacío</h4>
-          <p className="text-slate-400 text-[10px] mt-2 uppercase tracking-widest font-black max-w-md leading-relaxed">
+          <h4 className="text-slate-900 font-semibold text-sm">Libro Diario Vacío</h4>
+          <p className="text-slate-400 text-xs mt-2 font-medium max-w-md leading-relaxed">
             No se encontraron asientos contables en este búnker.
           </p>
         </div>
       ) : (
         <>
           <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left text-sm text-slate-600 min-w-[800px]">
-              <thead className="bg-slate-50 border-b border-[#efe8dd] text-[10px] uppercase tracking-widest font-black text-slate-500">
+            <table className="tarjetas w-full text-left text-sm text-slate-600 min-w-[800px]">
+              <thead className="bg-slate-50 border-b border-[#efe8dd] text-xs font-medium text-slate-500">
                 <tr>
                   <th className="px-6 py-4">Cuenta</th>
                   <th className="px-6 py-4 text-right">Debe</th>
@@ -54,7 +54,7 @@ const LibroDiarioSuperficial = ({ asientos }) => {
                   if (linea.tipo === 'header') {
                     return (
                       <tr key={`h-${globalIdx}`} className="bg-white">
-                        <td colSpan={4} className="px-6 py-3 text-xs font-black text-emerald-600 tracking-widest uppercase">{linea.glosa}</td>
+                        <td colSpan={4} className="px-6 py-3 text-xs font-semibold text-emerald-600">{linea.glosa}</td>
                       </tr>
                     );
                   }
@@ -64,16 +64,16 @@ const LibroDiarioSuperficial = ({ asientos }) => {
                     <React.Fragment key={`l-${globalIdx}`}>
                       <tr className="hover:bg-white transition-colors group">
                         <td className="px-6 py-4">
-                          <span className="text-xs text-slate-900 font-black uppercase tracking-tight">{linea.codigo}</span>
-                          {linea.descripcion && <span className="text-[10px] text-slate-400 ml-2">{linea.descripcion}</span>}
+                          <span className="text-xs text-slate-900 font-semibold tracking-tight">{linea.codigo}</span>
+                          {linea.descripcion && <span className="text-xs text-slate-400 ml-2">{linea.descripcion}</span>}
                         </td>
                         <td className="px-6 py-4 text-right font-mono font-bold text-xs text-blue-600">{linea.debe > 0 ? formatCLP(linea.debe) : ''}</td>
-                        <td className="px-6 py-4 text-right font-mono font-bold text-xs text-purple-600">{linea.haber > 0 ? formatCLP(linea.haber) : ''}</td>
+                        <td className="px-6 py-4 text-right font-mono font-bold text-xs text-emerald-600">{linea.haber > 0 ? formatCLP(linea.haber) : ''}</td>
                         <td className="px-6 py-4 text-center">
                           <button
                             onClick={() => setExpandido(abierto ? null : globalIdx)}
                             title="Ver documentos vinculados"
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                               abierto ? 'bg-blue-500/20 text-blue-700' : 'text-blue-600 hover:bg-blue-500/10'
                             }`}
                           >
@@ -90,16 +90,16 @@ const LibroDiarioSuperficial = ({ asientos }) => {
                             <td colSpan={4} className="p-0">
                               <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden bg-slate-50">
                                 <div className="px-6 py-3">
-                                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-2 flex items-center gap-1.5">
+                                  <p className="text-xs font-medium text-slate-400 mb-2 flex items-center gap-1.5">
                                     <Link2 className="h-3 w-3" /> Documentos que componen {linea.codigo} ({detalle.length})
                                   </p>
                                   <div className="max-h-60 overflow-y-auto custom-scrollbar divide-y divide-white/5">
                                     {detalle.map((d, i) => (
-                                      <div key={i} className="grid grid-cols-[80px_1fr_110px_110px] gap-2 items-center py-1.5 text-[11px]">
-                                        <span className="font-black text-slate-900 italic">#{d.folio}</span>
-                                        <span className="text-slate-600 truncate uppercase">{d.razon}</span>
+                                      <div key={i} className="grid grid-cols-[70px_1fr_1fr] [&>:nth-child(2)]:col-span-2 sm:[&>:nth-child(2)]:col-span-1 [&>:nth-child(3)]:col-start-2 sm:[&>:nth-child(3)]:col-start-auto sm:grid-cols-[80px_1fr_110px_110px] gap-2 items-center py-1.5 text-xs">
+                                        <span className="font-semibold text-slate-900">#{d.folio}</span>
+                                        <span className="text-slate-600 truncate">{d.razon}</span>
                                         <span className="text-right font-mono text-blue-600">{d.debe > 0 ? formatCLP(d.debe) : ''}</span>
-                                        <span className="text-right font-mono text-purple-600">{d.haber > 0 ? formatCLP(d.haber) : ''}</span>
+                                        <span className="text-right font-mono text-emerald-600">{d.haber > 0 ? formatCLP(d.haber) : ''}</span>
                                       </div>
                                     ))}
                                   </div>
@@ -117,14 +117,14 @@ const LibroDiarioSuperficial = ({ asientos }) => {
           </div>
 
           <div className="flex items-center justify-between px-6 py-4 bg-slate-50 border-t border-[#efe8dd]">
-            <div className="text-[10px] text-slate-400 font-black uppercase tracking-widest">
+            <div className="text-xs text-slate-400 font-medium">
               {asientos.filter(a => !a.tipo).length} líneas de centralización
             </div>
             {totalPages > 1 && (
               <div className="flex items-center gap-2">
-                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="text-[10px] font-black uppercase text-slate-500 hover:text-slate-900 disabled:opacity-30 px-2">Ant</button>
-                <span className="text-[10px] font-black text-blue-600 uppercase tracking-widest px-2">{currentPage} / {totalPages}</span>
-                <button disabled={currentPage === totalPages} onClick={() => setCurrentPage(p => p + 1)} className="text-[10px] font-black uppercase text-slate-500 hover:text-slate-900 disabled:opacity-30 px-2">Sig</button>
+                <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="text-xs font-semibold text-slate-500 hover:text-slate-900 disabled:opacity-30 px-2">Ant</button>
+                <span className="text-xs font-semibold text-blue-600 px-2">{currentPage} / {totalPages}</span>
+                <button disabled={currentPage === totalPages} onClick={() => setCurrentPage(p => p + 1)} className="text-xs font-semibold text-slate-500 hover:text-slate-900 disabled:opacity-30 px-2">Sig</button>
               </div>
             )}
           </div>

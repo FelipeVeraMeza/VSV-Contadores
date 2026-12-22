@@ -8,7 +8,7 @@ import {
 const ESTADO = {
   pendiente: 'bg-amber-50 text-amber-800 border-amber-200',
   parcial: 'bg-sky-50 text-sky-800 border-sky-200',
-  'a favor': 'bg-violet-50 text-violet-800 border-violet-200',
+  'a favor': 'bg-emerald-50 text-emerald-800 border-emerald-200',
   saldada: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
 
@@ -47,7 +47,7 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
     { nombre: 'Partidas abiertas', filas: data.partidas.map((p) => ({
       Fecha: p.fecha, Tipo: p.tipoNombre, Folio: Number(p.folio), RUT: mostrarRut(p.rut), [contraparte]: p.nombre, Total: p.total,
       'Notas de crédito': p.notas, [esCobrar ? 'Cobrado' : 'Pagado']: p.pagado, Saldo: p.saldo, Días: p.dias, Tramo: p.tramo, Estado: p.estado,
-      ...(data.esFirma && esCobrar ? { 'Sin seguimiento en Cobro del Mes': p.sinSeguimiento ? 'Sí' : '' } : {}),
+      ...(data.esFirma && esCobrar ? { 'Sin seguimiento en Cobranza': p.sinSeguimiento ? 'Sí' : '' } : {}),
     })) },
     { nombre: 'Saldos a favor', filas: data.anticipos.map((a) => ({ RUT: mostrarRut(a.rut), Nombre: a.nombre, Fecha: a.fecha, Monto: a.monto, Motivo: a.motivo })) },
   ]);
@@ -76,8 +76,8 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
               <div key={d.id} className="flex items-start gap-2">
                 <span className="mt-1 h-2.5 w-2.5 rounded-sm shrink-0" style={{ background: TONO_TRAMO[i] }} />
                 <div className="min-w-0">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">{d.label}</p>
-                  <p className="text-sm font-black text-slate-900 tabular-nums">{formatCLP(data.tramos[d.id])}</p>
+                  <p className="text-xs font-medium text-slate-500">{d.label}</p>
+                  <p className="text-sm font-semibold text-slate-900 tabular-nums">{formatCLP(data.tramos[d.id])}</p>
                 </div>
               </div>
             ))}
@@ -90,7 +90,7 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
       {data.esFirma && esCobrar && data.sinSeguimiento > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span><b>{data.sinSeguimiento} facturas abiertas no tienen fila en el Cobro del Mes.</b> Nadie las está cobrando desde ahí: pueden ser deuda real o pagos registrados por fuera. Están marcadas en «Partidas abiertas».</span>
+          <span><b>{data.sinSeguimiento} facturas abiertas no tienen fila en Cobranza.</b> Nadie las está cobrando desde ahí: pueden ser deuda real o pagos registrados por fuera. Están marcadas en «Partidas abiertas».</span>
         </div>
       )}
 
@@ -105,7 +105,7 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
           ]} />
           {vista === 'rut' && <Buscador valor={q} onChange={setQ} />}
           {vista === 'doc' && <Buscador valor={qp} onChange={setQp} />}
-          <label className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
             <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Incluir saldados
           </label>
           <BotonExcel onClick={excel} />
@@ -136,13 +136,13 @@ const AuxiliarCuentas = ({ empresaId, rango, lado }) => {
               { key: 'fecha', label: 'Emisión', fmt: formatFecha },
               { key: 'tipoNombre', label: 'Tipo' },
               { key: 'folio', label: 'Folio', align: 'right', fmt: (v) => <span className="font-mono">{v}</span> },
-              { key: 'nombre', label: contraparte, fmt: (v, p) => <span>{v}{p.sinSeguimiento && <span className="ml-1.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-200">sin seguimiento</span>}</span> },
+              { key: 'nombre', label: contraparte, fmt: (v, p) => <span>{v}{p.sinSeguimiento && <span className="ml-1.5 text-xs font-semibold px-1.5 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-200">sin seguimiento</span>}</span> },
               { key: 'total', label: 'Total', align: 'right', fmt: formatCLP, total: true },
               { key: 'notas', label: 'NC', align: 'right', fmt: (v) => (v ? formatCLP(v) : '—'), total: true },
               { key: 'pagado', label: esCobrar ? 'Cobrado' : 'Pagado', align: 'right', fmt: formatCLP, total: true },
               { key: 'saldo', label: 'Saldo', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b>, total: true },
               { key: 'dias', label: 'Días', align: 'right' },
-              { key: 'estado', label: 'Estado', align: 'center', fmt: (v) => <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${ESTADO[v] || ''}`}>{v}</span> },
+              { key: 'estado', label: 'Estado', align: 'center', fmt: (v) => <span className={`text-xs font-semibold px-2 py-0.5 rounded border ${ESTADO[v] || ''}`}>{v}</span> },
             ]} />
           </>
         )}

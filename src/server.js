@@ -68,6 +68,7 @@ import agendaPublicaRoutes from './routes/agendaPublica.routes.js';
 import ovRoutes from './routes/ov.routes.js';
 import { iniciarBarridoOficinaVirtual } from './utils/barridoOficinaVirtual.js';
 import { iniciarRecordatoriosProgramados } from './utils/recordatoriosProgramados.js';
+import { iniciarPlanCobranza } from './utils/planCobranza.js';
 import { iniciarSeguimientoProspectos } from './services/prospectos/seguimiento.js';
 import { iniciarRecordatorioReunionesCliente } from './utils/avisoReunionCliente.js';
 import { iniciarBarridoIa } from './utils/barridoIa.js';
@@ -507,6 +508,7 @@ if (!SOLO_API) {
     // Recordatorios de pago los días que cada organización eligió (27-10-2026).
     // Revisa a las 10:00, pero no manda nada a quien no los activó.
     iniciarRecordatoriosProgramados();
+    iniciarPlanCobranza();
     // Prospectos: resumen a cada ejecutivo a las 8:30 y seguimiento de propuestas (08-12-2026).
     iniciarSeguimientoProspectos();
     // El día de una reunión, a las 08:00, correo al cliente que participa (10-11-2026).

@@ -98,15 +98,15 @@ const AuxiliarHonorarios = ({ empresaId, rango }) => {
               { key: 'retencion', label: 'Retención', align: 'right', fmt: formatCLP, total: (l) => formatCLP(l.filter((b) => !b.anulada).reduce((s, b) => s + b.retencion, 0)) },
               { key: 'liquido', label: 'Líquido', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b>, total: (l) => formatCLP(l.filter((b) => !b.anulada).reduce((s, b) => s + b.liquido, 0)) },
               { key: 'fechaPago', label: 'Pago', align: 'center', fmt: (v, b) => (b.anulada ? 'anulada'
-                : v ? <span className="whitespace-nowrap">{formatFecha(v)}<span className="block text-[10px] text-slate-400">{b.medioPago || ''}</span></span>
+                : v ? <span className="whitespace-nowrap">{formatFecha(v)}<span className="block text-xs text-slate-400">{b.medioPago || ''}</span></span>
                 : <button type="button" className="text-emerald-700 font-bold underline" onClick={() => setPagando({ boleta: b, fecha: hoyChile(), medio: 'transferencia' })}>marcar pagada</button>) },
               { key: 'numeroAsiento', label: 'Asiento', align: 'center', fmt: (v, b) => (v
                 ? <span className="font-mono whitespace-nowrap">N° {v}{b.numeroAsientoPago ? ` · ${b.numeroAsientoPago}` : ''}</span>
                 : '—') },
               { key: 'acc', label: '', align: 'right', fmt: (_, b) => (b.fechaPago && !b.anulada
-                ? <button type="button" className="text-[10px] text-slate-400 hover:text-red-600 underline"
+                ? <button type="button" className="text-xs text-slate-400 hover:text-red-600 underline"
                     onClick={() => { if (window.confirm(`¿Quitar el pago de la boleta ${b.folio}? Se borra también su asiento de pago.`)) accion(b, { fechaPago: null }, 'Pago quitado'); }}>quitar pago</button>
-                : <button type="button" className="text-[10px] text-slate-400 hover:text-red-600 underline"
+                : <button type="button" className="text-xs text-slate-400 hover:text-red-600 underline"
                     onClick={() => accion(b, { anulada: !b.anulada }, b.anulada ? 'Boleta restituida' : 'Boleta anulada')}>{b.anulada ? 'restituir' : 'anular'}</button>) },
             ]} />
         )}
@@ -152,7 +152,7 @@ const AuxiliarHonorarios = ({ empresaId, rango }) => {
             {form.fechaPago
               ? <Campo label="Medio de pago" ayuda="Efectivo va a Caja; el resto, a Banco."><SelectorMedio valor={form.medioPago} onChange={(medioPago) => setForm({ ...form, medioPago })} /></Campo>
               : <span />}
-            <p className="col-span-2 text-[11px] text-slate-500">La retención se calcula con la tasa del año de la boleta. Al guardar se crea el asiento: Debe 4201-02 · Haber 2108-04 (retención) y 2105-04 (líquido).</p>
+            <p className="col-span-2 text-xs text-slate-500">La retención se calcula con la tasa del año de la boleta. Al guardar se crea el asiento: Debe 4201-02 · Haber 2108-04 (retención) y 2105-04 (líquido).</p>
           </div>
           <DialogFooter>
             <BotonPrimario onClick={guardar} disabled={guardando || !form.folio || !form.montoBruto || !form.rutPrestador || !form.nombrePrestador}>
@@ -172,7 +172,7 @@ const AuxiliarHonorarios = ({ empresaId, rango }) => {
                 <Campo label="Fecha de pago"><input type="date" className={claseInput} min={pagando.boleta.fecha} value={pagando.fecha} onChange={(e) => setPagando({ ...pagando, fecha: e.target.value })} /></Campo>
                 <Campo label="Medio de pago"><SelectorMedio valor={pagando.medio} onChange={(medio) => setPagando({ ...pagando, medio })} /></Campo>
               </div>
-              <p className="text-[11px] text-slate-500">Se crea el asiento: Debe 2105-04 · Haber {pagando.medio === 'efectivo' ? 'Caja (1101-01)' : 'Banco (1101-02)'}. La retención no se paga aquí: se salda con el F29.</p>
+              <p className="text-xs text-slate-500">Se crea el asiento: Debe 2105-04 · Haber {pagando.medio === 'efectivo' ? 'Caja (1101-01)' : 'Banco (1101-02)'}. La retención no se paga aquí: se salda con el F29.</p>
             </div>
           )}
           <DialogFooter>

@@ -165,7 +165,7 @@ function resetEstado(total) {
 // firma veía —y podía escribirle a— los clientes de esta. Se detectó el 31-jul,
 // al separar a Victor en su propia organización.
 // =====================================================================
-export async function obtenerDestinatariosRecordatorio({ periodo = null, soloActivos = true, folios = null, organizacionId = null, tipo = 'recordatorio' } = {}) {
+export async function obtenerDestinatariosRecordatorio({ periodo = null, soloActivos = true, folios = null, organizacionId = null, tipo = 'recordatorio', forzar = false } = {}) {
     // `folios`: si viene, se manda SOLO a esos (lo que el usuario marcó en la
     // pantalla). Si no viene, a todos los pendientes del periodo.
     const lista = Array.isArray(folios)
@@ -278,6 +278,17 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const transferidos = rows.length ? await import('../../../../services/flow/pagosFlow.js')
         .then((m) => m.cobrosConTransferencia(organizacionId)).catch(() => new Set()) : new Set();
 
+    // EL FRENO · 21-12-2026 (src/lib/cobranzaPlan.js): en disputa, con acuerdo al
+    // día, promesa vigente o comprobante por revisar no se le cobra; y nunca más
+    // del tope por semana. El 09-12 hubo clientes con 4 correos en un día.
+    // `forzar` lo decide una persona, viendo el motivo. La suspensión no usa el
+    // tope: es el último paso y siempre pregunta. Si esto falla, sigue como antes.
+    const frena = rows.length && !forzar
+        ? await import('../../../../services/cobranza/plan.js')
+            .then((m) => m.frenosDeCobranza(organizacionId, { tope: tipo !== 'suspension' }))
+            .catch((e) => { console.warn(`⚠️ Sin freno de cobranza: ${e.message}`); return () => null; })
+        : () => null;
+
     // La suspensión es SOLO para lo vencido (09-12-2026): a quien todavía está
     // en plazo no se le suspende nada, aunque se lo haya marcado.
     const hoy = hoyChile();
@@ -293,6 +304,8 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
             excluidos.push({ ...d, motivo: 'ya transfirió; falta aprobarlo en «Pagos por aprobar»' });
         } else if (!correo) {
             excluidos.push({ ...d, motivo: 'no tiene correo válido registrado' });
+        } else if (frena({ id: d.cobroId, empresaId: d.empresaId })) {
+            excluidos.push({ ...d, motivo: frena({ id: d.cobroId, empresaId: d.empresaId }), frenado: true });
         } else {
             destinatarios.push({ ...d, correo });
         }
@@ -588,14 +601,14 @@ async function anotarGestionEnviada(dest, usuario, tipo = 'recordatorio', corte 
 // 🚀 ENVÍO MASIVO DE RECORDATORIOS
 // Corre en segundo plano. Actualiza estadoRecordatorio en cada paso.
 // =====================================================================
-export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = null, soloActivos = true, folios = null, usuario = null, tipo = 'recordatorio', fechaSuspension = null } = {}) {
+export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = null, soloActivos = true, folios = null, usuario = null, tipo = 'recordatorio', fechaSuspension = null, forzar = false } = {}) {
     if (!TIPOS_AVISO.includes(tipo)) tipo = 'recordatorio';
     const suspension = tipo === 'suspension';
     const nombreAviso = suspension ? 'Aviso de suspensión de servicio' : 'Recordatorio de pago';
     // Una sola fecha de corte para toda la tanda (por omisión, hoy).
     const corte = suspension ? fechaSuspensionDe(fechaSuspension, hoyChile()) : null;
     const { destinatarios, excluidos } = await obtenerDestinatariosRecordatorio({
-        periodo, soloActivos, folios, tipo,
+        periodo, soloActivos, folios, tipo, forzar,
         organizacionId: usuario?.organizacionId || null,
     });
     resetEstado(destinatarios.length);

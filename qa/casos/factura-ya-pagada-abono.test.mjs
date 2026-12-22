@@ -166,7 +166,7 @@ describe('Contra la base (transacción que se deshace)', () => {
     await q(`UPDATE movimientos_bancarios SET estado = 'CONCILIADO' WHERE id = $1`, [id]);
     const { p, cobro } = await emitirYPagar({ movimientoId: id });
     assert.deepEqual([p.pagada, p.conciliada], [true, false]);
-    assert.match(p.motivo, /Revisa el abono en Cobro del Mes › Marcar pagada/);
+    assert.match(p.motivo, /Revisa el abono en Cobranza › Marcar pagada/);
     assert.equal(cobro.estado, 'PAGADA');
     assert.equal((await ligas(id)).length, 0);
   });
@@ -262,7 +262,7 @@ describe('Contra la base (transacción que se deshace)', () => {
     await q(`UPDATE movimientos_bancarios SET estado = 'CONCILIADO' WHERE id = $1`, [id]);
     const { p, cobro } = await emitirYPagar({ movimientoId: id, aceptarDiferencia: true, abono });
     assert.deepEqual([p.pagada, p.conciliada], [false, false], p.motivo);
-    assert.match(p.motivo || '', /el abono de \$50\.000 no se pudo ligar .*registra el pago parcial en Cobro del Mes/);
+    assert.match(p.motivo || '', /el abono de \$50\.000 no se pudo ligar .*registra el pago parcial en Cobranza/);
     assert.equal(cobro.estado, 'PENDIENTE_PAGO', 'se borró la deuda: quedó PAGADA entera');
     assert.equal((await q('SELECT count(*)::int AS n FROM cobro_abono WHERE cobro_id = $1', [cobro.id])).rows[0].n, 0);
   });
@@ -282,7 +282,7 @@ describe('Contra la base (transacción que se deshace)', () => {
     const { p, cobro } = await emitirYPagar({ movimientoId: id, abono, deps });
     assert.equal(p.conciliada, true, p.motivo);
     assert.equal(p.pagada, true);
-    assert.match(p.motivo || '', /quedó conciliada .*revisa el detalle en Cobro del Mes/);
+    assert.match(p.motivo || '', /quedó conciliada .*revisa el detalle en Cobranza/);
     assert.equal(cobro.estado, 'PAGADA');
     assert.equal(await estadoMov(id), 'CONCILIADO');
     assert.equal(marcadas.length, 0, 'cayó a marcarPagadaAlEmitir con el abono ya ligado');

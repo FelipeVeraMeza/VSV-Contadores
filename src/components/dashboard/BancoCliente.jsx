@@ -19,7 +19,7 @@ export default function BancoCliente({ empresaId }) {
           <li key={m.id} className="flex items-center gap-3 px-4 py-2 text-xs">
             <span className="w-14 shrink-0 text-slate-500">{diaCorto(m.fecha)}</span>
             <span className="min-w-0 flex-1 truncate text-slate-800">{m.descripcion}</span>
-            {m.conciliado && <span className="shrink-0 text-[11px] text-emerald-700">Conciliado</span>}
+            {m.conciliado && <span className="shrink-0 text-xs text-emerald-700">Conciliado</span>}
             <span className={`tabular-nums ${m.monto < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{m.monto > 0 ? '+' : ''}{clp(m.monto)}</span>
           </li>
         ))}

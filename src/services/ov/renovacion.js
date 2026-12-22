@@ -67,7 +67,7 @@ export async function avisosDeRenovacion({ hoy = hoyChile(), envio = null } = {}
               'Al cliente ya le llegó el aviso por correo.',
               '1. Confirma con el cliente si renueva.',
               '2. Si renueva: nuevo contrato o anexo con las fechas del nuevo período, y el pago antes del vencimiento.',
-              '3. Si no renueva: que el Cobro del Mes NO le facture el año siguiente (sácalo de la cartera o cambia su plan).',
+              '3. Si no renueva: que Cobranza NO le facture el año siguiente (sácalo de la cartera o cambia su plan).',
             ].join('\n'),
           });
         }

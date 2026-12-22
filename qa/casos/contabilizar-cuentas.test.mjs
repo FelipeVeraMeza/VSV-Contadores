@@ -123,7 +123,9 @@ describe('El código del panel', () => {
     test('el rótulo ya no está escrito fijo', async () => {
         const { readFileSync } = await import('node:fs');
         const src = readFileSync('src/components/contabilidad/MovimientosContables.jsx', 'utf8');
-        assert.ok(src.includes('van las compras'),
+        // El rótulo cambió con las compras por mes SII: ahora pregunta solo por las
+        // que no tienen una cuenta conocida.
+        assert.ok(/Las compras sin cuenta conocida, ¿contra qué cuenta van\?/.test(src),
             'falta la pregunta por la cuenta de compras');
         assert.ok(src.includes('cuentasGasto'),
             'falta la lista de cuentas de gasto');

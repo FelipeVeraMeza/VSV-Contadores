@@ -41,7 +41,7 @@ const CertificadosRrhh = ({ empresaId }) => {
 
             {!trabajadorId ? (
                 <div className="flex flex-col items-center text-slate-400 py-20">
-                    <div className="w-14 h-14 rounded-2xl bg-white border border-[#efe8dd] flex items-center justify-center mb-4"><FileText className="h-6 w-6 text-purple-600/60" /></div>
+                    <div className="w-14 h-14 rounded-2xl bg-white border border-[#efe8dd] flex items-center justify-center mb-4"><FileText className="h-6 w-6 text-emerald-600/60" /></div>
                     <h3 className="text-base font-semibold text-slate-900">Elige un trabajador</h3>
                     <p className="text-sm mt-1">Selecciona un trabajador para emitir sus certificados.</p>
                 </div>
@@ -52,7 +52,7 @@ const CertificadosRrhh = ({ empresaId }) => {
                         return (
                             <div key={c.tipo} className="rounded-2xl border border-[#efe8dd] bg-white p-5 flex flex-col">
                                 <div className="flex items-start gap-3 mb-3">
-                                    <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${c.color} flex items-center justify-center flex-shrink-0`}><Icon className="h-5 w-5 text-white" /></div>
+                                    <div className={`w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center flex-shrink-0`}><Icon className="h-5 w-5" /></div>
                                     <div><h3 className="text-base font-bold text-slate-900">{c.titulo}</h3><p className="text-xs text-slate-500 mt-0.5">{c.desc}</p></div>
                                 </div>
                                 <Button onClick={() => generar(c.tipo)} disabled={generando === c.tipo} className="mt-auto bg-slate-50 border border-[#efe8dd] text-slate-700 hover:bg-slate-100 h-10">

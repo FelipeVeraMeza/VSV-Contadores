@@ -36,11 +36,11 @@ export const Kpi = ({ label, value, sub, acento = 'text-slate-900', onClick, act
             className={`text-left bg-white border rounded-lg px-3 py-2 transition-colors ${
                 activo ? 'border-slate-300 ring-1 ring-slate-200' : 'border-[#efe8dd]'
             } ${onClick ? 'hover:border-slate-300 cursor-pointer' : ''}`}>
-            <p className="text-[11px] text-slate-500 truncate">{label}</p>
+            <p className="text-xs text-slate-500 truncate">{label}</p>
             <div className="flex items-baseline gap-1.5 flex-wrap">
                 <span className={`text-lg font-semibold leading-tight tabular-nums ${
                     Number(String(value).replace(/\D/g, '')) === 0 ? 'text-slate-300' : acento}`}>{value}</span>
-                {sub && <span className="text-[11px] text-slate-400 tabular-nums truncate">{sub}</span>}
+                {sub && <span className="text-xs text-slate-400 tabular-nums truncate">{sub}</span>}
             </div>
         </Tag>
     );
@@ -55,10 +55,10 @@ export const PuntoEstado = ({ info, title }) => (
 
 export const Iniciales = ({ nombre }) => (nombre ? (
     <span title={nombre}
-        className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-medium text-slate-600 shrink-0">
+        className="inline-flex items-center justify-center h-6 w-6 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-600 shrink-0">
         {iniciales(nombre)}
     </span>
-) : <span className="text-[11px] text-slate-300">—</span>);
+) : <span className="text-xs text-slate-300">—</span>);
 
 /** Flechas para moverse de mes. El mes es el DECLARADO, no el de pago. */
 export const SelectorMes = ({ periodo, onChange, etiqueta = 'Período' }) => {
@@ -104,7 +104,7 @@ export const Pildoras = ({ opciones, valor, onChange }) => (
 export const Boton = ({ children, onClick, disabled, primario = false, title, peligro = false, cargando = false, className = '' }) => (
     <button onClick={onClick} disabled={disabled || cargando} title={title}
         className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 ${
-            primario ? 'bg-slate-900 hover:bg-slate-700 text-white font-medium'
+            primario ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-medium'
                 : peligro ? 'bg-white hover:bg-red-50 border border-red-200 text-red-600'
                     : 'bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600'} ${className}`}>
         {cargando && <Loader2 size={13} className="animate-spin" />}
@@ -128,7 +128,7 @@ export const PanelLateral = ({ abierto, onCerrar, titulo, subtitulo, acciones, c
                 <header className="px-5 py-3 border-b border-[#efe8dd] bg-white flex items-start gap-3 flex-shrink-0">
                     <div className="min-w-0 flex-1">
                         <h2 className="text-[15px] font-semibold text-slate-900 truncate">{titulo}</h2>
-                        {subtitulo && <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">{subtitulo}</div>}
+                        {subtitulo && <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">{subtitulo}</div>}
                     </div>
                     {acciones}
                     <button onClick={onCerrar} aria-label="Cerrar" className="text-slate-400 hover:text-slate-700 mt-0.5"><X size={18} /></button>
@@ -154,13 +154,13 @@ export const Seccion = ({ titulo, extra, children, className = '' }) => (
 
 /** Modal chico genérico. */
 export const Modal = ({ titulo, subtitulo, onCerrar, children, pie, ancho = 'max-w-md' }) => createPortal(
-    <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar}>
-        <div className={`w-full ${ancho} bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col`}
+    <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={onCerrar}>
+        <div className={`w-full ${ancho} bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col`}
             onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
                 <div className="min-w-0">
                     <h3 className="text-[13px] font-semibold text-slate-900 truncate">{titulo}</h3>
-                    {subtitulo && <p className="text-[11px] text-slate-500 truncate">{subtitulo}</p>}
+                    {subtitulo && <p className="text-xs text-slate-500 truncate">{subtitulo}</p>}
                 </div>
                 <button onClick={onCerrar} className="text-slate-400 hover:text-slate-700 shrink-0"><X size={16} /></button>
             </div>
@@ -173,7 +173,7 @@ export const Modal = ({ titulo, subtitulo, onCerrar, children, pie, ancho = 'max
 
 export const Campo = ({ label, ayuda, children }) => (
     <div>
-        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+        <label className="block text-xs font-medium text-slate-600 mb-1">
             {label}{ayuda && <span className="text-slate-400 font-normal"> · {ayuda}</span>}
         </label>
         {children}
@@ -209,7 +209,7 @@ export const ModalEstado = ({ titulo, subtitulo, pideMotivo, pidePago, onConfirm
                 <div className="grid grid-cols-2 gap-3">
                     <Campo label="Fecha de pago">
                         <input type="date" value={fecha} min={minFecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={inputCls} />
-                        {fechaFuera && <span className="block text-[11px] text-red-600 mt-1">Entre el {minFecha ? fechaCorta(minFecha) : 'inicio del mes'} y hoy.</span>}
+                        {fechaFuera && <span className="block text-xs text-red-600 mt-1">Entre el {minFecha ? fechaCorta(minFecha) : 'inicio del mes'} y hoy.</span>}
                     </Campo>
                     <Campo label="Folio" ayuda="opcional">
                         <input value={folio} onChange={(e) => setFolio(e.target.value)} maxLength={30} className={inputCls} />
@@ -272,7 +272,7 @@ export const ModalAviso = ({ titulo, cantidad, sinCorreo = 0, vista, onEnviar, o
             )}
             {vista && (
                 <div className="border border-[#efe8dd] rounded-lg overflow-hidden">
-                    <div className="px-3 py-2 bg-slate-50 border-b border-[#efe8dd] text-[11px] text-slate-500">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-[#efe8dd] text-xs text-slate-500">
                         Vista previa · <span className="text-slate-800">{vista.asunto}</span>
                     </div>
                     {/* El HTML lo arma el servidor con datos escapados (avisosDeclaracion.js). */}
@@ -303,7 +303,7 @@ export const BarraProgreso = ({ progreso, texto }) => {
                 <div className="h-full bg-slate-800 transition-all duration-500" style={{ width: `${pct}%` }} />
             </div>
             {(progreso.errores || []).length > 0 && (
-                <ul className="text-[11px] text-red-600 space-y-0.5 max-h-24 overflow-y-auto">
+                <ul className="text-xs text-red-600 space-y-0.5 max-h-24 overflow-y-auto">
                     {progreso.errores.map((e, i) => <li key={i}><span className="font-medium">{e.razonSocial || 'Cliente'}:</span> {e.motivo}</li>)}
                 </ul>
             )}
@@ -336,12 +336,12 @@ export const Historial = ({ eventos = [], etiquetaEstado }) => {
                                 {ev.detalle?.error && <span className="text-red-600"> · con error</span>}
                             </p>
                             {cambios.length > 0 && (
-                                <p className="text-[11px] text-slate-500">
+                                <p className="text-xs text-slate-500">
                                     {cambios.map((c, i) => <span key={i}>{i > 0 && ' · '}{c.etiqueta}: {clp(c.de)} → {clp(c.a)}</span>)}
                                 </p>
                             )}
-                            {ev.motivo && <p className="text-[11px] text-slate-500 italic">«{ev.motivo}»</p>}
-                            <p className="text-[10px] text-slate-400">{ev.usuarioNombre || 'Sistema'} · {fechaHora(ev.createdAt)}</p>
+                            {ev.motivo && <p className="text-xs text-slate-500 italic">«{ev.motivo}»</p>}
+                            <p className="text-xs text-slate-400">{ev.usuarioNombre || 'Sistema'} · {fechaHora(ev.createdAt)}</p>
                         </div>
                     </li>
                 );
@@ -465,7 +465,7 @@ export const Encabezado = ({ icono: Icono, titulo, subtitulo, derecha }) => (
                 <Icono size={17} className="text-slate-700" />
             </span>
             <div className="min-w-0">
-                <h1 className="text-lg font-semibold text-slate-900 leading-tight">{titulo}</h1>
+                <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">{titulo}</h1>
                 {subtitulo && <p className="text-[12px] text-slate-500 leading-snug">{subtitulo}</p>}
             </div>
         </div>
@@ -484,7 +484,7 @@ export const EtiquetaEstado = ({ info }) => (
 /** Persona con sus iniciales y el nombre corto al lado. */
 export const Persona = ({ nombre, corto = false }) => (nombre ? (
     <span className="inline-flex items-center gap-2 min-w-0" title={nombre}>
-        <span className="h-7 w-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-semibold text-slate-600 shrink-0">
+        <span className="h-7 w-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-semibold text-slate-600 shrink-0">
             {iniciales(nombre)}
         </span>
         <span className="text-[13px] text-slate-700 truncate">{String(nombre).split(' ').slice(0, corto ? 1 : 2).join(' ')}</span>
@@ -513,7 +513,7 @@ export const MenuMes = ({ periodo, onChange, prefijo = '' }) => {
                 <DropdownMenuContent align="end" className="bg-white border-slate-200 max-h-80 overflow-y-auto w-60">
                     {meses.map(m => (
                         <DropdownMenuItem key={m} onSelect={() => onChange(m)} className="text-[13px] cursor-pointer flex justify-between">
-                            <span>{mesLargo(m)}{m === toca && <span className="ml-2 text-[11px] text-slate-400">el que toca</span>}</span>
+                            <span>{mesLargo(m)}{m === toca && <span className="ml-2 text-xs text-slate-400">el que toca</span>}</span>
                             {m === periodo && <Check size={14} className="text-slate-700" />}
                         </DropdownMenuItem>
                     ))}
@@ -563,7 +563,7 @@ export const Vacio = ({ icono: Icono, titulo, texto, children }) => (
         </span>
         <p className="text-[15px] font-semibold text-slate-900">{titulo}</p>
         {texto && <p className="text-[13px] text-slate-500 max-w-md mt-1">{texto}</p>}
-        {children && <div className="flex gap-2 mt-5">{children}</div>}
+        {children && <div className="flex flex-wrap justify-center gap-2 mt-5">{children}</div>}
     </div>
 );
 
@@ -642,7 +642,7 @@ export const VistaMensual = ({ meses = [], filas = [], estados, cerrados, onAbri
                 <div className="flex items-center justify-center py-20"><Loader2 className="h-5 w-5 text-slate-400 animate-spin" /></div>
             ) : (
                 <div ref={caja} className="flex-1 min-h-0 overflow-auto">
-                    <table className="w-full text-left border-collapse" style={{ minWidth: 300 + meses.length * 130 }}>
+                    <table className="fija-primera w-full text-left border-collapse" style={{ minWidth: 300 + meses.length * 130 }}>
                         <thead className="bg-slate-50 sticky top-0 z-10">
                             <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
                                 <th className="pl-4 pr-3 py-2.5 font-medium sticky left-0 bg-slate-50 min-w-[240px]">Cliente</th>
@@ -655,7 +655,7 @@ export const VistaMensual = ({ meses = [], filas = [], estados, cerrados, onAbri
                                 <tr key={f.empresaId} className="border-b border-[#f5f0e8] last:border-0">
                                     <td className="pl-4 pr-3 py-2.5 sticky left-0 bg-white max-w-[260px]">
                                         <span className="block text-[13px] font-medium text-slate-900 truncate" title={f.razonSocial}>{f.razonSocial}</span>
-                                        <span className="block text-[11px] text-slate-500">
+                                        <span className="block text-xs text-slate-500">
                                             {f.rut || 'Sin RUT'}
                                             {f.pendientes > 0 && <span className="text-red-600"> · {f.pendientes} sin cerrar</span>}
                                         </span>
@@ -672,11 +672,11 @@ export const VistaMensual = ({ meses = [], filas = [], estados, cerrados, onAbri
                                                 <button onClick={() => onAbrir(c, m)} title={`${nombrePeriodo(m)} · ${info.label || c.estado}`}
                                                     className={`w-full rounded-lg px-2 py-1.5 transition-colors ring-1 ring-inset ${
                                                         abierta ? `${info.badge || 'bg-slate-50 ring-slate-200'} hover:brightness-95` : 'bg-white ring-slate-100 hover:bg-slate-50'}`}>
-                                                    <span className="flex items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap">
+                                                    <span className="flex items-center justify-center gap-1 text-xs font-medium whitespace-nowrap">
                                                         <span className={`h-1.5 w-1.5 rounded-full ${info.punto || 'bg-slate-400'}`} />
                                                         <span className={abierta ? '' : 'text-slate-500'}>{info.label || c.estado}</span>
                                                     </span>
-                                                    <span className={`block text-[11px] tabular-nums ${abierta ? 'text-slate-800' : 'text-slate-400'}`}>{clp(c.totalPagar)}</span>
+                                                    <span className={`block text-xs tabular-nums ${abierta ? 'text-slate-800' : 'text-slate-400'}`}>{clp(c.totalPagar)}</span>
                                                 </button>
                                             </td>
                                         );

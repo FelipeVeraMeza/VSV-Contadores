@@ -22,7 +22,7 @@ import logo from '@/lib/ov/logo-oficinas-tributarias.png';
 import SalaJitsi from '@/components/reuniones/SalaJitsi';
 import { salaPublica, enlaceCalendario } from '@/services/agendaApi';
 
-const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#188a3e] disabled:opacity-50 disabled:pointer-events-none';
+const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#15803f] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#126535] disabled:opacity-50 disabled:pointer-events-none';
 const BOTON_2 = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-[14px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
 const mayus = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
@@ -91,14 +91,14 @@ function CambiarHora({ token, actual, onListo, onCerrar }) {
           <X className="h-4 w-4" />
         </button>
       </div>
-      {!dias && !error && <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-[#1fa34a]" /></div>}
+      {!dias && !error && <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-[#15803f]" /></div>}
       {dias && !dias.length && <p className="py-4 text-[14px] text-slate-600">No quedan horas libres en los próximos días. Responde el WhatsApp y lo coordinamos.</p>}
       {dias?.length > 0 && (
         <>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
             {dias.map((d) => (
               <button key={d.dia} type="button" onClick={() => { setDia(d.dia); setHora(null); }}
-                className={`shrink-0 rounded-lg border px-3 py-2 text-center transition-colors ${dia === d.dia ? 'border-[#1fa34a] bg-[#1fa34a] text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                className={`shrink-0 rounded-lg border px-3 py-2 text-center transition-colors ${dia === d.dia ? 'border-[#1fa34a] bg-[#15803f] text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                 <span className="block text-[13px] font-semibold">{d.nombre}</span>
                 <span className={`block text-[12px] ${dia === d.dia ? 'text-white/85' : 'text-slate-500'}`}>{d.fecha}</span>
               </button>
@@ -110,7 +110,7 @@ function CambiarHora({ token, actual, onListo, onCerrar }) {
               return (
                 <button key={h} type="button" disabled={esLaActual} onClick={() => setHora(h)}
                   title={esLaActual ? 'Tu hora actual' : undefined}
-                  className={`rounded-lg border py-2 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:text-slate-400 ${hora === h ? 'border-[#1fa34a] bg-[#1fa34a] text-white' : 'border-slate-200 bg-white hover:border-[#1fa34a]'}`}>
+                  className={`rounded-lg border py-2 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:border-dashed disabled:text-slate-400 ${hora === h ? 'border-[#1fa34a] bg-[#15803f] text-white' : 'border-slate-200 bg-white hover:border-[#1fa34a]'}`}>
                   {h}
                 </button>
               );
@@ -240,7 +240,7 @@ export default function SalaReunion() {
       </div>
     );
   } else if (!reunion) {
-    cuerpo = <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#1fa34a]" /></div>;
+    cuerpo = <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#15803f]" /></div>;
   } else if (reunion.momento === 'cancelada' || reunion.momento === 'terminada') {
     const cancelada = reunion.momento === 'cancelada';
     cuerpo = (
@@ -263,7 +263,7 @@ export default function SalaReunion() {
     const yaEmpezo = falta <= 0;
     cuerpo = (
       <div className="text-center">
-        <p className="text-[13px] font-semibold uppercase tracking-wide text-[#1fa34a]">
+        <p className="text-[13px] font-semibold uppercase tracking-wide text-[#15803f]">
           {abierta ? (yaEmpezo ? 'La videollamada está en curso' : 'La sala está abierta') : 'Videollamada agendada'}
         </p>
         {reunion.nombre && <p className="mt-3 text-[15px] text-slate-600">Hola {reunion.nombre}, te esperamos el</p>}
@@ -328,8 +328,8 @@ export default function SalaReunion() {
         )}
 
         <ul className="mx-auto mt-8 max-w-md space-y-2 border-t border-slate-100 pt-5 text-left text-[13px] text-slate-600">
-          <li className="flex gap-2"><Video className="mt-0.5 h-4 w-4 shrink-0 text-[#1fa34a]" /> Desde el celular o el computador, sin instalar nada. El navegador te pedirá permiso para la cámara y el micrófono.</li>
-          <li className="flex gap-2"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#1fa34a]" /> Guarda este enlace: es el mismo para entrar y para cambiar la hora.</li>
+          <li className="flex gap-2"><Video className="mt-0.5 h-4 w-4 shrink-0 text-[#15803f]" /> Desde el celular o el computador, sin instalar nada. El navegador te pedirá permiso para la cámara y el micrófono.</li>
+          <li className="flex gap-2"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#15803f]" /> Guarda este enlace: es el mismo para entrar y para cambiar la hora.</li>
         </ul>
       </div>
     );

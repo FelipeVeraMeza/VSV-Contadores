@@ -1,22 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Loader2 } from 'lucide-react';
 
+// Mientras baja una sección se dibuja su silueta, no una rueda (22-12-2026): la
+// página no salta y se siente más corta la espera. Si carga antes de 180 ms no
+// alcanza a verse nada, que es lo mejor.
 const DelayedLoader = () => {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => setShow(true), 300);
+    const timer = setTimeout(() => setShow(true), 180);
     return () => clearTimeout(timer);
   }, []);
 
   if (!show) return null;
 
   return (
-    <div className="flex flex-col items-center justify-center h-[50vh] gap-4">
-      <Loader2 className="h-10 w-10 text-blue-500 animate-spin opacity-40" />
-      <span className="text-[10px] text-gray-500 uppercase font-black tracking-[0.3em]">
-        Sincronizando Módulo...
-      </span>
+    <div role="status" aria-label="Cargando la sección" className="animate-pulse space-y-4">
+      <div className="h-7 w-48 rounded-lg bg-[#ebe6dc]" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="h-20 rounded-xl border border-[#efe8dd] bg-white" />)}
+      </div>
+      <div className="h-[46dvh] rounded-xl border border-[#efe8dd] bg-white" />
     </div>
   );
 };

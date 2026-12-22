@@ -12,7 +12,7 @@ const clp = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency:
 const ESTILO_ESTADO = {
     borrador: 'bg-gray-500/20 text-slate-600',
     revisada: 'bg-blue-500/20 text-blue-600',
-    aprobada: 'bg-green-500/20 text-green-400',
+    aprobada: 'bg-green-500/20 text-emerald-700',
     pagada: 'bg-emerald-500/20 text-emerald-600',
     anulada: 'bg-red-500/20 text-red-500',
 };
@@ -94,11 +94,11 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
-            <DialogContent className="sm:max-w-2xl bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700 max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-2xl bg-slate-50 border-[#efe8dd] text-slate-700 max-h-[90dvh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="text-xl flex items-center justify-between">
                         <span>Liquidación de Sueldo</span>
-                        {liq && <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-full ${ESTILO_ESTADO[liq.estado] || ''}`}>{liq.estado}</span>}
+                        {liq && <span className={`text-xs font-semibold uppercase px-2 py-1 rounded-full ${ESTILO_ESTADO[liq.estado] || ''}`}>{liq.estado}</span>}
                     </DialogTitle>
                 </DialogHeader>
 
@@ -109,21 +109,21 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
                         <div className="text-center border-b border-[#efe8dd] pb-3">
                             <p className="text-lg font-bold text-slate-900">{liq.empleado}</p>
                             <p className="text-slate-500">{liq.cargo || '—'}</p>
-                            <p className="text-[11px] uppercase tracking-widest text-slate-400 mt-1">
+                            <p className="text-xs text-slate-400 mt-1">
                                 Período {new Date(liq.periodo).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })} · {liq.totales.dias_trabajados} días
                             </p>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                                <h5 className="text-[10px] font-black uppercase tracking-widest text-green-400 mb-1">Haberes</h5>
+                                <h5 className="text-xs font-semibold text-emerald-700 mb-1">Haberes</h5>
                                 {haberes.map((d, i) => (
                                     <div key={i} className="flex justify-between py-0.5"><span className="text-slate-600">{d.codigo ? `${d.codigo} · ` : ''}{d.descripcion}</span><span className="text-slate-700">{clp(d.monto)}</span></div>
                                 ))}
                                 <div className="flex justify-between border-t border-[#efe8dd] mt-1 pt-1 font-semibold"><span>Total haberes</span><span>{clp(liq.totales.total_haberes)}</span></div>
                             </div>
                             <div>
-                                <h5 className="text-[10px] font-black uppercase tracking-widest text-red-500 mb-1">Descuentos</h5>
+                                <h5 className="text-xs font-semibold text-red-500 mb-1">Descuentos</h5>
                                 {descuentos.map((d, i) => (
                                     <div key={i} className="flex justify-between py-0.5"><span className="text-slate-600">{d.codigo ? `${d.codigo} · ` : ''}{d.descripcion}</span><span className="text-red-500">-{clp(d.monto)}</span></div>
                                 ))}
@@ -137,8 +137,8 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
                             <span>Base tributable: <span className="text-slate-700">{clp(liq.totales.base_tributable)}</span></span>
                         </div>
 
-                        <div className="flex justify-between text-xl font-black bg-green-500/10 rounded-lg px-4 py-3 border border-green-500/20">
-                            <span>LÍQUIDO A PAGAR</span><span className="text-green-400">{clp(liq.totales.liquido_pagar)}</span>
+                        <div className="flex justify-between text-xl font-semibold bg-green-500/10 rounded-lg px-4 py-3 border border-green-500/20">
+                            <span>LÍQUIDO A PAGAR</span><span className="text-emerald-700">{clp(liq.totales.liquido_pagar)}</span>
                         </div>
 
                         {aportes.length > 0 && (
@@ -155,12 +155,12 @@ const LiquidacionDetalleModal = ({ isOpen, setIsOpen, liquidacionId, empresaId }
                 <DialogFooter className="gap-2">
                     <Button type="button" variant="outline" onClick={imprimirPDF} disabled={!liq} className="border-[#efe8dd] text-slate-700 hover:bg-slate-100"><Printer className="h-4 w-4 mr-2" />Imprimir / PDF</Button>
                     {accion && (
-                        <Button type="button" onClick={() => cambiarEstado.mutate(accion.estado)} disabled={cambiarEstado.isPending} className="bg-gradient-to-r from-green-500 to-emerald-600 text-white">
+                        <Button type="button" onClick={() => cambiarEstado.mutate(accion.estado)} disabled={cambiarEstado.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                             {cambiarEstado.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}{accion.label}
                         </Button>
                     )}
                     {liq && ['aprobada', 'pagada'].includes(liq.estado) && (
-                        <Button type="button" variant="outline" onClick={() => cambiarEstado.mutate('borrador')} disabled={cambiarEstado.isPending} className="border-yellow-500/40 text-yellow-400 hover:bg-yellow-500/10">Reabrir</Button>
+                        <Button type="button" variant="outline" onClick={() => cambiarEstado.mutate('borrador')} disabled={cambiarEstado.isPending} className="border-yellow-500/40 text-amber-700 hover:bg-yellow-500/10">Reabrir</Button>
                     )}
                 </DialogFooter>
             </DialogContent>

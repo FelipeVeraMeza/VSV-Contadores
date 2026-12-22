@@ -27,7 +27,7 @@ const BORDE = 'border-[#e8e0d2]';
 // ── Piezas (las mismas del Panel comercial) ────────────────────────────────
 const Seccion = ({ children }) => (
   <div className="flex items-center gap-3 pt-5 pb-1 first:pt-0">
-    <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 whitespace-nowrap">{children}</h2>
+    <h2 className="text-xs font-medium text-slate-500 whitespace-nowrap">{children}</h2>
     <div className="flex-1 h-px bg-[#e8e0d2]" />
   </div>
 );
@@ -35,7 +35,7 @@ const Seccion = ({ children }) => (
 const Tarjeta = ({ titulo, accion, children, className = '' }) => (
   <div className={`bg-white border ${BORDE} rounded-xl flex flex-col min-w-0 ${className}`}>
     <div className="flex items-center justify-between gap-2 px-5 h-11 border-b border-[#f0eae0] shrink-0">
-      <h3 className="text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-600 truncate">{titulo}</h3>
+      <h3 className="text-xs font-semibold text-slate-600 truncate">{titulo}</h3>
       {accion}
     </div>
     <div className="px-5 py-4 flex-1">{children}</div>
@@ -53,7 +53,7 @@ const Kpi = ({ label, value, sub, alerta, aviso, onClick }) => {
       className={`group bg-white border ${BORDE} rounded-xl px-4 sm:px-5 py-4 flex flex-col min-w-0 text-left
         ${onClick ? 'hover:border-[#d9cfbe] hover:shadow-sm transition-all' : ''}`}
     >
-      <span className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.07em] text-slate-500">
+      <span className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
         <span className="truncate">{label}</span>
         {onClick && <ChevronRight size={14} className="shrink-0 text-slate-300 group-hover:text-slate-500 transition-colors" />}
       </span>

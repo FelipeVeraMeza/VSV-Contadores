@@ -277,7 +277,7 @@ export async function marcarPagadaAlEmitir(req, { folio, organizacionId, pago },
                     (SELECT razon_social FROM empresa e WHERE e.id = c.empresa_id) AS razon_social`,
         [String(folio).trim(), organizacionId || null, pago.fecha, pago.medio, req.user?.usuarioId || null, req.user?.nombre || null]);
     const c = rows[0];
-    if (!c) return { pagada: false, motivo: `No se encontró el cobro pendiente de la factura N° ${folio}: márcala pagada en Cobro del Mes.` };
+    if (!c) return { pagada: false, motivo: `No se encontró el cobro pendiente de la factura N° ${folio}: márcala pagada en Cobranza.` };
     const monto = Number(c.monto || 0);
     await registrar(req, {
         modulo: 'cobros', accion: 'cambiar_estado', entidad: 'cobro', entidadId: c.id,
@@ -382,7 +382,7 @@ export async function pagarAlEmitir(req, { folio, organizacionId, pago }, deps =
     if (parcial) {
         return {
             pagada: false, conciliada: false, ...(cobroId ? { cobroId } : {}),
-            motivo: `La factura N° ${f} se emitió, pero el abono de ${pesosCl(montoAbono)} no se pudo ligar (${porQue}): registra el pago parcial en Cobro del Mes.`,
+            motivo: `La factura N° ${f} se emitió, pero el abono de ${pesosCl(montoAbono)} no se pudo ligar (${porQue}): registra el pago parcial en Cobranza.`,
         };
     }
     // Lo de siempre: PAGADA sin conciliar, con el aviso de por qué.
@@ -390,7 +390,7 @@ export async function pagarAlEmitir(req, { folio, organizacionId, pago }, deps =
     if (!m.pagada) return { ...m, conciliada: false };
     return {
         pagada: true, conciliada: false, cobroId: m.cobroId,
-        motivo: `La factura N° ${f} quedó pagada, pero el abono no se pudo conciliar (${porQue}). Revisa el abono en Cobro del Mes › Marcar pagada.`,
+        motivo: `La factura N° ${f} quedó pagada, pero el abono no se pudo conciliar (${porQue}). Revisa el abono en Cobranza › Marcar pagada.`,
     };
 }
 
@@ -421,7 +421,7 @@ async function despuesDeLigar(req, { f, cobroId, pago, r }) {
         });
         return {
             pagada: false, conciliada: true, cobroId,
-            motivo: `La factura N° ${f} se emitió y el abono de ${pesosCl(a.monto)} quedó ligado como pago parcial: faltan ${pesosCl(falta)}. Sigue pendiente en Cobro del Mes.`,
+            motivo: `La factura N° ${f} se emitió y el abono de ${pesosCl(a.monto)} quedó ligado como pago parcial: faltan ${pesosCl(falta)}. Sigue pendiente en Cobranza.`,
         };
     } catch (e) {
         console.error(`❌ El abono quedó ligado a la factura ${f}, pero falló lo de después:`, e.message);
@@ -432,7 +432,7 @@ async function despuesDeLigar(req, { f, cobroId, pago, r }) {
         }
         return {
             pagada, conciliada: true, cobroId,
-            motivo: `La factura N° ${f} quedó conciliada con el abono de la cartola; revisa el detalle en Cobro del Mes.`,
+            motivo: `La factura N° ${f} quedó conciliada con el abono de la cartola; revisa el detalle en Cobranza.`,
         };
     }
 }
@@ -645,7 +645,7 @@ export const emitirManualController = async (req, res) => {
             } catch (e) {
                 console.error('❌ No se pudo marcar pagada al emitir:', e.message);
                 result.pagada = false;
-                result.avisoPago = `La factura N° ${result.folio} se emitió, pero no quedó marcada como pagada: márcala en Cobro del Mes.`;
+                result.avisoPago = `La factura N° ${result.folio} se emitió, pero no quedó marcada como pagada: márcala en Cobranza.`;
             }
         }
         // El plan queda en la ficha. La factura ya existe: si esto falla, se
@@ -1062,7 +1062,7 @@ export const previewRecordatoriosController = async (req, res) => {
             periodo: periodo || null,
             folios: folios ? String(folios).split(',').filter(Boolean) : null,
             organizacionId: req.user?.organizacionId || null,
-            tipo,
+            tipo, forzar: req.query.forzar === '1',
         });
         res.json({
             ok: true,
@@ -1122,7 +1122,7 @@ export const enviarRecordatoriosController = async (req, res) => {
             periodo: periodo || null,
             fechaLimite: fechaLimite || undefined,
             folios: Array.isArray(folios) && folios.length ? folios : null,
-            tipo,
+            tipo, forzar: req.body?.forzar === true,
             // Sin fecha válida (o pasada), recordatorio_pago usa hoy.
             fechaSuspension: tipo === 'suspension' ? (req.body?.fechaSuspension || null) : null,
             // Viaja el usuario porque el envío sigue corriendo DESPUÉS de

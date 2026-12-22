@@ -12,6 +12,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RUTA_JSON = path.join(__dirname, 'cartolas_bci.json');
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// CADA PASO CON SU LÍMITE Y SU NOMBRE · 21-12-2026
+// El 20-12 se quedó pegado hasta que lo mataron a los 5 minutos y nadie supo
+// dónde. Ahora, si un paso se pasa de su tiempo, el error dice cuál fue y el
+// robot alcanza a cerrar la sesión del banco (si no, queda abierta).
+let pasoActual = 'abrir el navegador';
+const paso = (nombre, segundos, tarea) => {
+    pasoActual = nombre;
+    let reloj;
+    return Promise.race([
+        tarea,
+        new Promise((_, mal) => { reloj = setTimeout(() => mal(new Error(`tardó más de ${segundos} segundos`)), segundos * 1000); }),
+    ]).finally(() => clearTimeout(reloj));
+};
+
 // BCIEXPRESS · 30-11-2026
 // El portal cambió y «Movimientos Históricos» ya no existe. Ahora se lee la
 // «Cartola Período Anterior»: la última cartola cerrada, con el nombre de quien
@@ -36,9 +50,9 @@ async function main() {
         console.log('\n=======================================================');
         console.log('🏦 INICIANDO EXTRACCIÓN DE CARTOLA BCI (BCIExpress)');
         console.log('=======================================================');
-        browser = await iniciarNavegador();
+        browser = await paso('abrir el navegador', 40, iniciarNavegador());
         page = await browser.newPage();
-        await loginBCI(page, `${rut}${dv}`, clave);
+        await paso('ingresar al banco', 130, loginBCI(page, `${rut}${dv}`, clave));
 
         // BANCO_MODO=historica (30-11-2026): folio por folio desde la Cartola
         // Histórica, todos los cerrados después de BANCO_DESDE ('AAAA-MM-DD'),
@@ -70,13 +84,13 @@ async function main() {
         // 1. «Movimientos desde Última Cartola»: lo del mes en curso, hasta hoy.
         // 2. «Cartola Período Anterior»: solo si el banco cerró una cartola que
         //    todavía no tenemos (BANCO_OFICIAL_HASTA) o si la primera no cargó.
-        page = await esperarIngresoBCI(page);
-        const cuenta = String(process.env.BANCO_CUENTA_NUM || '').replace(/[^0-9]/g, '') || await numeroCuentaBciExpress(page);
-        const enCurso = await extraerEnCursoBCI(page, cuenta).catch((e) => { console.log(`[!] En curso: ${e.message}`); return null; });
+        page = await paso('esperar que el banco cargue la empresa', 45, esperarIngresoBCI(page));
+        const cuenta = String(process.env.BANCO_CUENTA_NUM || '').replace(/[^0-9]/g, '') || await paso('buscar la cuenta', 60, numeroCuentaBciExpress(page));
+        const enCurso = await paso('leer los movimientos del mes', 115, extraerEnCursoBCI(page, cuenta)).catch((e) => { console.log(`[!] En curso: ${e.message}`); return null; });
         const datos = {};
         const oficialHasta = process.env.BANCO_OFICIAL_HASTA || '';
         if (!enCurso || enCurso.cierre > oficialHasta) {
-            const { periodo, movimientos } = await extraerPeriodoAnteriorBCI(page, { verSegundos, cuenta });
+            const { periodo, movimientos } = await paso('leer la cartola anterior', 150 + verSegundos, extraerPeriodoAnteriorBCI(page, { verSegundos, cuenta }));
             if (movimientos.length) datos[periodo || 'Período anterior'] = movimientos;
         }
         if (!enCurso && !Object.keys(datos).length) throw new Error('El banco no mostró ninguna de las dos pantallas de movimientos.');
@@ -90,14 +104,18 @@ async function main() {
         }
     } catch (error) {
         console.error('\n❌ ERROR CRÍTICO EN EL PROCESO:', error.message);
-        await fs.writeFile(RUTA_JSON, JSON.stringify({ error: error.message }), 'utf-8');
+        await fs.writeFile(RUTA_JSON, JSON.stringify({ error: error.message, paso: pasoActual }), 'utf-8');
     } finally {
-        if (page && !page.isClosed()) await cerrarSesionBCI(page);
+        // Cerrar tampoco puede quedarse pegado: lo leído ya está guardado.
+        const fallado = pasoActual;
+        if (page && !page.isClosed()) await paso('cerrar la sesión', 10, cerrarSesionBCI(page)).catch(() => {});
         if (browser) {
             console.log('🛑 Apagando el motor del navegador...');
-            await browser.close();
+            await paso('apagar el navegador', 10, browser.close()).catch(() => { try { browser.process()?.kill('SIGKILL'); } catch { /* ya estaba */ } });
         }
+        pasoActual = fallado;
     }
 }
 
-main();
+// Sin esto, un paso que se abandonó por tiempo dejaría el proceso vivo.
+main().finally(() => process.exit(process.exitCode || 0));

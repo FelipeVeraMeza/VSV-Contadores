@@ -6,7 +6,7 @@ import { ETIQUETA_ESTADO } from '@/lib/ovSolicitud';
 
 export const COLOR_ESTADO = {
   iniciada: 'bg-slate-300', pago_pendiente: 'bg-amber-400', pago_rechazado: 'bg-rose-400', pagada: 'bg-sky-500',
-  datos_completos: 'bg-sky-500', borrador_generado: 'bg-sky-500', aceptada: 'bg-violet-500', en_firma: 'bg-violet-500',
+  datos_completos: 'bg-sky-500', borrador_generado: 'bg-sky-500', aceptada: 'bg-sky-500', en_firma: 'bg-sky-500',
   firmada: 'bg-emerald-500', entregada: 'bg-emerald-600', error: 'bg-rose-500', devolucion_solicitada: 'bg-orange-500',
   devuelta: 'bg-slate-400', rechazada: 'bg-slate-400',
 };

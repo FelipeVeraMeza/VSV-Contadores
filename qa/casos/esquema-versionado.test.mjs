@@ -62,7 +62,9 @@ describe('SEC-008 · el repositorio describe la base de producción', () => {
         // repositorio ya no alcanza para levantar el sistema.
         const declaradas = tablasDeclaradas();
         const enProd = await tablasEnProduccion();
-        const huerfanas = [...enProd].filter(t => !declaradas.has(t)).sort();
+        // Un respaldo puntual (tabla_dup_AAAAMMDD) no es parte del esquema: una base
+        // nueva no lo necesita. El 21-12-2026 había uno, de la cartola del 07-10.
+        const huerfanas = [...enProd].filter(t => !declaradas.has(t) && !/_dup_\d{8}$/.test(t)).sort();
 
         if (huerfanas.length) {
             console.log(`      ✗ ${huerfanas.length} tabla(s) en producción sin ningún CREATE TABLE en el repo:`);

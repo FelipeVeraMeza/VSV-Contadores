@@ -8,7 +8,6 @@
 // registrado en la bitácora.
 // =====================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { read, utils } from 'xlsx';
 import {
     Loader2, Download, Upload, Plus, Trash2, Eye, EyeOff, AlertCircle, ChevronDown, ChevronRight, Copy, Check, Send, ExternalLink,
 } from 'lucide-react';
@@ -154,6 +153,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
     const importar = async (file) => {
         if (!file) return;
         try {
+            const { read, utils } = await import('xlsx');
             const wb = read(await file.arrayBuffer());
             const filas = utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: false });
             const claves = Object.fromEntries(CAMPOS.map(([k, t]) => [norm(t), k]).concat(CAMPOS.map(([k]) => [k, k])));
@@ -303,7 +303,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                                 return (
                                     <li key={e.t} className={`flex items-center ${i < ETAPAS.length - 1 ? 'flex-1' : ''}`}>
                                         <span className="flex items-center gap-2">
-                                            <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                            <span className={`h-6 w-6 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
                                                 hecha ? 'bg-emerald-500 text-white' : enCurso ? (p.estado === 'vencida' ? 'bg-red-500 text-white' : 'bg-slate-900 text-white') : 'bg-slate-100 text-slate-400'}`}>
                                                 {hecha ? <Check size={13} /> : i + 1}
                                             </span>
@@ -317,7 +317,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                     )}
                     <div className="flex items-start gap-4 flex-wrap">
                         <div className="flex-1 min-w-[220px]">
-                            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">Próximo paso</p>
+                            <p className="text-xs font-medium text-slate-400">Próximo paso</p>
                             <p className="text-[14px] text-slate-800 mt-0.5">{queToca}</p>
                             {!cerrada && (
                                 <p className={`text-[12px] mt-1 ${faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
@@ -363,7 +363,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                             <span className="text-slate-500">Clave <span className="text-slate-800 font-mono">{cred ? cred.clave : '••••••••'}</span>
                                 {cred && <button onClick={() => copiar('clave', cred.clave)} className="ml-1 text-slate-400 hover:text-slate-700">{copiado === 'clave' ? <Check size={12} /> : <Copy size={12} />}</button>}
                             </span>
-                            <span className="text-[11px] text-slate-400">Ver la clave queda registrado en la bitácora.</span>
+                            <span className="text-xs text-slate-400">Ver la clave queda registrado en la bitácora.</span>
                         </div>
                     ) : (
                         <p className="text-[12px] text-amber-700">Este cliente no tiene usuario y clave de Previred registrados.</p>
@@ -374,17 +374,17 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                     {[['AFP + SIS', t.afp], ['Salud', t.salud], ['Cesantía', t.afc], ['Mutual', t.mutual], ['Trabajadores', null, p.trabajadores]].map(([n, v, x]) => (
                         <div key={n} className="bg-white border border-[#efe8dd] rounded-lg px-3 py-2">
-                            <p className="text-[11px] text-slate-500 truncate">{n}</p>
+                            <p className="text-xs text-slate-500 truncate">{n}</p>
                             <p className="text-[14px] font-semibold tabular-nums text-slate-900">{x !== undefined ? x : clp(v)}</p>
                         </div>
                     ))}
                     <div className="bg-slate-900 rounded-lg px-3 py-2 text-white">
-                        <p className="text-[11px] text-white/60">Total</p>
+                        <p className="text-xs text-white/60">Total</p>
                         <p className="text-[14px] font-semibold tabular-nums">{clp(p.totalPagar)}</p>
                     </div>
                 </div>
 
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                     En Remuneraciones: {liq.vigentes} trabajador{liq.vigentes === 1 ? '' : 'es'} vigente{liq.vigentes === 1 ? '' : 's'} ·{' '}
                     {liq.aprobadas} de {liq.total} liquidaci{liq.total === 1 ? 'ón' : 'ones'} aprobada{liq.aprobadas === 1 ? '' : 's'}.
                     {liq.vigentes > liq.aprobadas && <span className="text-amber-700"> Faltan liquidaciones por aprobar: esos trabajadores no entran a la planilla.</span>}
@@ -412,10 +412,10 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
 
                 <Seccion titulo={`Trabajadores (${(p.lineas || []).length})`}
                     extra={<div className="flex items-center gap-2">
-                        <button onClick={() => setManual(m => !m)} className="text-[11px] text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+                        <button onClick={() => setManual(m => !m)} className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
                             {manual ? 'Ver tabla' : 'Vista para carga manual'}
                         </button>
-                        {editable && <button onClick={plantilla} className="text-[11px] text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">Plantilla Excel</button>}
+                        {editable && <button onClick={plantilla} className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">Plantilla Excel</button>}
                     </div>}>
                     {!(p.lineas || []).length ? (
                         <p className="text-[12px] text-slate-400">Sin trabajadores. Carga las liquidaciones aprobadas, agrégalos a mano o importa un Excel.</p>
@@ -430,7 +430,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                                           ['Cotización salud', l.cotizacionSalud], ['Mutualidad', l.mutual], ['Cesantía trabajador', l.cesantiaTrabajador],
                                           ['Cesantía empleador', l.cesantiaEmpleador], ['Cargas familiares', l.cargas]].map(([n, v]) => (
                                             <button key={n} onClick={() => copiar(`${l.id}${n}`, v)} className="flex items-center justify-between gap-2 py-0.5 text-left hover:bg-slate-50 rounded">
-                                                <span className="text-[11px] text-slate-500">{n}</span>
+                                                <span className="text-xs text-slate-500">{n}</span>
                                                 <span className="text-[12px] tabular-nums text-slate-800 flex items-center gap-1">
                                                     {typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v ?? '')) ? Math.round(Number(v)).toLocaleString('es-CL') : (v || '—')}
                                                     {copiado === `${l.id}${n}` ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} className="text-slate-300" />}
@@ -443,9 +443,9 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                         </div>
                     ) : (
                         <div className="overflow-x-auto -mx-4">
-                            <table className="w-full min-w-[720px] text-[12px]">
+                            <table className="tarjetas w-full min-w-[720px] text-[12px]">
                                 <thead>
-                                    <tr className="text-[11px] text-slate-400 border-b border-[#f5f0e8]">
+                                    <tr className="text-xs text-slate-400 border-b border-[#f5f0e8]">
                                         <th className="text-left font-normal px-4 py-1">Trabajador</th>
                                         <th className="text-right font-normal px-2">Días</th>
                                         <th className="text-right font-normal px-2">Imponible</th>
@@ -463,7 +463,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
                                                 <button disabled={!editable} onClick={() => setModal({ tipo: 'linea', linea: l })} className="text-left disabled:cursor-default">
                                                     <span className="text-slate-800">{l.nombres} {l.apellidoPaterno}</span>
                                                     {(l.errores || []).length > 0 && <AlertCircle size={12} className="inline ml-1 text-red-500" />}
-                                                    <span className="block text-[11px] text-slate-400 tabular-nums">{l.rut || 'sin RUT'} · {l.origen === 'liquidacion' ? 'liquidación' : l.origen}</span>
+                                                    <span className="block text-xs text-slate-400 tabular-nums">{l.rut || 'sin RUT'} · {l.origen === 'liquidacion' ? 'liquidación' : l.origen}</span>
                                                 </button>
                                             </td>
                                             <td className="text-right px-2 tabular-nums">{Number(l.diasTrabajados)}</td>
@@ -485,7 +485,7 @@ const DetallePrevired = ({ id, equipo = [], onCerrar, onCambio, onIr }) => {
 
                 <Seccion titulo={<button onClick={abrirFicha} className="flex items-center gap-1">{verFicha ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Ficha del cliente</button>}>
                     {verFicha && ficha ? <FichaTributaria ficha={ficha} onGuardar={guardarFicha} modulo="previred" />
-                        : <p className="text-[11px] text-slate-400">Día de pago, caja de compensación y a quién se avisa.</p>}
+                        : <p className="text-xs text-slate-400">Día de pago, caja de compensación y a quién se avisa.</p>}
                 </Seccion>
 
                 <Seccion titulo="Historial">

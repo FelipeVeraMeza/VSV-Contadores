@@ -52,7 +52,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
 
   const Lista = ({ titulo, icono: Icono, items }) => items.length > 0 && (
     <div>
-      <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+      <p className="mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-400">
         <Icono className="h-3 w-3" /> {titulo} · {items.length}
       </p>
       <ul className="space-y-1.5">
@@ -60,7 +60,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
           <li key={n.id} className="group flex items-start gap-2 rounded-lg border border-[#efe8dd] bg-white px-3 py-2">
             <div className="min-w-0 flex-1">
               <p className="text-[12.5px] leading-relaxed text-slate-700">{n.texto}</p>
-              <p className="mt-0.5 text-[10px] text-slate-400">{n.esMio ? 'Tú' : (n.autor || 'Alguien del equipo')} · {fecha(n.fecha)}</p>
+              <p className="mt-0.5 text-xs text-slate-400">{n.esMio ? 'Tú' : (n.autor || 'Alguien del equipo')} · {fecha(n.fecha)}</p>
             </div>
             {n.puedoOlvidar && (
               <button onClick={() => olvidar(n.id)} disabled={borrando === n.id} title="Olvidar"
@@ -85,7 +85,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
       <div className="flex gap-1 overflow-x-auto border-b border-[#efe8dd] bg-white/40 px-3 py-1.5">
         {[['notas', 'Notas'], ...PESTANAS_MEMORIA].map(([id, nombre]) => (
           <button key={id} onClick={() => setPestana(id)}
-            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium
               ${pestana === id ? 'bg-[#199b4d]/10 text-[#167a3e]' : 'text-slate-500 hover:bg-slate-100'}`}>
             {nombre}
           </button>
@@ -96,7 +96,7 @@ export default function LoQueSe({ credenciales, onVolver }) {
 
       {pestana === 'notas' && <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
         <div className="flex items-start gap-2">
-          <Brain className="mt-0.5 h-4 w-4 shrink-0 text-[#199b4d]" />
+          <Brain className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
           <p className="text-[12.5px] leading-relaxed text-slate-600">
             Esto es lo que me han enseñado. Lo uso al responder; lo del equipo, con todos.
             Para enseñarme, dímelo en la conversación («aprende que…») o escríbelo acá.
@@ -111,14 +111,14 @@ export default function LoQueSe({ credenciales, onVolver }) {
             <div className="flex gap-1">
               {[['equipo', 'Para el equipo', Users], ['personal', 'Solo para mí', User]].map(([v, l, I]) => (
                 <button key={v} onClick={() => setAlcance(v)}
-                  className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px]
+                  className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs
                     ${alcance === v ? 'border-[#199b4d]/40 bg-[#199b4d]/10 text-[#167a3e]' : 'border-[#efe8dd] text-slate-500'}`}>
                   <I className="h-3 w-3" /> {l}
                 </button>
               ))}
             </div>
             <button onClick={guardar} disabled={!texto.trim() || guardando}
-              className="flex items-center gap-1 rounded-lg bg-[#199b4d] px-3 py-1.5 text-[12px] font-medium text-white disabled:opacity-40">
+              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12px] font-medium text-white disabled:opacity-40">
               {guardando && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Enseñar
             </button>
           </div>

@@ -63,7 +63,7 @@ const AuxiliarRemuneraciones = ({ empresaId, rango }) => {
         {vista === 'lineas' && (
           <Tabla filas={lineas} maxAlto="60vh" minWidth={1400} vacio="No hay liquidaciones aprobadas en el período." columnas={[
             { key: 'periodo', label: 'Período', fmt: (v) => <span className="capitalize">{formatMes(v)}</span> },
-            { key: 'trabajador', label: 'Trabajador', className: 'font-bold text-slate-900', fmt: (v, l) => <span>{v}<span className="block text-[10px] font-mono text-slate-400">{l.rut}</span></span> },
+            { key: 'trabajador', label: 'Trabajador', className: 'font-bold text-slate-900', fmt: (v, l) => <span>{v}<span className="block text-xs font-mono text-slate-400">{l.rut}</span></span> },
             { key: 'dias', label: 'Días', align: 'right' },
             ...cols,
           ]} />

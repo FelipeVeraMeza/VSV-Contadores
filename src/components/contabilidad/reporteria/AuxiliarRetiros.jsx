@@ -85,7 +85,7 @@ const AuxiliarRetiros = ({ empresaId, rango }) => {
             { key: 'monto', label: 'Monto', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b>, total: true },
             { key: 'numeroAsiento', label: 'Asiento', align: 'center', fmt: (v) => (v ? <span className="font-mono whitespace-nowrap">N° {v}</span> : '—') },
             { key: 'acc', label: '', align: 'right', fmt: (_, r) => (
-              <button type="button" className="text-[10px] text-slate-400 hover:text-red-600 underline"
+              <button type="button" className="text-xs text-slate-400 hover:text-red-600 underline"
                 onClick={() => { if (window.confirm(`¿Eliminar el retiro de ${formatCLP(r.monto)} del ${formatFecha(r.fecha)}? Se borra también su asiento.`)) ejecutar(() => eliminarRetiroApi(user.sessionId, empresaId, r.id), 'Retiro eliminado'); }}>eliminar</button>) },
           ]} />
         )}

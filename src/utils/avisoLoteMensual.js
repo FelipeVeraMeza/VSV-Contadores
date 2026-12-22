@@ -31,7 +31,7 @@ export const textoAviso = (periodo, porEmitir) => ({
     titulo: `Hoy toca emitir el lote de ${MESES[Number(periodo.slice(5, 7)) - 1]}`,
     descripcion: porEmitir > 0
         ? `Quedan ${porEmitir} cobro(s) por emitir del servicio de ${MESES[Number(periodo.slice(5, 7)) - 1]} ${periodo.slice(0, 4)}. `
-          + 'Revisa la planilla de precios y emite desde Facturación → Cobro del Mes.'
+          + 'Revisa la planilla de precios y emite desde Facturación → Cobranza.'
         : `No quedan cobros por emitir del servicio de ${MESES[Number(periodo.slice(5, 7)) - 1]}: revisa que el lote esté completo.`,
 });
 

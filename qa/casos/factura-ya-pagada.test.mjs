@@ -54,7 +54,7 @@ describe('Contra la base', () => {
   });
   test('Y12 C · un folio que no está en la cobranza: no marca nada y lo avisa', async () => {
     const r = await marcarPagadaAlEmitir(req, { folio: 'QA-NOEXISTE', organizacionId: org, pago: { medio: 'efectivo', fecha: HOY } });
-    assert.equal(r.pagada, false); assert.match(r.motivo, /márcala pagada en Cobro del Mes/);
+    assert.equal(r.pagada, false); assert.match(r.motivo, /márcala pagada en Cobranza/);
   });
   test('Y13 C · un cobro ANULADO no se resucita como pagado', async () => {
     const id = await cobro('QA-99002', 'ANULADA');

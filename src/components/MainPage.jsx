@@ -21,6 +21,8 @@ import { SiiProvider } from '@/contexts/SiiContext.jsx';
 // entre ellos. Poner el proveedor acá es lo que hace que una videollamada
 // sobreviva a irse a Contabilidad y volver. Ver el archivo para el porqué.
 import { LlamadaProvider } from '@/contexts/LlamadaContext.jsx';
+import { accionDeRuta } from '@/lib/inicioPersona';
+import { anotarUsoApi } from '@/services/dashboardService';
 // El asistente va acá por lo mismo que la llamada: MainPage no se desmonta al
 // cambiar de módulo, así que la conversación sobrevive a irse a Contabilidad y
 // volver.
@@ -34,6 +36,12 @@ import AvisoContabilizar from '@/components/ui/AvisoContabilizar';
 import QuienEstaConectado from '@/components/ui/QuienEstaConectado';
 import { subRRHH } from '@/config/rrhhNav';
 import { MARCA_CLIENTE } from '@/lib/vistaCliente';
+import BarraInferior from './armazon/BarraInferior';
+import InstalarApp from './armazon/InstalarApp';
+import { LogoOctopusLinea, PulpoOctopus } from './armazon/MarcaOctopus';
+import { registrarServiceWorker, vestirPestana } from '@/lib/instalarApp';
+import { useTablasMovil } from '@/lib/tablasMovil';
+import { adelantar, adelantarEnCalma } from '@/routes/secciones';
 
 function MainPage() {
   const { user, logout, selectedCompany } = useAuth(); 
@@ -42,6 +50,8 @@ function MainPage() {
   
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const contenido = useRef(null);
+  useTablasMovil();
   const [expandedModule, setExpandedModule] = useState(null);
   const [railCollapsed, setRailCollapsed] = useState(() => { try { return localStorage.getItem('sidebarRail') === '1'; } catch { return false; } });
   // Se recuerda si el asistente quedó abierto: quien lo usa a diario no tiene
@@ -134,9 +144,8 @@ function MainPage() {
     // hablar con alguien, sea por correo, por WhatsApp o por video.
     { id: 'reuniones',  name: 'Reuniones',     icon: Video },
     { id: 'plantillas', name: 'Plantillas',    icon: LayoutTemplate },
-    // «Correo Masivo» volvió a Facturación como «Envío de facturas» (29-09-2026):
-    // es el correo de LAS FACTURAS, y estaba lejos del Cobro del Mes, que es
-    // donde se trabaja con ellas.
+    // El correo de LAS FACTURAS vive en Facturación → Cobranza (21-12-2026), que
+    // es donde se trabaja con ellas.
   ];
 
   // Submódulos del menú de Facturación (soporte interno / SII).
@@ -149,13 +158,11 @@ function MainPage() {
   const subFacturacion = [
     ...(esAdministrador ? [
       { id: 'dashboard', name: 'Resumen',                icon: LayoutDashboard },
-      { id: 'cobros',    name: 'Cobro del Mes',          icon: Wallet },
+      // Cobro del Mes + Envío de facturas, juntos desde el 21-12-2026.
+      { id: 'cobranza',  name: 'Cobranza',               icon: Wallet },
     ] : []),
     { id: 'emision',    name: 'Emitir DTE',              icon: FileText },
-    ...(esAdministrador ? [
-      { id: 'envios',    name: 'Envío de facturas',      icon: Send },
-    ] : []),
-    { id: 'documentos', name: 'Historial de Documentos', icon: FileText },
+    { id: 'documentos', name: 'Historial de documentos', icon: FileText },
   ];
 
   // Oficina virtual · venta online (20-10-2026). Cuelga del permiso del CRM,
@@ -217,6 +224,14 @@ function MainPage() {
   // las sub-páginas de cada sección se muestran como pestañas DENTRO de la página).
 
   // Auto-expandir Contabilidad cuando estás dentro de esa ruta
+  // El perfil de solo Cobranza no tiene otras pantallas: cualquier otra ruta vuelve acá.
+  useEffect(() => {
+    if (user?.soloCobranza !== true) return;
+    const sub = new URLSearchParams(location.search).get('sub');
+    const vale = (location.pathname === '/facturacion' && sub === 'cobranza') || (location.pathname === '/comunicaciones' && sub === 'whatsapp');
+    if (!vale) navigate(location.pathname === '/comunicaciones' ? '/comunicaciones?sub=whatsapp' : '/facturacion?sub=cobranza', { replace: true });
+  }, [user?.soloCobranza, location.pathname, location.search, navigate]);
+
   useEffect(() => {
     if (location.pathname.startsWith('/contabilidad')) setExpandedModule('contabilidad');
     else if (location.pathname.startsWith('/CRM')) setExpandedModule('CRM');
@@ -230,6 +245,11 @@ function MainPage() {
   }, [location.pathname]);
 
   const subActivo = new URLSearchParams(location.search).get('sub');
+
+  // Cuenta qué secciones abre cada uno, para proponerle atajos en el inicio
+  // (22-12-2026). Solo el nombre de la sección; un cambio de filtro no cuenta.
+  const seccion = user?.rol === 'Administrador' ? accionDeRuta(location.pathname, location.search) : null;
+  useEffect(() => { if (seccion && user?.sessionId) anotarUsoApi(user.sessionId, `abrir:${seccion}`); }, [seccion, user?.sessionId]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -299,7 +319,13 @@ function MainPage() {
     oficinaVirtual: 'puedeVerCrm',
     admin:          'puedeVerAdmin',
   };
-  const modulosVisibles = modules.filter((m) => {
+  // PERFIL «SOLO COBRANZA» · 21-12-2026: Cobranza y su propio WhatsApp. El
+  // candado de verdad es del servidor (lib/perfilCobranza.js).
+  const soloCobranza = user?.soloCobranza === true;
+  const modulosVisibles = soloCobranza ? [
+    { id: 'facturacion', path: '/facturacion', name: 'Cobranza', icon: Wallet, sub: [{ id: 'cobranza', name: 'Cobranza', icon: Wallet }] },
+    { id: 'comunicaciones', path: '/comunicaciones', name: 'WhatsApp', icon: MessageCircle, sub: [{ id: 'whatsapp', name: 'WhatsApp', icon: MessageCircle }] },
+  ] : modules.filter((m) => {
     const bandera = BANDERA_POR_MODULO[m.id];
     if (!bandera || !user?.modulos) return true;   // sin configurar = ve todo
     return user.modulos[bandera] !== false;
@@ -331,11 +357,51 @@ function MainPage() {
   // El modo "rail" (solo íconos) aplica únicamente en escritorio.
   const rail = railCollapsed && windowWidth >= 1024;
 
+  // APP EN EL TELÉFONO · 22-12-2026. El ícono y el nombre dependen de quién
+  // entró: el equipo instala Octopus; el cliente, Simple Pyme.
+  useEffect(() => { vestirPestana(esCliente ? 'cliente' : 'octopus'); registrarServiceWorker(); }, [esCliente]);
+
+  // La barra de abajo: lo que más se abre, y solo lo que esta persona puede ver.
+  const visibles = new Set(menu.map((m) => m.id));
+  const barra = (esCliente ? [
+    { id: 'dashboard', modulo: 'dashboard', nombre: 'Inicio', icon: LayoutDashboard, ruta: '/dashboard' },
+    { id: 'CRM', modulo: 'CRM', nombre: 'Mi empresa', icon: Building2, ruta: '/CRM?sub=list' },
+    { id: 'facturacion', modulo: 'facturacion', nombre: 'Facturas', icon: FileText, ruta: '/facturacion' },
+    { id: 'perfil', modulo: 'perfil', nombre: 'Perfil', icon: UserCircle, ruta: '/perfil' },
+  ] : soloCobranza ? [
+    { id: 'facturacion', modulo: 'facturacion', nombre: 'Cobranza', icon: Wallet, ruta: '/facturacion?sub=cobranza' },
+    { id: 'comunicaciones', modulo: 'comunicaciones', nombre: 'WhatsApp', icon: MessageCircle, ruta: '/comunicaciones?sub=whatsapp' },
+  ] : [
+    { id: 'dashboard', modulo: 'dashboard', nombre: 'Inicio', icon: LayoutDashboard, ruta: '/dashboard' },
+    { id: 'CRM', modulo: 'CRM', nombre: 'Clientes', icon: Building2, ruta: '/CRM?sub=list' },
+    { id: 'facturacion', modulo: 'facturacion', nombre: esAdministrador ? 'Cobranza' : 'Facturas', icon: esAdministrador ? Wallet : FileText, ruta: esAdministrador ? '/facturacion?sub=cobranza' : '/facturacion' },
+    { id: 'tareas', modulo: 'tareas', nombre: 'Tareas', icon: TicketIcon, ruta: '/tareas?sub=mias' },
+    // Quien no ve alguna de las anteriores recibe estas en su lugar.
+    { id: 'comunicaciones', modulo: 'comunicaciones', nombre: 'Mensajes', icon: Megaphone, ruta: '/comunicaciones' },
+    { id: 'bancos', modulo: 'bancos', nombre: 'Bancos', icon: Landmark, ruta: '/bancos' },
+  ]).filter((o) => visibles.has(o.modulo)).slice(0, 4);
+  const moduloActivo = menu.find((m) => location.pathname.startsWith(m.path.split('?')[0]))?.id;
+
+  // Lo de la barra se baja apenas la página queda quieta: abrirlo es inmediato.
+  const porAdelantar = barra.map((o) => o.modulo).join(',');
+  useEffect(() => adelantarEnCalma(porAdelantar.split(',')), [porAdelantar]);
+
+  // Con el menú abierto en el teléfono, «Escape» lo cierra y el fondo no se mueve.
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const f = (e) => { if (e.key === 'Escape') setSidebarOpen(false); };
+    document.addEventListener('keydown', f);
+    return () => document.removeEventListener('keydown', f);
+  }, [sidebarOpen]);
+
+  // Cada sección parte desde arriba: el que se desplaza es <main>, no la ventana.
+  useEffect(() => { contenido.current?.scrollTo?.(0, 0); }, [location.pathname, subActivo]);
+
   return (
     <LlamadaProvider>
       {/* El cliente conoce a su contador como Simple Pyme, no como «VSV Pro». */}
       <Helmet><title>{esCliente ? MARCA_CLIENTE.tituloPestana : 'Octopus | Sistema Contable'}</title></Helmet>
-      <div className="flex h-screen overflow-hidden bg-[#f7f5f0] font-sans">
+      <div className="alto-pantalla flex overflow-hidden bg-[#f7f5f0] font-sans">
         
         {/* Fondo oscuro detrás del menú en teléfono.
             El menú se abre encima del contenido, pero antes no había forma de
@@ -357,10 +423,11 @@ function MainPage() {
         <AnimatePresence>
           {(sidebarOpen || windowWidth >= 1024) && (
             <motion.aside
-              initial={{ x: -300, opacity: 0, width: rail ? 76 : 240 }}
-              animate={{ x: 0, opacity: 1, width: rail ? 76 : 240 }}
-              exit={{ x: -300, opacity: 0 }}
-              transition={{ x: { type: 'tween', duration: 0.25 }, width: { type: 'tween', duration: 0.2 } }}
+              initial={windowWidth >= 1024 ? false : { x: -320, width: 300 }}
+              animate={{ x: 0, width: windowWidth < 1024 ? 300 : rail ? 76 : 240 }}
+              exit={{ x: -320 }}
+              transition={{ x: { type: 'tween', ease: 'easeOut', duration: 0.2 }, width: { type: 'tween', duration: 0.18 } }}
+              aria-label="Menú"
               // ESCALA DE CAPAS del armazón — subir esto tiene una razón:
               //   header 30 · fondo del menú 55 · MENÚ 60 · modales 100
               // El menú estaba en 50, el mismo valor que usan varios elementos
@@ -368,18 +435,30 @@ function MainPage() {
               // contenido— así que los botones de la página se dibujaban encima
               // del menú abierto. Con 60 el menú gana siempre, y los modales
               // (100) siguen por encima de él, que es lo correcto.
-              className="fixed lg:relative inset-y-0 left-0 z-[60] h-full bg-white border-r border-[#efe8dd] flex flex-col overflow-hidden"
+              className="no-imprimir fixed lg:relative inset-y-0 left-0 z-[60] h-full max-w-[86vw] bg-white border-r border-[#efe8dd] flex flex-col overflow-hidden"
+              style={{ paddingTop: 'var(--sa-arriba)', paddingLeft: 'var(--sa-izq)' }}
             >
               {/* Encabezado: logo + botón para colapsar el panel */}
-              <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[68px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
-                {!rail && (
-                  <h1 className="text-slate-900 font-semibold text-[17px] flex items-center gap-2 tracking-[-0.01em] min-w-0">
-                    <ShieldCheck className="text-[#199b4d] h-6 w-6 flex-shrink-0" /><span className="truncate">{esCliente ? MARCA_CLIENTE.nombre : 'Octopus'}</span>
+              <div className={`flex items-center ${rail ? 'justify-center' : 'justify-between'} gap-2 h-[60px] px-4 border-b border-[#efe8dd] flex-shrink-0`}>
+                {/* El logo lleva al inicio, como en cualquier sitio. El cliente ve su
+                    marca, Simple Pyme, y no la interna. */}
+                {rail ? null : esCliente ? (
+                  <h1 className="flex min-w-0 items-center gap-2 text-[17px] font-semibold tracking-[-0.01em] text-slate-900">
+                    <ShieldCheck className="h-6 w-6 flex-shrink-0 text-emerald-600" /><span className="truncate">{MARCA_CLIENTE.nombre}</span>
                   </h1>
+                ) : (
+                  <button type="button" title="Ir al inicio" aria-label="Octopus ERP, ir al inicio" className="flex min-w-0 items-center rounded-lg"
+                    onClick={() => { navigate(menu[0]?.path || '/dashboard'); setSidebarOpen(false); }}>
+                    <LogoOctopusLinea />
+                  </button>
                 )}
-                <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'}
+                <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Cerrar menú"
+                  className="-mr-2 inline-flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-slate-500 lg:hidden">
+                  <X className="h-5 w-5" />
+                </button>
+                <button onClick={toggleRail} title={rail ? 'Expandir panel' : 'Colapsar panel'} aria-label={rail ? 'Expandir panel' : 'Colapsar panel'}
                   className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0">
-                  {rail ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+                  {rail ? (esCliente ? <PanelLeftOpen className="h-5 w-5" /> : <PulpoOctopus alto={30} />) : <PanelLeftClose className="h-5 w-5" />}
                 </button>
               </div>
 
@@ -405,6 +484,10 @@ function MainPage() {
                           if (tieneSub) { setExpandedModule(expandido ? null : m.id); if (!isActive) navigate(m.path); }
                           else { navigate(m.path); if (windowWidth < 1024) setSidebarOpen(false); }
                         }}
+                        onPointerEnter={() => adelantar(m.id)}
+                        onPointerDown={() => adelantar(m.id)}
+                        aria-current={isActive ? 'page' : undefined}
+                        aria-expanded={tieneSub && !rail ? expandido : undefined}
                         title={rail ? m.name : undefined}
                         // EL ACTIVO ES IGUAL EN TODOS LOS MÓDULOS (16-12-2026).
                         // Cada módulo tenía su degradé —el CRM rosado, Facturación
@@ -413,8 +496,8 @@ function MainPage() {
                         // no aparecía en ninguna otra parte del sistema. Ahora el
                         // activo es un fondo verde muy suave con una línea a la
                         // izquierda, el mismo para todos (auditoría de diseño, regla 4).
-                        className={`w-full flex items-center ${rail ? 'justify-center' : 'justify-between'} px-3 h-10 rounded-lg transition-colors ${
-                          isActive ? 'bg-[#effaf3] text-[#126535] shadow-[inset_3px_0_0_#199b4d]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        className={`w-full flex items-center ${rail ? 'justify-center' : 'justify-between'} px-3 h-11 lg:h-10 rounded-lg transition-colors ${
+                          isActive ? 'bg-emerald-50 text-emerald-700 shadow-[inset_3px_0_0_#199b4d]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
                         <span className={`flex items-center min-w-0 ${rail ? '' : 'space-x-3'}`}>
@@ -430,6 +513,7 @@ function MainPage() {
                           {expandido && (
                             <motion.div
                               initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.16, ease: 'easeOut' }}
                               className="overflow-hidden ml-5 my-1 border-l border-[#ebe5da] pl-2 space-y-0.5"
                             >
                               {m.sub.map((s) => {
@@ -438,7 +522,7 @@ function MainPage() {
                                 return (
                                   <button key={s.id}
                                     onClick={() => { navigate(`${m.path}?sub=${s.id}`); if (windowWidth < 1024) setSidebarOpen(false); }}
-                                    className={`w-full flex items-center gap-2.5 px-3 h-8 rounded-md transition-colors text-left ${subActive ? 'bg-[#effaf3] text-[#126535] font-medium' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
+                                    className={`w-full flex items-center gap-2.5 px-3 h-10 lg:h-8 rounded-md transition-colors text-left ${subActive ? 'bg-emerald-50 text-emerald-700 font-medium' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
                                     <SubIcon className="h-4 w-4 flex-shrink-0" />
                                     <span className="text-[13px] truncate">{s.name}</span>
                                   </button>
@@ -452,29 +536,54 @@ function MainPage() {
                   );
                 })}
               </nav>
+
+              {/* En el teléfono, quién soy y «Cerrar sesión» viven acá y no en el
+                  encabezado: un toque de más arriba a la derecha lo sacaba a uno
+                  del sistema (22-12-2026). */}
+              <div className="pie-seguro flex-shrink-0 space-y-1 border-t border-[#efe8dd] px-3 pt-2 lg:hidden">
+                <InstalarApp nombre={esCliente ? MARCA_CLIENTE.nombre : 'Octopus'} />
+                <div className="flex items-center gap-3 px-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13.5px] font-semibold text-slate-900">{user?.nombre}</p>
+                    {!esCliente && <p className="text-xs text-slate-500">{user?.rol}</p>}
+                  </div>
+                  <button type="button" onClick={logout} className="flex h-11 flex-shrink-0 items-center gap-2 rounded-lg px-3 text-[13.5px] font-medium text-slate-600 hover:bg-red-50 hover:text-red-700">
+                    <LogOut className="h-[18px] w-[18px]" /> Salir
+                  </button>
+                </div>
+              </div>
             </motion.aside>
           )}
         </AnimatePresence>
 
-        <div className="flex-1 flex flex-col h-full overflow-hidden w-full">
+        <div className="flex-1 flex flex-col h-full overflow-hidden w-full min-w-0">
           {/* HEADER CON SELECTOR GLOBAL
               En teléfono todo esto no cabía en una fila: el encabezado se salía y
               arrastraba a toda la aplicación con scroll horizontal. Ahora los tres
               grupos pueden encogerse (`min-w-0`) y las separaciones son menores en
               pantallas chicas. */}
-          <header className="bg-white border-b border-[#efe8dd] w-full z-30 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
-            <div className="flex items-center flex-shrink-0">
-              <Button variant="ghost" size="icon" onClick={() => setSidebarOpen(!sidebarOpen)} className="lg:hidden text-slate-700">
+          <header className="no-imprimir relative z-30 w-full flex-shrink-0 border-b border-[#efe8dd] bg-white"
+            style={{ paddingTop: 'var(--sa-arriba)', paddingLeft: 'var(--sa-izq)', paddingRight: 'var(--sa-der)' }}>
+           <div className="mx-auto flex h-14 w-full max-w-[1664px] items-center gap-2 px-3 sm:gap-4 sm:px-5 md:h-[60px] lg:px-8">
+            <div className="flex flex-shrink-0 items-center lg:hidden">
+              {/* Teléfono: el pulpo lleva al inicio y el menú está abajo, al alcance
+                  del pulgar. Tablet: el botón del menú de siempre. */}
+              {!esCliente && (
+                <button type="button" aria-label="Ir al inicio" onClick={() => navigate(menu[0]?.path || '/dashboard')} className="flex h-11 w-10 items-center justify-center md:hidden">
+                  <PulpoOctopus alto={32} />
+                </button>
+              )}
+              <Button variant="ghost" size="icon" aria-label={sidebarOpen ? 'Cerrar menú' : 'Abrir menú'} onClick={() => setSidebarOpen(!sidebarOpen)} className="hidden text-slate-700 md:inline-flex [@media(max-height:480px)]:inline-flex">
                 {sidebarOpen ? <X /> : <Menu />}
               </Button>
             </div>
 
             {/* AQUÍ EL SELECTOR GLOBAL QUE CAMBIA LA EMPRESA EN TODO EL SISTEMA */}
-            <div className="min-w-0 flex-shrink">
+            <div className="min-w-0 flex-1 md:flex-none">
               <GlobalCompanySelector />
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-4 flex-shrink-0">
+            <div className="ml-auto flex flex-shrink-0 items-center gap-0.5 md:gap-2">
               {/* Se marca en verde cuando está abierto: sin eso, con el panel
                   cerrado en móvil no hay forma de saber si sigue activo. */}
               {/* Asistente, quién está conectado, avisos y facturación pendiente
@@ -484,34 +593,38 @@ function MainPage() {
               {user?.rol === 'Administrador' && (
               <button
                 onClick={alternarAsistente}
-                title="Asistente VSV AI"
-                className={`flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg transition-colors ${
+                title="Asistente VSV AI" aria-label="Asistente VSV AI"
+                className={`flex h-11 w-10 md:h-10 items-center justify-center rounded-lg transition-colors ${
                   asistenteAbierto
-                    ? 'bg-[#199b4d] text-white'
-                    : 'text-slate-400 hover:bg-slate-100 hover:text-[#199b4d]'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-[#15803f]'
                 }`}
               >
                 <Sparkles className="h-5 w-5" />
               </button>
               )}
-              <QuienEstaConectado />
+              <div className="hidden md:block"><QuienEstaConectado /></div>
               <CampanaNotificaciones />
               {/* «Hay que contabilizar» tras extraer del SII (10-12-2026). Es
                   flotante: se dibuja abajo a la derecha, no en el encabezado. */}
               <AvisoContabilizar />
-              <AvisoFacturacion />
+              <div className="hidden md:block"><AvisoFacturacion /></div>
               </>)}
-              <div className="hidden md:block text-right mr-2">
-                <p className="text-slate-900 text-[13px] font-semibold">{user?.nombre}</p>
+              <div className="hidden md:block text-right ml-2 mr-1 max-w-[180px]">
+                <p className="truncate text-slate-900 text-[13px] font-semibold">{user?.nombre}</p>
                 {/* El rol sirve para distinguir al equipo; al cliente «CLIENTE» no le dice nada. */}
-                {!esCliente && <p className="text-[11.5px] text-slate-500">{user?.rol}</p>}
+                {!esCliente && <p className="text-xs text-slate-500">{user?.rol}</p>}
               </div>
-              <Button variant="ghost" size="icon" onClick={logout} className="h-9 w-9 sm:h-10 sm:w-10 text-slate-400 hover:text-red-500"><LogOut /></Button>
+              <Button variant="ghost" size="icon" onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión" className="hidden h-10 w-10 text-slate-400 hover:text-red-500 md:inline-flex"><LogOut className="h-5 w-5" /></Button>
             </div>
+           </div>
           </header>
 
-          <main className="flex-1 overflow-y-auto custom-scrollbar p-3 sm:p-5 lg:p-8">
-            <div className="max-w-[1600px] mx-auto h-full">
+          <main ref={contenido} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain custom-scrollbar p-3 sm:p-5 lg:px-8 lg:py-6">
+            {/* En el teléfono la página crece con su contenido y se desliza entera; en el
+                computador llena la pantalla y se mueve la tabla (22-12-2026). Lo que
+                sí necesita alto fijo (chat, correo) usa la clase `alto-modulo`. */}
+            <div className="caja-seccion max-w-[1600px] mx-auto md:h-full">
               <SiiProvider>
                 <ErrorDePantalla key={location.pathname}>
                   <Suspense fallback={<DelayedLoader />}>
@@ -521,6 +634,9 @@ function MainPage() {
               </SiiProvider>
             </div>
           </main>
+          <BarraInferior opciones={barra} activa={moduloActivo} menuAbierto={sidebarOpen}
+            onApoyar={adelantar} onMenu={() => setSidebarOpen((v) => !v)}
+            onIr={(o) => { setSidebarOpen(false); navigate(o.ruta); }} />
         </div>
 
         {/* El asistente es hermano de la columna de contenido, no hijo: así en

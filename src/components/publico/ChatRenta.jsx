@@ -19,7 +19,7 @@ const SUGERENCIAS = [
   '¿Puedo corregir después de enviar?',
   'No tengo la clave del SII',
 ];
-const VERDE = 'bg-[#199b4d] hover:bg-[#158240]';
+const VERDE = 'bg-[#15803f] hover:bg-[#126535]';
 
 const BotonWhatsapp = ({ chico = false }) => (
   <a href={enlaceWhatsappRenta()} target="_blank" rel="noreferrer"
@@ -96,9 +96,9 @@ export default function ChatRenta({ anio = null }) {
   const soloBienvenida = mensajes.length === 1;
   return (
     <div data-chat-renta="" role="dialog" aria-label="Asistente del formulario"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-[85vh] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:h-[560px] sm:w-[380px] sm:rounded-2xl">
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[85dvh] flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:h-[560px] sm:w-[380px] sm:rounded-2xl">
       <div className="flex items-center gap-3 border-b border-slate-100 bg-[#f7f5f0] px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#199b4d] text-[13px] font-bold text-white" aria-hidden>SP</span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#15803f] text-[13px] font-bold text-white" aria-hidden>SP</span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold text-slate-900">Asistente Simple Pyme</p>
           <p className="text-[12px] text-slate-500">Dudas sobre el formulario de renta</p>
@@ -112,7 +112,7 @@ export default function ChatRenta({ anio = null }) {
         {mensajes.map((m, i) => (
           <div key={i} className={`flex ${m.de === 'cliente' ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-[14px] leading-snug ${m.de === 'cliente'
-              ? 'rounded-br-sm bg-[#199b4d] text-white' : 'rounded-bl-sm bg-slate-100 text-slate-800'}`}>
+              ? 'rounded-br-sm bg-[#15803f] text-white' : 'rounded-bl-sm bg-slate-100 text-slate-800'}`}>
               {m.texto}
               {m.whatsapp && <div><BotonWhatsapp /></div>}
             </div>

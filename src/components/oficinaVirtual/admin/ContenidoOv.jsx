@@ -59,7 +59,7 @@ export default function ContenidoOv() {
           <p className="text-[13px] font-semibold text-slate-800">Landing</p>
           <a href={rutaApp('/oficina-virtual')} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-slate-500 hover:text-slate-800">Ver la landing <ExternalLink size={11} /></a>
         </div>
-        <p className="mb-2 text-[11px] text-slate-400">Los precios (anual $45.000, 3 años $105.000 y 5 años $120.000, + IVA) los pone el sistema y no se editan aquí.</p>
+        <p className="mb-2 text-xs text-slate-400">Los precios (anual $45.000, 3 años $105.000 y 5 años $120.000, + IVA) los pone el sistema y no se editan aquí.</p>
         {['encabezado', 'subtitulo'].map((k) => (
           <Bloque key={k} titulo={k === 'encabezado' ? 'Encabezado' : 'Subtítulo'} clave={k} valor={c[k]} {...p}>
             <textarea rows={k === 'subtitulo' ? 3 : 1} className={area} value={c[k]} onChange={(e) => set(k, e.target.value)} />
@@ -111,7 +111,7 @@ export default function ContenidoOv() {
 
       <div className="rounded-xl border border-[#efe8dd] bg-white px-4 py-3">
         <p className="mb-1 text-[13px] font-semibold text-slate-800">Respuestas del chatbot</p>
-        <p className="mb-2 text-[11px] text-slate-400">Las preguntas mínimas se responden con estos textos, sin IA. Lo demás lo responde la IA con los textos de la landing; si no sabe, usa «Cuando no sabe» y avisa por WhatsApp.</p>
+        <p className="mb-2 text-xs text-slate-400">Las preguntas mínimas se responden con estos textos, sin IA. Lo demás lo responde la IA con los textos de la landing; si no sabe, usa «Cuando no sabe» y avisa por WhatsApp.</p>
         <Bloque titulo="Textos del chat" clave="chat" valor={c.chat} {...p}>
           <div className="space-y-2.5">
             {Object.keys(ETIQUETA_CHAT).map((k) => (

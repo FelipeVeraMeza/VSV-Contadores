@@ -14,7 +14,7 @@ export const Panel = ({ titulo, ayuda, accion, children, className = '' }) => (
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efe8dd] px-4 py-2.5">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-slate-900">{titulo}</h2>
-          {ayuda && <p className="text-[11px] text-slate-500">{ayuda}</p>}
+          {ayuda && <p className="text-xs text-slate-500">{ayuda}</p>}
         </div>
         {accion}
       </header>
@@ -24,9 +24,9 @@ export const Panel = ({ titulo, ayuda, accion, children, className = '' }) => (
 );
 export const Dato = ({ titulo, valor, nota, alerta }) => (
   <div className="min-w-0 px-4 py-3">
-    <p className="text-[11px] text-slate-500">{titulo}</p>
+    <p className="text-xs text-slate-500">{titulo}</p>
     <p className={`text-lg font-semibold tabular-nums ${alerta ? 'text-rose-700' : 'text-slate-900'}`}>{alerta && <AlertTriangle size={14} className="mr-1 inline -mt-0.5" />}{valor}</p>
-    {nota && <p className="text-[11px] text-slate-500">{nota}</p>}
+    {nota && <p className="text-xs text-slate-500">{nota}</p>}
   </div>
 );
 export const Vacio = ({ children }) => <p className="px-4 py-6 text-center text-xs text-slate-400">{children}</p>;

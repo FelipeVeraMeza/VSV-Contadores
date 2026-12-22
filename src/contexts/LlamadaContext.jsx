@@ -94,7 +94,7 @@ const Cronometro = ({ desde }) => {
         const id = setInterval(marcar, 1000);
         return () => clearInterval(id);
     }, [desde]);
-    return <span className="text-[11px] font-semibold text-slate-300 tabular-nums shrink-0" title="Tiempo de la reunión">{texto}</span>;
+    return <span className="text-xs font-semibold text-slate-300 tabular-nums shrink-0" title="Tiempo de la reunión">{texto}</span>;
 };
 
 // ---------------------------------------------------------------------
@@ -117,10 +117,10 @@ const NotaFinalModal = ({ reunion, onListo, onSaltar }) => {
         finally { setGuardando(false); }
     };
     return (
-        <div className="fixed inset-0 z-[130] bg-black/60 flex items-center justify-center p-4">
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4">
             <div className="w-full max-w-md bg-white rounded-2xl border border-[#efe8dd] shadow-2xl p-5">
-                <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest mb-1">¿Qué quedó acordado?</h3>
-                <p className="text-[11px] text-slate-500 mb-3">
+                <h3 className="text-sm font-semibold text-slate-900 mb-1">¿Qué quedó acordado?</h3>
+                <p className="text-xs text-slate-500 mb-3">
                     De «{reunion.titulo}». Queda guardado en la reunión{reunion.personaNombre ? ` y en la ficha de ${reunion.personaNombre}` : ''}.
                 </p>
                 <textarea
@@ -128,11 +128,11 @@ const NotaFinalModal = ({ reunion, onListo, onSaltar }) => {
                     rows={5} autoFocus placeholder="Los acuerdos, los pendientes, lo que hay que hacer…"
                     value={notas} onChange={(e) => setNotas(e.target.value)} />
                 <div className="flex gap-2 mt-3">
-                    <button onClick={onSaltar} className="flex-1 text-[11px] font-bold text-slate-500 hover:text-slate-800 py-2">
+                    <button onClick={onSaltar} className="flex-1 text-xs font-bold text-slate-500 hover:text-slate-800 py-2">
                         Dejarla abierta
                     </button>
                     <button onClick={cerrar} disabled={guardando}
-                        className="flex-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg py-2 text-[11px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                        className="flex-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg py-2 text-xs font-semibold flex items-center justify-center gap-2">
                         {guardando ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
                         Guardar y cerrar
                     </button>
@@ -196,40 +196,40 @@ const InvitarModal = ({ reunion, onCerrar, onAgregado }) => {
         <div key={u.id} className="flex items-center gap-2 px-3 py-1.5 border-b border-[#efe8dd] last:border-0">
             <span className="text-xs text-slate-700 truncate flex-1">{u.nombre}</span>
             <button onClick={() => invitar(u)} disabled={!!enviando}
-                className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 rounded-md px-2 py-1 disabled:opacity-50 shrink-0">
+                className="flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 rounded-md px-2 py-1 disabled:opacity-50 shrink-0">
                 {enviando === u.id ? <Loader2 size={12} className="animate-spin" /> : <UserPlus size={12} />} Invitar
             </button>
         </div>
     );
 
     return (
-        <div className="fixed inset-0 z-[130] bg-black/50 flex items-center justify-center p-4" onClick={onCerrar}>
-            <div className="w-full max-w-sm bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[80vh] flex flex-col"
+        <div className="ventana fixed inset-0 z-[130] bg-slate-900/45 flex items-center justify-center p-4" onClick={onCerrar}>
+            <div className="w-full max-w-sm bg-white rounded-2xl border border-[#efe8dd] shadow-2xl max-h-[80dvh] flex flex-col"
                 onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between px-4 pt-4 pb-2 shrink-0">
                     <div className="min-w-0">
                         <h3 className="text-sm font-bold text-slate-900">Invitar a la reunión</h3>
-                        <p className="text-[11px] text-slate-500 truncate">«{reunion.titulo}»</p>
+                        <p className="text-xs text-slate-500 truncate">«{reunion.titulo}»</p>
                     </div>
                     <button onClick={onCerrar} className="text-slate-400 hover:text-red-500"><X size={16} /></button>
                 </div>
 
                 <div className="px-4 pb-4 overflow-y-auto space-y-3">
                     {usuarios === null ? (
-                        <p className="flex items-center gap-2 text-[11px] text-slate-400 py-3"><Loader2 size={12} className="animate-spin" /> Cargando el equipo…</p>
+                        <p className="flex items-center gap-2 text-xs text-slate-400 py-3"><Loader2 size={12} className="animate-spin" /> Cargando el equipo…</p>
                     ) : error ? (
-                        <p className="text-[11px] text-red-600 py-2">{error}</p>
+                        <p className="text-xs text-red-600 py-2">{error}</p>
                     ) : (
                         <>
                             <div>
-                                <p className="text-[11px] font-semibold text-slate-500 mb-1">Equipo</p>
+                                <p className="text-xs font-medium text-slate-500 mb-1">Equipo</p>
                                 {equipo.length ? (
                                     <div className="border border-[#efe8dd] rounded-lg overflow-hidden">{equipo.map(fila)}</div>
-                                ) : <p className="text-[11px] text-slate-400">Ya están todos invitados.</p>}
+                                ) : <p className="text-xs text-slate-400">Ya están todos invitados.</p>}
                             </div>
                             {clientes.length > 0 && (
                                 <div>
-                                    <p className="text-[11px] font-semibold text-slate-500 mb-1">Cuentas de cliente (entran desde su Inicio)</p>
+                                    <p className="text-xs font-medium text-slate-500 mb-1">Cuentas de cliente (entran desde su Inicio)</p>
                                     <div className="border border-[#efe8dd] rounded-lg overflow-hidden">{clientes.map(fila)}</div>
                                 </div>
                             )}
@@ -238,9 +238,9 @@ const InvitarModal = ({ reunion, onCerrar, onAgregado }) => {
 
                     {reunion.enlace && (
                         <div>
-                            <p className="text-[11px] font-semibold text-slate-500 mb-1">Alguien de fuera</p>
+                            <p className="text-xs font-medium text-slate-500 mb-1">Alguien de fuera</p>
                             <button onClick={copiar}
-                                className="w-full flex items-center justify-center gap-1.5 border border-[#efe8dd] hover:bg-slate-50 rounded-lg py-1.5 text-[11px] font-semibold text-slate-700">
+                                className="w-full flex items-center justify-center gap-1.5 border border-[#efe8dd] hover:bg-slate-50 rounded-lg py-1.5 text-xs font-semibold text-slate-700">
                                 {copiado ? <Check size={12} className="text-emerald-600" /> : <Link2 size={12} />}
                                 {copiado ? 'Enlace copiado' : 'Copiar enlace de la sala'}
                             </button>
@@ -448,7 +448,7 @@ export const LlamadaProvider = ({ children }) => {
                     className={`flex flex-col overflow-hidden bg-slate-950 border shadow-xl ${
                         acoplada
                             ? 'z-[40] rounded-2xl border-slate-800'
-                            : `z-[90] ${mini ? 'rounded-full' : 'rounded-xl'} border-slate-700 shadow-2xl ring-1 ring-black/20`}`}
+                            : `z-[90] ${mini ? 'rounded-full' : 'rounded-xl'} border-slate-700 shadow-sm ring-1 ring-black/20`}`}
                 >
                     <div
                         onPointerDown={empezarArrastre}
@@ -463,18 +463,18 @@ export const LlamadaProvider = ({ children }) => {
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" title="En curso" />
 
                         <div className="min-w-0 flex-1">
-                            <p className={`font-bold text-white truncate leading-tight ${acoplada ? 'text-[13px]' : 'text-[11px]'}`}>
+                            <p className={`font-bold text-white truncate leading-tight ${acoplada ? 'text-[13px]' : 'text-xs'}`}>
                                 {r?.titulo}
                             </p>
                             {acoplada && r?.personaNombre && (
-                                <p className="text-[10px] text-slate-400 truncate leading-tight">con {r.personaNombre}</p>
+                                <p className="text-xs text-slate-400 truncate leading-tight">con {r.personaNombre}</p>
                             )}
                         </div>
 
                         <Cronometro desde={r?.iniciadaAt} />
 
                         {acoplada && r?.participantes?.length > 0 && (
-                            <span className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 pl-1 border-l border-slate-700"
+                            <span className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 shrink-0 pl-1 border-l border-slate-700"
                                 title={r.participantes.map((p) => p.nombre).join(', ')}>
                                 <Users size={13} /> {r.participantes.length}
                             </span>
@@ -484,7 +484,7 @@ export const LlamadaProvider = ({ children }) => {
                         {!mini && getUser()?.rol !== 'Cliente' && (
                             <button onClick={() => setInvitando(true)} title="Invitar a alguien a esta reunión"
                                 className={`flex items-center gap-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-slate-700 shrink-0 transition-colors ${
-                                    acoplada ? 'px-2.5 py-1.5 text-[11px] font-semibold' : 'h-7 w-7 justify-center'}`}>
+                                    acoplada ? 'px-2.5 py-1.5 text-xs font-semibold' : 'h-7 w-7 justify-center'}`}>
                                 <UserPlus size={13} />{acoplada && 'Invitar'}
                             </button>
                         )}
@@ -516,7 +516,7 @@ export const LlamadaProvider = ({ children }) => {
 
                         <button onClick={colgar} title="Salir de la reunión"
                             className={`flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white rounded-lg font-bold shrink-0 transition-colors ${
-                                acoplada ? 'px-3 py-1.5 text-[11px]' : 'px-2 py-1.5 text-[10px]'}`}>
+                                acoplada ? 'px-3 py-1.5 text-xs' : 'px-2 py-1.5 text-xs'}`}>
                             <PhoneOff size={acoplada ? 13 : 12} />{acoplada && 'Salir'}
                         </button>
                     </div>

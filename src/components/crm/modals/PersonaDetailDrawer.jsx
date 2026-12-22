@@ -33,7 +33,7 @@ const inputClass = "bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs t
 
 const Field = ({ label, children }) => (
     <div className="flex flex-col gap-1">
-        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
+        <span className="text-xs font-medium text-slate-400">{label}</span>
         {children}
     </div>
 );
@@ -459,8 +459,8 @@ const PersonaDetailDrawer = ({
         <motion.div
             initial={{ opacity: 0, x: 50 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 50 }}
             className={panel
-                ? 'w-full h-full bg-[#faf7f2] border-l border-[#efe8dd] flex flex-col overflow-hidden shadow-2xl'
-                : 'w-full lg:w-2/5 bg-white backdrop-blur-3xl border border-[#efe8dd] rounded-2xl flex flex-col overflow-hidden shadow-2xl h-full min-h-[560px]'}
+                ? 'w-full h-full bg-[#faf7f2] border-l border-[#efe8dd] flex flex-col overflow-hidden shadow-sm'
+                : 'w-full lg:w-2/5 bg-white border border-[#efe8dd] rounded-2xl flex flex-col overflow-hidden shadow-sm h-full min-h-[560px]'}
         >
             {loading || !data ? (
                 <div className="flex-1 flex items-center justify-center text-slate-400"><Loader2 className="animate-spin" /></div>
@@ -480,17 +480,17 @@ const PersonaDetailDrawer = ({
                             onRevivido={() => { cargar(); if (onChanged) onChanged(); }} />
                     ) : (<>
                     {/* Cabecera */}
-                    <div className="p-5 border-b border-[#efe8dd] bg-gradient-to-r from-blue-900/30 to-transparent shrink-0">
+                    <div className="p-5 border-b border-[#efe8dd] bg-white shrink-0">
                         <div className="flex gap-3 items-center">
                             <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center text-blue-600 shrink-0"><User size={24} /></div>
                             <div className="min-w-0 flex-1">
-                                <h2 className="text-base font-black text-slate-900 truncate">{nombreCompleto}</h2>
+                                <h2 className="text-base font-semibold text-slate-900 truncate">{nombreCompleto}</h2>
                                 {data.rut && <span className="text-xs text-slate-500 font-mono">{data.rut}</span>}
                             </div>
                             <div className="flex gap-1">
                                 <button onClick={() => setIsEditing(!isEditing)} className={`p-2 rounded-xl border transition-colors ${isEditing ? 'bg-blue-500/20 border-blue-500/50 text-blue-600' : 'bg-slate-50 border-transparent text-slate-500 hover:text-slate-900'}`}><Edit size={16} /></button>
                                 {confirmDel ? (
-                                    <button onClick={eliminar} title="Confirmar eliminación" className="px-2.5 py-2 rounded-xl bg-red-600 text-white text-[10px] font-black uppercase">¿Eliminar?</button>
+                                    <button onClick={eliminar} title="Confirmar eliminación" className="px-2.5 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold">¿Eliminar?</button>
                                 ) : (
                                     <button onClick={() => setConfirmDel(true)} title="Eliminar (a papelera)" className="p-2 rounded-xl bg-slate-50 text-slate-500 hover:text-red-500"><Trash2 size={16} /></button>
                                 )}
@@ -507,7 +507,7 @@ const PersonaDetailDrawer = ({
                                 <a key={i} href={`mailto:${c.correo}`} className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-emerald-600 truncate max-w-[220px]"><Mail size={12} className="text-slate-400" /> {c.correo}</a>
                             ))}
                             {(data.telefonos || []).length === 0 && (data.correos || []).length === 0 && (
-                                <span className="text-[10px] text-slate-400 italic">Sin contacto registrado</span>
+                                <span className="text-xs text-slate-400 italic">Sin contacto registrado</span>
                             )}
                             {/* CONVOCAR DESDE ACÁ. Uno se da cuenta de que hay que
                                 reunirse mirando la ficha del cliente, no entrando a
@@ -527,30 +527,30 @@ const PersonaDetailDrawer = ({
                             barra ancha al final del bloque: es la acción que más se usa en esta
                             pantalla y antes había que bajar la vista para encontrarla. */}
                         <div className="flex items-center gap-2 mt-3 relative">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Estado:</span>
-                            <button onClick={() => setShowEstado(!showEstado)} className={`flex items-center gap-1 text-[10px] font-black px-2.5 py-1 rounded-full border uppercase ${ESTADO_STYLE[data.estado] || 'text-red-700 border-red-400/30 bg-red-400/10'}`}>
+                            <span className="text-xs font-medium text-slate-400">Estado:</span>
+                            <button onClick={() => setShowEstado(!showEstado)} className={`flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border ${ESTADO_STYLE[data.estado] || 'text-red-700 border-red-400/30 bg-red-400/10'}`}>
                                 {data.estado} <ChevronDown size={12} />
                             </button>
                             {showEstado && (
                                 <div className="absolute top-full left-12 mt-1 bg-white border border-[#efe8dd] rounded-xl shadow-2xl p-1 z-20">
                                     {ESTADOS.map(e => (
-                                        <button key={e} onClick={() => cambiarEstado(e)} className={`block w-full text-left px-4 py-1.5 text-[10px] uppercase font-bold rounded-lg hover:bg-slate-100 ${e === data.estado ? 'text-blue-600' : 'text-slate-600'}`}>{e}</button>
+                                        <button key={e} onClick={() => cambiarEstado(e)} className={`block w-full text-left px-4 py-1.5 text-xs font-bold rounded-lg hover:bg-slate-100 ${e === data.estado ? 'text-blue-600' : 'text-slate-600'}`}>{e}</button>
                                     ))}
                                 </div>
                             )}
                             {data.estado === 'prospecto' && (
                                 <button onClick={() => convertirPersona({ id: personaId, nombreCompleto: [data.nombre, data.apellidos].filter(Boolean).join(' '), rut: data.rut })} title="Convertir en cliente: crea su empresa"
-                                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors">
+                                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-2.5 py-1 text-xs font-bold transition-colors">
                                     <CheckCircle2 size={12} /> Convertir
                                 </button>
                             )}
                             {data.estado === 'activo' && (
                                 <button onClick={() => cambiarEstado('inactivo')} title="Marcar este cliente como inactivo"
-                                    className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors">
+                                    className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 rounded-lg px-2.5 py-1 text-xs font-bold transition-colors">
                                     <UserMinus size={12} /> Inactivar
                                 </button>
                             )}
-                            <span className="text-[9px] text-slate-400 ml-auto uppercase tracking-widest">{data.origen}</span>
+                            <span className="text-xs text-slate-400 ml-auto">{data.origen}</span>
                         </div>
 
                         {/* QUÉ NECESITA · dos partes, a propósito.
@@ -561,7 +561,7 @@ const PersonaDetailDrawer = ({
                             preguntaba—. Arriba se marca el servicio, abajo se cuenta el caso;
                             el detalle sigue siendo libre porque cada venta es distinta. */}
                         <div className="mt-3">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1 mb-1.5"><Target size={11} /> Qué necesita</span>
+                            <span className="text-xs font-medium text-slate-400 flex items-center gap-1 mb-1.5"><Target size={11} /> Qué necesita</span>
                             {/* Los 18 servicios ya no se pintan todos: ocupaban seis filas de
                                 una ficha angosta y empujaban las notas fuera de la vista.
                                 Ahora solo se ven los elegidos, como burbujas, y el resto vive
@@ -586,7 +586,7 @@ const PersonaDetailDrawer = ({
                         {/* Estado del cliente (situación comercial) + Acción — editables al vuelo */}
                         <div className="grid grid-cols-2 gap-2 mt-3">
                             <div className="flex flex-col gap-1">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1"><Target size={11} /> Estado del cliente</span>
+                                <span className="text-xs font-medium text-slate-400 flex items-center gap-1"><Target size={11} /> Estado del cliente</span>
                                 {/* Lista CERRADA a propósito. Como campo libre terminó con 65
                                     valores distintos para 133 prospectos —y con claves del SII
                                     escritas dentro—, así que dejó de servir para filtrar. Lo
@@ -599,7 +599,7 @@ const PersonaDetailDrawer = ({
                                 </select>
                             </div>
                             <div className="flex flex-col gap-1">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1"><ArrowRight size={11} /> Acción (próximo paso)</span>
+                                <span className="text-xs font-medium text-slate-400 flex items-center gap-1"><ArrowRight size={11} /> Acción (próximo paso)</span>
                                 <input list="drawer-acciones" defaultValue={data.accionSiguiente || ''} key={`ac-${personaId}`}
                                     onBlur={(e) => { const v = e.target.value.trim(); if (v !== (data.accionSiguiente || '')) guardarRapido('accionSiguiente', v); }}
                                     placeholder="Llamar, WhatsApp…"
@@ -612,7 +612,7 @@ const PersonaDetailDrawer = ({
 
                         {/* La conversión y el marcar inactivo subieron junto al estado, arriba. */}
                         {data.estado === 'inactivo' && (
-                            <button onClick={() => cambiarEstado('activo')} className="mt-3 w-full flex items-center justify-center gap-2 bg-emerald-600/80 hover:bg-emerald-600 text-white rounded-xl py-2 text-[10px] font-black uppercase tracking-widest transition-colors">
+                            <button onClick={() => cambiarEstado('activo')} className="mt-3 w-full flex items-center justify-center gap-2 bg-emerald-600/80 hover:bg-emerald-700 text-white rounded-xl py-2 text-xs font-semibold transition-colors">
                                 <CheckCircle2 size={14} /> Reactivar Cliente
                             </button>
                         )}
@@ -631,24 +631,24 @@ const PersonaDetailDrawer = ({
                         {(data.notas || []).length > 0 && (
                             <div className="mt-3 border-t border-[#efe8dd] pt-3">
                                 <div className="flex items-center gap-1 mb-1.5">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1"><Clock size={11} /> Última nota</span>
+                                    <span className="text-xs font-medium text-slate-400 flex items-center gap-1"><Clock size={11} /> Última nota</span>
                                     {data.notas.length > 1 && (
                                         <button onClick={() => setShowNotasTop(!showNotasTop)}
                                             title={showNotasTop ? 'Ocultar el historial' : 'Ver el resto del historial'}
-                                            className="ml-auto flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-700">
+                                            className="ml-auto flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-emerald-700">
                                             {showNotasTop ? 'Ocultar' : `Historial (${data.notas.length})`}
                                             <ChevronDown size={11} className={showNotasTop ? 'rotate-180' : ''} />
                                         </button>
                                     )}
                                 </div>
                                 <p className="text-xs text-slate-700 whitespace-pre-wrap">{data.notas[0].texto}</p>
-                                <p className="text-[9px] text-slate-400 mt-0.5">{data.notas[0].fecha} · {data.notas[0].autor}</p>
+                                <p className="text-xs text-slate-400 mt-0.5">{data.notas[0].fecha} · {data.notas[0].autor}</p>
                                 {showNotasTop && (
                                     <div className="mt-2 space-y-2 max-h-40 overflow-y-auto pr-1 border-t border-[#efe8dd] pt-2 scrollbar-thin scrollbar-thumb-white/10">
                                         {data.notas.slice(1).map(n => (
                                             <div key={n.id}>
-                                                <p className="text-[11px] text-slate-600 whitespace-pre-wrap">{n.texto}</p>
-                                                <p className="text-[9px] text-slate-400">{n.fecha} · {n.autor}</p>
+                                                <p className="text-xs text-slate-600 whitespace-pre-wrap">{n.texto}</p>
+                                                <p className="text-xs text-slate-400">{n.fecha} · {n.autor}</p>
                                             </div>
                                         ))}
                                     </div>
@@ -710,7 +710,7 @@ const PersonaDetailDrawer = ({
                         <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
                             <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2"><Clock size={14} /> Agenda de acciones</h3>
                             <div className="space-y-1 mb-2">
-                                {acciones.length === 0 && <p className="text-[10px] text-slate-400 italic">Sin acciones agendadas.</p>}
+                                {acciones.length === 0 && <p className="text-xs text-slate-400 italic">Sin acciones agendadas.</p>}
                                 {acciones.map(a => {
                                     const hecha = a.estado === 'completada';
                                     return (
@@ -719,8 +719,8 @@ const PersonaDetailDrawer = ({
                                                 {hecha ? <CheckCircle2 size={14} className="text-emerald-500" /> : <Clock size={14} className="text-slate-300 hover:text-emerald-500" />}
                                             </button>
                                             <div className="min-w-0 flex-1">
-                                                <p className={`text-[11px] font-bold ${hecha ? 'text-slate-400 line-through' : 'text-slate-700'}`}>{a.titulo || a.tipo}</p>
-                                                <p className="text-[9px] text-slate-400 capitalize">{a.tipo}{a.fechaHora ? ` · ${new Date(a.fechaHora).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+                                                <p className={`text-xs font-bold ${hecha ? 'text-slate-400 line-through' : 'text-slate-700'}`}>{a.titulo || a.tipo}</p>
+                                                <p className="text-xs text-slate-400 capitalize">{a.tipo}{a.fechaHora ? ` · ${new Date(a.fechaHora).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</p>
                                             </div>
                                             <button onClick={() => delAccion(a)} className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 shrink-0 mt-0.5"><Trash2 size={11} /></button>
                                         </div>
@@ -733,7 +733,7 @@ const PersonaDetailDrawer = ({
                                 </select>
                                 <input type="datetime-local" value={nuevaAccion.fechaHora} onChange={(e) => setNuevaAccion(a => ({ ...a, fechaHora: e.target.value }))} className="bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-xs outline-none focus:border-emerald-500" />
                                 <input value={nuevaAccion.titulo} onChange={(e) => setNuevaAccion(a => ({ ...a, titulo: e.target.value }))} placeholder="Ej: Llamar a Marleny 13:30" className="bg-white border border-[#efe8dd] rounded-lg px-2 py-1.5 text-xs outline-none focus:border-emerald-500" />
-                                <button onClick={addAccion} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-1"><Plus size={12} /> Agendar</button>
+                                <button onClick={addAccion} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-2 py-1.5 text-xs font-semibold flex items-center justify-center gap-1"><Plus size={12} /> Agendar</button>
                             </div>
                         </div>
 
@@ -742,7 +742,7 @@ const PersonaDetailDrawer = ({
                             <h3 className="text-[13px] font-semibold text-slate-900 mb-3 flex items-center gap-2"><Clock size={14} /> Notas</h3>
                             <div className="flex gap-2 mb-4">
                                 <input value={newNote} onChange={(e) => setNewNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addNota()} placeholder="Escribe una nota..." className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-xl p-2.5 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400" />
-                                <Button onClick={addNota} disabled={savingNote || !newNote.trim()} className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl px-4 h-auto"><Send size={16} /></Button>
+                                <Button onClick={addNota} disabled={savingNote || !newNote.trim()} className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-4 h-auto"><Send size={16} /></Button>
                             </div>
                             {(data.notas || []).length > 0 && (
                                 <div className="relative mb-3">
@@ -758,15 +758,15 @@ const PersonaDetailDrawer = ({
                                         {filtradas.map((n) => (
                                             <div key={n.id} className="border-b border-[#efe8dd] pb-2 last:border-0">
                                                 <div className="flex items-center gap-1.5 mb-1 text-slate-400">
-                                                    <Clock size={10} /> <span className="text-[9px] font-black tracking-widest">{n.fecha}</span>
-                                                    <span className="text-[9px] text-slate-400">· {n.autor}</span>
-                                                    {n.esIa && <span className="text-[8px] text-purple-600 font-black">IA</span>}
+                                                    <Clock size={10} /> <span className="text-xs font-semibold">{n.fecha}</span>
+                                                    <span className="text-xs text-slate-400">· {n.autor}</span>
+                                                    {n.esIa && <span className="text-xs text-emerald-600 font-semibold">IA</span>}
                                                     {editNotaId !== n.id && (
                                                         <div className="ml-auto flex items-center gap-1.5">
                                                             {confirmNota === n.id ? (
                                                                 <>
-                                                                    <button onClick={() => eliminarNota(n.id)} className="text-[9px] font-black uppercase text-red-600 hover:text-red-700">Eliminar</button>
-                                                                    <button onClick={() => setConfirmNota(null)} className="text-[9px] font-bold text-slate-400 hover:text-slate-600">Cancelar</button>
+                                                                    <button onClick={() => eliminarNota(n.id)} className="text-xs font-semibold text-red-600 hover:text-red-700">Eliminar</button>
+                                                                    <button onClick={() => setConfirmNota(null)} className="text-xs font-bold text-slate-400 hover:text-slate-600">Cancelar</button>
                                                                 </>
                                                             ) : (
                                                                 <>
@@ -781,8 +781,8 @@ const PersonaDetailDrawer = ({
                                                     <div className="flex flex-col gap-1.5">
                                                         <textarea rows={2} value={editNotaTxt} onChange={(e) => setEditNotaTxt(e.target.value)} className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2 text-xs text-slate-900 outline-none focus:border-emerald-500 resize-none" />
                                                         <div className="flex gap-2">
-                                                            <button onClick={() => setEditNotaId(null)} className="flex-1 text-[10px] font-bold text-slate-500 bg-slate-50 rounded py-1">Cancelar</button>
-                                                            <button onClick={() => guardarNotaEdit(n.id)} disabled={!editNotaTxt.trim()} className="flex-1 text-[10px] font-bold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 rounded py-1">Guardar</button>
+                                                            <button onClick={() => setEditNotaId(null)} className="flex-1 text-xs font-medium text-slate-500 bg-slate-50 rounded py-1">Cancelar</button>
+                                                            <button onClick={() => guardarNotaEdit(n.id)} disabled={!editNotaTxt.trim()} className="flex-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded py-1">Guardar</button>
                                                         </div>
                                                     </div>
                                                 ) : <p className="text-xs text-slate-700">{n.texto}</p>}
@@ -830,17 +830,17 @@ const PersonaDetailDrawer = ({
                                                         : t.estado === 'cancelada' ? 'bg-red-300'
                                                         : t.prioridad === 'critica' ? 'bg-rose-500'
                                                         : t.prioridad === 'alta' ? 'bg-orange-400' : 'bg-emerald-500'}`} />
-                                                    <span className={`text-[11px] truncate flex-1 ${
+                                                    <span className={`text-xs truncate flex-1 ${
                                                         cerrada ? 'text-slate-400' : 'text-slate-700'}`}>
                                                         {t.titulo}
                                                     </span>
                                                     {t.subtareas > 0 && (
-                                                        <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                                        <span className="text-xs text-slate-400 shrink-0 tabular-nums">
                                                             {t.subtareasHechas}/{t.subtareas}
                                                         </span>
                                                     )}
                                                 </div>
-                                                <div className="flex items-center gap-2 mt-0.5 pl-3.5 text-[10px] text-slate-400">
+                                                <div className="flex items-center gap-2 mt-0.5 pl-3.5 text-xs text-slate-400">
                                                     {t.proyectoNombre && <span className="truncate">{t.proyectoNombre}</span>}
                                                     {t.responsableNombre && <span className="truncate">· {t.responsableNombre}</span>}
                                                 </div>
@@ -863,16 +863,16 @@ const PersonaDetailDrawer = ({
                                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                                     r.estado === 'terminada' ? 'bg-slate-300'
                                                     : r.estado === 'cancelada' ? 'bg-red-300' : 'bg-emerald-500'}`} />
-                                                <span className={`text-[11px] truncate flex-1 ${
+                                                <span className={`text-xs truncate flex-1 ${
                                                     r.estado === 'cancelada' ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                                                     {r.titulo}
                                                 </span>
-                                                {r.fecha && <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{r.fecha}</span>}
+                                                {r.fecha && <span className="text-xs text-slate-400 shrink-0 tabular-nums">{r.fecha}</span>}
                                             </div>
                                             {/* La nota es la razón de tener las reuniones acá adentro
                                                 y no en Meet: es lo que se acordó. */}
                                             {r.notas && (
-                                                <p className="text-[10px] text-slate-500 mt-1 pl-3.5 whitespace-pre-wrap">{r.notas}</p>
+                                                <p className="text-xs text-slate-500 mt-1 pl-3.5 whitespace-pre-wrap">{r.notas}</p>
                                             )}
                                         </div>
                                     ))}
@@ -883,14 +883,14 @@ const PersonaDetailDrawer = ({
                         {/* Historial de estado (en el panel va dentro del Historial único) */}
                         {!panel && (data.historialEstado || []).length > 0 && (
                             <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                                <button onClick={() => setShowHist(!showHist)} className="w-full flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                                <button onClick={() => setShowHist(!showHist)} className="w-full flex items-center justify-between text-xs font-medium text-slate-500">
                                     <span className="flex items-center gap-2"><History size={14} /> Historial de estado ({data.historialEstado.length})</span>
                                     <ChevronDown size={14} className={showHist ? 'rotate-180' : ''} />
                                 </button>
                                 {showHist && (
                                     <div className="space-y-1.5 mt-3">
                                         {data.historialEstado.map((h, i) => (
-                                            <div key={i} className="text-[10px] border-b border-[#efe8dd] pb-1 last:border-0">
+                                            <div key={i} className="text-xs border-b border-[#efe8dd] pb-1 last:border-0">
                                                 <span className="text-slate-600">{h.anterior || '—'} → <span className="text-blue-700">{h.nuevo}</span></span>
                                                 <span className="text-slate-400"> · {h.fecha} · {h.autor}{h.motivo ? ` · ${h.motivo}` : ''}</span>
                                             </div>
@@ -951,45 +951,45 @@ const PersonaDetailDrawer = ({
                                 </div>
                             ) : (
                                 <div className="grid grid-cols-2 gap-3 text-xs">
-                                    <div><span className="text-[11px] text-slate-500 block">Teléfonos</span><span className="text-slate-700">{(data.telefonos || []).map(t => t.telefono).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Correos</span><span className="text-slate-700 break-all">{(data.correos || []).map(c => c.correo).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Dirección</span><span className="text-slate-700">{[data.direccion, data.comuna, data.region].filter(Boolean).join(', ') || '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Rubro</span><span className="text-slate-700">{data.rubro || '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Ejecutivo</span><span className="text-slate-700">{data.ejecutivoNombre || '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Último contacto</span><span className="text-slate-700">{data.fechaUltimoContacto ? new Date(data.fechaUltimoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Próxima acción</span><span className="text-slate-700">{data.proximoContacto ? new Date(data.proximoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
-                                    <div><span className="text-[11px] text-slate-500 block">Contacto</span><span className={data.consentimiento !== false ? 'text-emerald-700' : 'text-red-600 font-bold'}>{data.consentimiento !== false ? 'Autorizado' : '⛔ No contactar'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Teléfonos</span><span className="text-slate-700">{(data.telefonos || []).map(t => t.telefono).join(', ') || '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Correos</span><span className="text-slate-700 break-all">{(data.correos || []).map(c => c.correo).join(', ') || '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Dirección</span><span className="text-slate-700">{[data.direccion, data.comuna, data.region].filter(Boolean).join(', ') || '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Rubro</span><span className="text-slate-700">{data.rubro || '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Ejecutivo</span><span className="text-slate-700">{data.ejecutivoNombre || '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Último contacto</span><span className="text-slate-700">{data.fechaUltimoContacto ? new Date(data.fechaUltimoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Próxima acción</span><span className="text-slate-700">{data.proximoContacto ? new Date(data.proximoContacto).toLocaleDateString('es-CL') : '—'}</span></div>
+                                    <div><span className="text-xs text-slate-500 block">Contacto</span><span className={data.consentimiento !== false ? 'text-emerald-700' : 'text-red-600 font-bold'}>{data.consentimiento !== false ? 'Autorizado' : '⛔ No contactar'}</span></div>
                                     {(data.etiquetas || []).length > 0 && (
-                                        <div className="col-span-2"><span className="text-[11px] text-slate-500 block mb-1">Etiquetas</span>
-                                            <div className="flex flex-wrap gap-1">{data.etiquetas.map((e, i) => <span key={i} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 border border-blue-500/30">{e}</span>)}</div>
+                                        <div className="col-span-2"><span className="text-xs text-slate-500 block mb-1">Etiquetas</span>
+                                            <div className="flex flex-wrap gap-1">{data.etiquetas.map((e, i) => <span key={i} className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 border border-blue-500/30">{e}</span>)}</div>
                                         </div>
                                     )}
                                     {(data.serviciosInteres || []).length > 0 && (
-                                        <div className="col-span-2"><span className="text-[11px] text-slate-500 block mb-1">Servicios de interés</span>
-                                            <div className="flex flex-wrap gap-1">{data.serviciosInteres.map(s => <span key={s.id} className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-[#efe8dd]">{s.nombre}</span>)}</div>
+                                        <div className="col-span-2"><span className="text-xs text-slate-500 block mb-1">Servicios de interés</span>
+                                            <div className="flex flex-wrap gap-1">{data.serviciosInteres.map(s => <span key={s.id} className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-[#efe8dd]">{s.nombre}</span>)}</div>
                                         </div>
                                     )}
-                                    {data.observaciones && <div className="col-span-2"><span className="text-[11px] text-slate-500 block">Observaciones</span><span className="text-slate-700">{data.observaciones}</span></div>}
+                                    {data.observaciones && <div className="col-span-2"><span className="text-xs text-slate-500 block">Observaciones</span><span className="text-slate-700">{data.observaciones}</span></div>}
                                 </div>
                             )}
                             {/* Empresas asociadas — atributo editable dentro de Información */}
                             <div className="mt-4 pt-4 border-t border-[#efe8dd]">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1.5"><Building2 size={13} /> Empresas asociadas</span>
+                                <span className="text-xs font-medium text-slate-400 mb-2 flex items-center gap-1.5"><Building2 size={13} /> Empresas asociadas</span>
                                 {(data.empresas || []).length > 0 ? (
                                     <div className="space-y-1.5 mb-3">
                                         {data.empresas.map((e, i) => (
                                             <div key={i} className="flex items-center justify-between text-xs gap-2">
-                                                <span className="text-slate-700 font-bold truncate">{e.razonSocial}{e.principal ? <span className="text-[9px] text-indigo-500"> · principal</span> : ''}</span>
+                                                <span className="text-slate-700 font-bold truncate">{e.razonSocial}{e.principal ? <span className="text-xs text-emerald-500"> · principal</span> : ''}</span>
                                                 <button onClick={() => desasociar(e.empresaId)} className="text-slate-400 hover:text-red-500 shrink-0"><Trash2 size={12} /></button>
                                             </div>
                                         ))}
                                     </div>
-                                ) : <p className="text-[10px] text-slate-400 italic mb-3">Sin empresas asociadas (persona natural).</p>}
+                                ) : <p className="text-xs text-slate-400 italic mb-3">Sin empresas asociadas (persona natural).</p>}
                                 {/* Asociar empresa */}
                                 <div className="relative">
                                     <div className="relative">
                                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
-                                        <input value={empQuery} onChange={(e) => setEmpQuery(e.target.value)} placeholder="Asociar empresa..." className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 placeholder:text-slate-400" />
+                                        <input value={empQuery} onChange={(e) => setEmpQuery(e.target.value)} placeholder="Asociar empresa..." className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500 placeholder:text-slate-400" />
                                     </div>
                                     {empResults.length > 0 && (
                                         <div className="absolute z-20 w-full mt-1 bg-white border border-[#efe8dd] rounded-lg shadow-2xl max-h-44 overflow-y-auto">
@@ -1000,7 +1000,7 @@ const PersonaDetailDrawer = ({
                                     )}
                                 </div>
                                 {/* Crear empresa nueva */}
-                                <button onClick={() => setNuevaEmpOpen(!nuevaEmpOpen)} className="mt-2 flex items-center gap-1 text-[10px] font-bold text-indigo-500 hover:text-indigo-600">
+                                <button onClick={() => setNuevaEmpOpen(!nuevaEmpOpen)} className="mt-2 flex items-center gap-1 text-xs font-bold text-emerald-500 hover:text-emerald-600">
                                     <Plus size={12} /> Crear empresa nueva
                                 </button>
                                 {nuevaEmpOpen && (
@@ -1010,7 +1010,7 @@ const PersonaDetailDrawer = ({
                                             <input value={nuevaEmp.rut} onChange={(e) => setNuevaEmp(p => ({ ...p, rut: e.target.value }))} placeholder="RUT empresa *" className={inputClass} />
                                             <input value={nuevaEmp.giro} onChange={(e) => setNuevaEmp(p => ({ ...p, giro: e.target.value }))} placeholder="Giro" className={inputClass} />
                                         </div>
-                                        <Button onClick={crearEmpresa} disabled={savingEmp} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-8 text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2">
+                                        <Button onClick={crearEmpresa} disabled={savingEmp} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-8 text-xs font-semibold flex items-center justify-center gap-2">
                                             {savingEmp ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Crear y asociar
                                         </Button>
                                     </div>
@@ -1019,8 +1019,8 @@ const PersonaDetailDrawer = ({
 
                             {isEditing && (
                                 <div className="flex gap-2 mt-4 pt-4 border-t border-[#efe8dd]">
-                                    <Button variant="ghost" onClick={() => { setIsEditing(false); cargar(); }} className="flex-1 bg-slate-50 text-slate-600 rounded-lg text-[10px] font-black uppercase h-9">Cancelar</Button>
-                                    <Button onClick={guardar} disabled={saving} className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-black uppercase h-9 flex items-center justify-center gap-2">{saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Guardar</Button>
+                                    <Button variant="ghost" onClick={() => { setIsEditing(false); cargar(); }} className="flex-1 bg-slate-50 text-slate-600 rounded-lg text-xs font-semibold h-9">Cancelar</Button>
+                                    <Button onClick={guardar} disabled={saving} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold h-9 flex items-center justify-center gap-2">{saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Guardar</Button>
                                 </div>
                             )}
                         </div>
@@ -1033,13 +1033,13 @@ const PersonaDetailDrawer = ({
                             </p>
                         )}
                         {(!panel || duplicados.length > 0) && <div className="bg-white border border-[#efe8dd] rounded-2xl p-4">
-                            <button onClick={() => setMergeOpen(!mergeOpen)} className="w-full flex items-center justify-between text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                            <button onClick={() => setMergeOpen(!mergeOpen)} className="w-full flex items-center justify-between text-xs font-medium text-slate-500">
                                 <span className="flex items-center gap-2"><GitMerge size={14} /> Fusionar duplicado</span>
                                 <ChevronDown size={14} className={mergeOpen ? 'rotate-180' : ''} />
                             </button>
                             {mergeOpen && (
                                 <div className="mt-3">
-                                    <p className="text-[10px] text-slate-400 mb-2">Busca el registro duplicado; se absorberá en este cliente y se eliminará.</p>
+                                    <p className="text-xs text-slate-400 mb-2">Busca el registro duplicado; se absorberá en este cliente y se eliminará.</p>
                                     <div className="relative">
                                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
                                         <input value={mergeQuery} onChange={(e) => setMergeQuery(e.target.value)} placeholder="Buscar cliente a fusionar..." className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-red-500 placeholder:text-slate-400" />
@@ -1048,7 +1048,7 @@ const PersonaDetailDrawer = ({
                                         {mergeResults.map(p => (
                                             <button key={p.id} onClick={() => fusionar(p.id)} className="w-full text-left px-3 py-2 text-xs text-slate-600 hover:bg-red-500/10 rounded-lg flex justify-between">
                                                 <span className="truncate">{p.nombreCompleto || '(sin nombre)'}</span>
-                                                <span className="text-[10px] text-slate-400">{p.rut || p.estado}</span>
+                                                <span className="text-xs text-slate-400">{p.rut || p.estado}</span>
                                             </button>
                                         ))}
                                     </div>

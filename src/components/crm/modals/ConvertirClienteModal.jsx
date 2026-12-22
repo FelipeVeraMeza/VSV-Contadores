@@ -31,9 +31,9 @@ const inputCls = "bg-slate-50 border border-[#efe8dd] rounded-lg p-2.5 text-xs t
 
 const Campo = ({ label, children, hint }) => (
     <label className="flex flex-col gap-1">
-        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
+        <span className="text-xs font-medium text-slate-400">{label}</span>
         {children}
-        {hint && <span className="text-[9px] text-slate-400">{hint}</span>}
+        {hint && <span className="text-xs text-slate-400">{hint}</span>}
     </label>
 );
 
@@ -80,7 +80,7 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
     return (
         <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[175] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="ventana fixed inset-0 z-[175] bg-slate-900/45 flex items-center justify-center p-4"
             onClick={onClose}
         >
             <motion.div
@@ -89,18 +89,18 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
                 // botones de abajo quedaban fuera, sin forma de llegar a ellos: se
                 // veía como que el sistema se colgó. Con el tope y el cuerpo con
                 // scroll propio, el encabezado y el pie quedan siempre a la vista.
-                className="w-full max-w-lg bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92vh]"
+                className="w-full max-w-lg bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92dvh]"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="p-5 border-b border-[#efe8dd] flex items-center justify-between bg-gradient-to-r from-emerald-900/30 to-transparent">
+                <div className="p-5 border-b border-[#efe8dd] flex items-center justify-between bg-white">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-600">
                             <ArrowRightCircle size={20} />
                         </div>
                         <div>
-                            <h2 className="text-sm font-black text-slate-900 uppercase tracking-tight">Convertir a Cliente</h2>
-                            <p className="text-[10px] text-slate-400">Se creará su empresa y pasará a Clientes</p>
+                            <h2 className="text-sm font-semibold text-slate-900 tracking-tight">Convertir a Cliente</h2>
+                            <p className="text-xs text-slate-400">Se creará su empresa y pasará a Clientes</p>
                         </div>
                     </div>
                     <button onClick={onClose} aria-label="Cerrar" className="p-2 rounded-xl bg-slate-50 text-slate-500 hover:text-red-500 transition-colors">
@@ -112,7 +112,7 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
                 <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar">
                     <div className="bg-white border border-[#efe8dd] rounded-xl p-3 flex items-center gap-3">
                         <Building2 size={16} className="text-slate-400 shrink-0" />
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                        <p className="text-xs text-slate-500 leading-relaxed">
                             Convertirás a <span className="text-slate-900 font-bold">{persona?.nombreCompleto || 'este prospecto'}</span> en cliente.
                             Si el RUT ya existe, se <span className="text-emerald-600">reutiliza</span> esa empresa en vez de duplicarla.
                         </p>
@@ -134,7 +134,7 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
                             {rutValido === true && <CheckCircle2 size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-600" />}
                             {rutValido === false && <AlertTriangle size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-red-500" />}
                         </div>
-                        {rutValido === false && <span className="text-[9px] text-red-500">Dígito verificador incorrecto.</span>}
+                        {rutValido === false && <span className="text-xs text-red-500">Dígito verificador incorrecto.</span>}
                     </Campo>
 
                     <div className="grid grid-cols-2 gap-3">
@@ -149,13 +149,13 @@ const ConvertirClienteModal = ({ persona, onClose, onConverted }) => {
 
                 {/* Footer */}
                 <div className="p-4 border-t border-[#efe8dd] flex gap-3">
-                    <Button variant="ghost" onClick={onClose} className="flex-1 uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100">
+                    <Button variant="ghost" onClick={onClose} className="flex-1 font-semibold text-xs text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100">
                         Cancelar
                     </Button>
                     <Button
                         onClick={handleConvertir}
                         disabled={!puedeGuardar}
-                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white uppercase font-black text-[10px] tracking-widest h-10 rounded-xl flex items-center justify-center gap-2"
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs h-10 rounded-xl flex items-center justify-center gap-2"
                     >
                         {saving ? <Loader2 size={14} className="animate-spin" /> : <ArrowRightCircle size={14} />} Convertir e ir a Clientes
                     </Button>

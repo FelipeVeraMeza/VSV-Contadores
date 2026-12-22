@@ -23,9 +23,9 @@ const RrhhStats = ({ empresaId }) => {
     const formatCurrency = (val) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(val || 0);
 
     const stats = useMemo(() => [
-        { title: 'Trabajadores activos', value: data?.totalEmpleados ?? 0, hint: data?.variacionEmpleados ?? '+0', icon: Users, color: 'from-blue-500 to-cyan-500', ring: 'bg-blue-500/10' },
+        { title: 'Trabajadores activos', value: data?.totalEmpleados ?? 0, hint: data?.variacionEmpleados ?? '+0', icon: Users, color: 'from-emerald-500 to-emerald-500', ring: 'bg-blue-500/10' },
         { title: 'Masa salarial', value: formatCurrency(data?.masaSalarial), hint: 'sueldos base', icon: DollarSign, color: 'from-emerald-500 to-green-500', ring: 'bg-emerald-500/10' },
-        { title: 'Nuevos contratos', value: data?.nuevosContratos ?? 0, hint: 'este mes', icon: UserPlus, color: 'from-violet-500 to-purple-500', ring: 'bg-violet-500/10' },
+        { title: 'Nuevos contratos', value: data?.nuevosContratos ?? 0, hint: 'este mes', icon: UserPlus, color: 'from-emerald-500 to-emerald-500', ring: 'bg-emerald-500/10' },
         { title: 'Finiquitos', value: data?.finiquitos ?? 0, hint: 'este mes', icon: UserMinus, color: 'from-rose-500 to-pink-500', ring: 'bg-rose-500/10' },
     ], [data]);
 
@@ -52,20 +52,19 @@ const RrhhStats = ({ empresaId }) => {
                         key={stat.title}
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.35, delay: index * 0.06 }}
+                        transition={{ duration: 0.15 }}
                         className="relative overflow-hidden rounded-2xl border border-[#efe8dd] bg-slate-50 p-5 hover:border-[#efe8dd] hover:bg-slate-100 transition-all"
                     >
                         <div className="flex items-start justify-between">
                             <div className="min-w-0">
-                                <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400">{stat.title}</p>
+                                <p className="text-xs font-medium text-slate-400">{stat.title}</p>
                                 <p className="text-[26px] leading-none font-bold text-slate-900 mt-3 tracking-tight truncate">{stat.value}</p>
-                                <p className="text-[11px] text-slate-400 mt-2">{stat.hint}</p>
+                                <p className="text-xs text-slate-400 mt-2">{stat.hint}</p>
                             </div>
-                            <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center shadow-lg shadow-black/20 flex-shrink-0`}>
-                                <Icon className="h-[18px] w-[18px] text-white" />
+                            <div className={`w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center flex-shrink-0`}>
+                                <Icon className="h-[18px] w-[18px] " />
                             </div>
                         </div>
-                        <div className={`absolute -right-6 -bottom-6 w-24 h-24 rounded-full ${stat.ring} blur-xl`} />
                     </motion.div>
                 );
             })}

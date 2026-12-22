@@ -53,12 +53,17 @@ if (!await backendVivo()) {
   process.exit(2);
 }
 
+// Terminan sus pruebas pero algún módulo deja un reloj andando y el proceso no se
+// cierra: a estas se las corta al final. Solo a estas: en Windows la opción hace
+// fallar a suites que cierran bien por su cuenta (visto el 21-12-2026).
+const SE_CUELGAN = new Set(['ov-crm', 'ov-firma-robot', 'ov-contratos-equipo', 'propuesta-f29']);
+
 const resultados = [];
 for (const suite of suites) {
   const inicio = Date.now();
   const codigo = await new Promise(resolve => {
     const p = spawn(process.execPath,
-      ['--test', join(AQUI, 'casos', `${suite}.test.mjs`)],
+      ['--test', ...(SE_CUELGAN.has(suite) ? ['--test-force-exit'] : []), join(AQUI, 'casos', `${suite}.test.mjs`)],
       { stdio: ['ignore', 'pipe', 'pipe'] });
     let salida = '';
     p.stdout.on('data', d => { salida += d; });

@@ -1,4 +1,3 @@
-import { utils, writeFile } from 'xlsx';
 import { hoyChile } from '@/lib/hoyChile';
 
 // Convierte la lista de clientes del CRM a filas planas para exportar.
@@ -29,7 +28,8 @@ const nombreArchivo = (ext) => {
     return `clientes_vsv_${hoy}.${ext}`;
 };
 
-export const exportClientsToExcel = (clients = []) => {
+export const exportClientsToExcel = async (clients = []) => {
+    const { utils, writeFile } = await import('xlsx');
     const rows = toRows(clients);
     const sheet = utils.json_to_sheet(rows);
     const book = utils.book_new();
@@ -42,7 +42,8 @@ export const exportClientsToExcel = (clients = []) => {
 // de quien abre la planilla. Se antepone un apóstrofo, que Excel no muestra.
 const sinFormula = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
-export const exportClientsToCSV = (clients = []) => {
+export const exportClientsToCSV = async (clients = []) => {
+    const { utils } = await import('xlsx');
     const rows = toRows(clients).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, sinFormula(v)])));
     const sheet = utils.json_to_sheet(rows);
     // `;` y no `,`: el Excel con configuración chilena usa la coma como

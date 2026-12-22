@@ -7,6 +7,7 @@ import SelectorFecha from '@/components/ui/SelectorFecha';
 import { candidatosDeCobroApi, pagarCobroApi, sincronizarFlowApi } from '@/services/conciliacionService';
 import { registrarAbonoApi } from '@/services/cobrosService';
 import { sincronizarCuentaApi } from '@/services/bancoService';
+import { archivoABase64, subirComprobante } from '@/services/cobranzaPlanService';
 import { MEDIOS_PAGO, NOMBRE_MEDIO, MEDIO_CON_VINCULO, coincideBusqueda, facturasQueCubre, repartirPago, decidirPagoManual } from '@/lib/pagoDeCobro';
 import FilaPago, { clp, fechaCorta } from './FilaPago';
 
@@ -58,7 +59,7 @@ const FacturasDelPago = ({ monto, facturas, abierta, elegidas, onAlternar }) => 
           </label>
         );
       })}
-      <p className="px-3 py-2 text-[11px] text-slate-600">
+      <p className="px-3 py-2 text-xs text-slate-600">
         {marcadas.length} {marcadas.length === 1 ? 'factura' : 'facturas'} por <span className="tabular-nums">{clp(debe)}</span>
         {!sobra && !falta && <span className="text-emerald-700"> · calza exacto</span>}
         {sobra > 0 && <span className="text-amber-700"> · sobran {clp(sobra)}</span>}
@@ -78,7 +79,10 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const [elegido, setElegido] = useState(null);   // candidato elegido
   const [sinVinculo, setSinVinculo] = useState(false); // transferencia registrada a mano
   const [buscar, setBuscar] = useState('');
-  const [fecha, setFecha] = useState(hoyChile());
+  // Vacía a propósito (21-12-2026): venía con la de hoy y los pagos quedaban
+  // fechados el día en que se registraban, no el día en que se pagó.
+  const [fecha, setFecha] = useState('');
+  const [comprobante, setComprobante] = useState(null);
   const [pagadoPor, setPagadoPor] = useState('');
   const [nota, setNota] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -258,6 +262,13 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   const decision = !ligando ? decidirPagoManual(montoTexto, saldo) : null;
 
   // El texto del aviso que vuelve del servidor, para el toast.
+  // El respaldo va después del pago: si falla, el pago ya quedó y se avisa.
+  const adjuntar = async () => {
+    if (!comprobante) return;
+    try {
+      await subirComprobante(sessionId, { cobroId: cobro.id, nombre: comprobante.name, mime: comprobante.type, base64: await archivoABase64(comprobante) });
+    } catch (e) { toast({ variant: 'destructive', title: 'El pago quedó, pero no el comprobante', description: e.message }); }
+  };
   const textoAviso = (aviso) => (!avisarCliente || !aviso) ? ''
     : aviso.enviado ? ` · aviso enviado a ${aviso.para}` : ` · no se avisó al cliente: ${aviso.motivo}`;
 
@@ -270,6 +281,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
     });
     const d = await res.json();
     if (d?.success) {
+      await adjuntar();
       toast({ title: 'Abono registrado', description: `${cobro.razonSocial}${cobro.folio ? ` · folio ${cobro.folio}` : ''} · ${clp(decision.monto)} · ${NOMBRE_MEDIO[medio]} · quedan ${clp(d.saldo?.falta ?? decision.falta)}${textoAviso(d.aviso)}` });
       onListo?.();
       onCerrar();
@@ -296,6 +308,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
       const res = await pagarCobroApi(sessionId, cobro.id, cuerpo);
       const d = await res.json();
       if (d?.success) {
+        await adjuntar();
         const varias = d.ligado && d.aplicado?.length > 1;
         const abono = d.ligado && d.aplicado?.[0] && !varias && !d.aplicado[0].pagada;
         const folios = varias ? ` · folios ${d.aplicado.map((a) => a.folio).join(', ')}` : cobro.folio ? ` · folio ${cobro.folio}` : '';
@@ -317,13 +330,13 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={onCerrar}>
-      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[92vh] flex flex-col"
+    <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={onCerrar}>
+      <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[92dvh] flex flex-col"
            onClick={(e) => e.stopPropagation()}>
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div className="min-w-0">
             <h3 className="text-[13px] font-semibold text-slate-900 truncate">Marcar pagada</h3>
-            <p className="text-[11px] text-slate-500 truncate">
+            <p className="text-xs text-slate-500 truncate">
               {cobro.razonSocial}{cobro.folio ? ` · folio ${cobro.folio}` : ''} · debe <span className="tabular-nums">{clp(saldo)}</span> con IVA
             </p>
           </div>
@@ -331,7 +344,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
         </div>
 
         <div className="px-5 py-3 border-b border-slate-100">
-          <p className="text-[11px] font-medium text-slate-600 mb-1.5">¿Cómo se pagó?</p>
+          <p className="text-xs font-medium text-slate-600 mb-1.5">¿Cómo se pagó?</p>
           <div className="flex flex-wrap gap-1.5">
             {MEDIOS_PAGO.map((m) => (
               <button key={m} type="button" onClick={() => cambiarMedio(m)}
@@ -441,14 +454,14 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                 </div>
                 {menores > 0 && (
                   <button type="button" onClick={() => setVerMenores((v) => !v)}
-                    className="mt-1.5 text-[11px] text-slate-500 hover:text-slate-800 underline underline-offset-2">
+                    className="mt-1.5 text-xs text-slate-500 hover:text-slate-800 underline underline-offset-2">
                     {verMenores
                       ? 'Ocultar los abonos chicos'
                       : `Ver ${menores} abono${menores === 1 ? '' : 's'} de menos de ${clp(saldoLista / 2)} (la mitad de lo que debe)`}
                   </button>
                 )}
                 {origen === 'flow' && (
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-slate-400">
                     <span>
                       {trayendoFlow ? (
                         <span className="inline-flex items-center gap-1"><Loader2 size={11} className="animate-spin" /> Consultando a Flow…</span>
@@ -470,7 +483,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
               )}
 
               {medio === 'flow' && (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Si pagó por Flow pero el pago no aparece, elige «Otro» y anota la orden de Flow.
                 </p>
               )}
@@ -496,13 +509,13 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                 </button>
               )}
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
                   Fecha del pago {!fecha && <span className="text-red-600 font-normal">· elige la fecha</span>}
                 </label>
                 <SelectorFecha value={fecha} max={hoyChile()} onChange={setFecha} ariaLabel="Fecha del pago" />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
                   Quién pagó <span className="text-slate-400 font-normal">· opcional</span>
                 </label>
                 <input value={pagadoPor} onChange={(e) => setPagadoPor(e.target.value)} maxLength={150}
@@ -510,23 +523,23 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
                   className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-slate-500" />
               </div>
               <div className="col-span-2">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
                   Monto pagado <span className="text-slate-400 font-normal">· con IVA · vacío = paga todo ({clp(saldo)})</span>
                 </label>
                 <input value={montoTexto} onChange={(e) => setMontoTexto(e.target.value)} inputMode="numeric"
                   placeholder={clp(saldo)}
                   className="w-full border border-slate-300 rounded-md px-2.5 py-1.5 text-[13px] text-slate-900 tabular-nums focus:outline-none focus:border-slate-500" />
                 {decision?.tipo === 'abono' && (
-                  <p className="mt-1 text-[11px] text-amber-700">Queda como abono: la factura sigue pendiente por {clp(decision.falta)}.</p>
+                  <p className="mt-1 text-xs text-amber-700">Queda como abono: la factura sigue pendiente por {clp(decision.falta)}.</p>
                 )}
-                {decision?.tipo === 'error' && <p className="mt-1 text-[11px] text-red-600">{decision.mensaje}</p>}
+                {decision?.tipo === 'error' && <p className="mt-1 text-xs text-red-600">{decision.mensaje}</p>}
               </div>
             </div>
           )}
 
           {!cargando && medio && (
             <div className="px-5 pb-3">
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 mb-1">
                 Nota {medio === 'otro' && !ligando
                   ? <span className="text-red-600 font-normal">· obligatoria: ¿cuál fue el medio?</span>
                   : <span className="text-slate-400 font-normal">· opcional</span>}
@@ -537,6 +550,13 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
             </div>
           )}
         </div>
+
+        {medio && (
+          <label className="mx-5 mb-2 flex items-center gap-2 text-[12px] text-slate-700">
+            Comprobante <span className="text-slate-400">· opcional</span>
+            <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setComprobante(e.target.files?.[0] || null)} className="text-[12px] text-slate-600 max-w-[230px]" aria-label="Comprobante" />
+          </label>
+        )}
 
         {diferencia && (
           <div className="mx-5 mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 flex items-start gap-2">
@@ -558,7 +578,7 @@ const RegistrarPagoCobro = ({ cobro, sessionId, onListo, onCerrar }) => {
         )}
 
         <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-3">
-          <p className="text-[11px] text-slate-400 truncate">
+          <p className="text-xs text-slate-400 truncate">
             {!medio ? 'Elige cómo se pagó.' : ligando
               ? (elegido ? `Se liga el pago de ${clp(elegido.monto)} del ${fechaCorta(elegido.fecha)}.` : 'Elige el pago de la lista.')
               : 'Queda registrado con tu nombre.'}

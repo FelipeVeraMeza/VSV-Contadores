@@ -30,7 +30,7 @@ export default function PapeleraModal({ sessionId, onCerrar, onCambio }) {
                 <li key={p.id} className="flex items-center gap-3 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] text-slate-900 truncate">{p.nombreCompleto}</p>
-                    <p className="text-[11px] text-slate-500">{p.telefonos?.[0] || 'sin teléfono'} · archivado {fechaCorta(p.eliminadoAt)}</p>
+                    <p className="text-xs text-slate-500">{p.telefonos?.[0] || 'sin teléfono'} · archivado {fechaCorta(p.eliminadoAt)}</p>
                   </div>
                   <button className={BTN_CHICO} disabled={ocupado === p.id} onClick={() => restaurar(p)}>
                     {ocupado === p.id ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} Restaurar

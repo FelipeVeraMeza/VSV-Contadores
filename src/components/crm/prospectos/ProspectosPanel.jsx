@@ -19,7 +19,7 @@ import {
   UserPlus, X, RotateCcw, AlertTriangle, CheckCircle2, Flame, MessageCircle, Sparkles, Building2,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { tableroProspectosApi, editarLoteApi, revivirProspectosApi, repartirAtrasadosApi } from '@/services/prospectosService';
 import { actualizarPersonaApi, eliminarPersonaApi, getCatalogosApi } from '@/services/personaService';
 import {
@@ -56,7 +56,7 @@ function Tarjeta({ titulo, valor, nota, tono = 'neutro', onClick, activo }) {
       className={`text-left bg-white rounded-xl border px-3 py-2 transition-colors ${activo ? 'border-[#199b4d] ring-2 ring-[#199b4d]/15' : 'border-[#efe8dd]'} ${onClick ? 'hover:border-slate-300' : 'cursor-default'}`}>
       <p className="text-[12px] text-slate-500">{titulo}</p>
       <p className={`text-[20px] font-semibold tabular-nums leading-tight ${t}`}>{valor}</p>
-      {nota && <p className="text-[11px] text-slate-500 truncate">{nota}</p>}
+      {nota && <p className="text-xs text-slate-500 truncate">{nota}</p>}
     </button>
   );
 }
@@ -73,7 +73,7 @@ function UltimaInteraccion({ p }) {
   return (
     <span className="block min-w-0">
       <span className={`block text-[12px] truncate ${u.clase}`}>{u.t}{p.respondioSinAtender && u.t === 'Escribió' ? ' · sin respuesta' : ''}</span>
-      <span className="block text-[11px] text-slate-500">{hace(u.at)}</span>
+      <span className="block text-xs text-slate-500">{hace(u.at)}</span>
     </span>
   );
 }
@@ -97,7 +97,7 @@ function CuandoContactar({ p, hoy, onCambiar }) {
           <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[12px] font-medium tabular-nums ${tono}`}>
             <CalendarClock size={12} /> {fechaCorta(p.proximoContacto)}
           </span>
-          <span className="block text-[11px] text-slate-500 mt-0.5">{dias === 0 ? 'hoy' : dias < 0 ? `hace ${-dias} días` : dias === 1 ? 'mañana' : `en ${dias} días`}</span>
+          <span className="block text-xs text-slate-500 mt-0.5">{dias === 0 ? 'hoy' : dias < 0 ? `hace ${-dias} días` : dias === 1 ? 'mañana' : `en ${dias} días`}</span>
         </>
       ) : <span className="text-[12px] text-amber-700">Sin fecha</span>}
     </button>
@@ -116,8 +116,8 @@ function QueNecesita({ p, onGuardar }) {
     <button type="button" onClick={(e) => { e.stopPropagation(); setEditando(true); }} title="Escribir qué necesita" className="block w-full text-left min-w-0">
       {(p.servicios || []).length > 0 && (
         <span className="flex flex-wrap gap-1 mb-0.5">{p.servicios.slice(0, 2).map((s) => (
-          <span key={s} className="text-[11px] rounded-md bg-slate-100 text-slate-700 px-1.5 py-0.5">{s}</span>))}
-          {p.servicios.length > 2 && <span className="text-[11px] text-slate-500">+{p.servicios.length - 2}</span>}
+          <span key={s} className="text-xs rounded-md bg-slate-100 text-slate-700 px-1.5 py-0.5">{s}</span>))}
+          {p.servicios.length > 2 && <span className="text-xs text-slate-500">+{p.servicios.length - 2}</span>}
         </span>
       )}
       {texto ? <span className="block text-[12px] text-slate-700 line-clamp-2">{texto}</span>
@@ -157,6 +157,11 @@ export default function ProspectosPanel({ reloadKey = 0 }) {
     setCargando(false);
   }, [sid]);
   useEffect(() => { cargar(); }, [cargar, reloadKey]);
+  // Un enlace directo a la ficha: /CRM?sub=prospectos&persona=ID (22-12-2026, el
+  // buscador del inicio). El parámetro se quita para que recargar no la reabra.
+  const [parametros, setParametros] = useSearchParams();
+  const deEnlace = parametros.get('persona');
+  useEffect(() => { if (deEnlace) { setAbierto(deEnlace); setParametros({ sub: 'prospectos' }, { replace: true }); } }, [deEnlace, setParametros]);
   useEffect(() => { getCatalogosApi(sid).then((r) => r.json()).then((d) => setEjecutivos(d.ejecutivos || [])).catch(() => {}); }, [sid]);
   useEffect(() => { guardarPref('vista', vista); }, [vista]);
   useEffect(() => { guardarPref('orden', orden); }, [orden]);
@@ -366,7 +371,7 @@ export default function ProspectosPanel({ reloadKey = 0 }) {
           <ProspectosWhatsapp sessionId={sid} esAdmin={esAdmin} onCambio={cargar} />
           <button className={BTN} onClick={() => empezarSesion(lista, pestana === 'revivir' ? 'Revivir prospectos' : 'Uno tras otro')}
             title="Trabajar la lista visible de a uno: mensaje listo, resultado con un botón y pasa al siguiente">
-            <PlayCircle size={14} className="text-[#199b4d]" /> Uno tras otro
+            <PlayCircle size={14} className="text-emerald-600" /> Uno tras otro
           </button>
           {r.atrasados > 0 && (
             <button className={BTN} onClick={repartir} disabled={ocupado} title="Repartir los atrasados en los próximos días hábiles, los más prometedores primero">
@@ -473,7 +478,7 @@ export default function ProspectosPanel({ reloadKey = 0 }) {
                               <Avatar nombre={p.nombreCompleto} clave={p.id} />
                               <div className="min-w-0">
                                 <p className="text-[13px] font-medium text-slate-900 truncate max-w-[200px]">{p.nombreCompleto || <span className="italic text-slate-500">(sin nombre)</span>}</p>
-                                <p className="flex items-center gap-1 flex-wrap text-[11px] text-slate-500">
+                                <p className="flex items-center gap-1 flex-wrap text-xs text-slate-500">
                                   {pareceApodo(p.nombreCompleto) && <span className="text-amber-800">falta nombre real</span>}
                                   {p.esCliente && <span className="inline-flex items-center gap-0.5 text-sky-800"><Building2 size={10} /> ya es cliente</span>}
                                   {variosEjecutivos && p.ejecutivoNombre && <span title={p.ejecutivoNombre}>{nombreCorto(p.ejecutivoNombre)}</span>}
@@ -542,7 +547,7 @@ export default function ProspectosPanel({ reloadKey = 0 }) {
                 </div>
               </div>
             )}
-            <div className="px-3 py-1.5 border-t border-[#efe8dd] text-[11px] text-slate-500 flex items-center gap-2">
+            <div className="px-3 py-1.5 border-t border-[#efe8dd] text-xs text-slate-500 flex items-center gap-2">
               <Users size={12} /> Mostrando {lista.length} de {todas.length}
               {datos?.sugerencias?.total > 0 && esAdmin && datos.sugerencias.mias < datos.sugerencias.total && (
                 <span className="ml-auto inline-flex items-center gap-1"><MessageCircle size={11} /> {datos.sugerencias.total - datos.sugerencias.mias} sugerencia(s) de WhatsApp esperan a otro del equipo</span>

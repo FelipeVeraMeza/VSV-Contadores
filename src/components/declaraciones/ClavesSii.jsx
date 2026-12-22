@@ -89,7 +89,7 @@ export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado
                         autoFocus={!pideClave} className={inputCls} />
                 </Campo>
             )}
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-slate-500">
                 Reemplaza la «Clave SII · Empresa» de la ficha del cliente en el CRM (se guarda cifrada).
                 Queda anotado quién la cambió, nunca la clave.
             </p>
@@ -102,7 +102,7 @@ export const ListaProblemasSii = ({ problemas = [], esAdmin, onArreglar, onAbrir
     <div className="border-t border-[#f5f0e8] max-h-80 overflow-y-auto pb-2">
         {agrupar(problemas).map(([t, l]) => (
             <div key={t}>
-                <p className="px-5 pt-2 pb-1 text-[11px] font-semibold text-slate-500">
+                <p className="px-5 pt-2 pb-1 text-xs font-medium text-slate-500">
                     {FALLA_EXTRACCION[t].t} · {l.length}
                 </p>
                 {l.map(p => (
@@ -114,7 +114,7 @@ export const ListaProblemasSii = ({ problemas = [], esAdmin, onArreglar, onAbrir
                         <span className="text-slate-500 truncate flex-1 min-w-0" title={p.motivo}>{p.motivo}</span>
                         {esAdmin && (FALLA_EXTRACCION[t].boton || p.faltaRut) && (
                             <button type="button" onClick={() => onArreglar?.(p)}
-                                className="shrink-0 text-[11px] font-medium text-slate-900 bg-white border border-slate-300 rounded-md px-2 py-0.5 hover:bg-slate-50">
+                                className="shrink-0 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-md px-2 py-0.5 hover:bg-slate-50">
                                 {FALLA_EXTRACCION[t].boton || 'Completar RUT'}
                             </button>
                         )}

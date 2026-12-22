@@ -37,8 +37,8 @@ export default function EmpresaPicker({ className = '' }) {
 
     return (
         <div className={`relative ${className}`}>
-            <button onClick={() => setOpen(o => !o)} className={`flex items-center gap-2 rounded-xl px-3.5 h-10 text-sm transition-colors min-w-[240px] ${selectedCompany ? 'bg-slate-50 border border-[#efe8dd] text-slate-700' : 'bg-purple-500/10 border border-purple-500/30 text-purple-700'} hover:bg-slate-100`}>
-                <Building2 className="h-4 w-4 text-purple-600 flex-shrink-0" />
+            <button onClick={() => setOpen(o => !o)} className={`flex items-center gap-2 rounded-xl px-3.5 h-10 text-sm transition-colors min-w-[240px] ${selectedCompany ? 'bg-slate-50 border border-[#efe8dd] text-slate-700' : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-700'} hover:bg-slate-100`}>
+                <Building2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
                 <span className="flex-1 text-left truncate">{selectedCompany ? nombre(selectedCompany) : 'Elegir empresa…'}</span>
                 <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
             </button>
@@ -48,14 +48,14 @@ export default function EmpresaPicker({ className = '' }) {
                     <div className="relative mb-2">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                         <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar empresa…"
-                            className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500/40" />
+                            className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg pl-9 pr-3 py-2 text-sm text-slate-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
                     </div>
                     <div className="max-h-72 overflow-y-auto space-y-0.5">
                         {mostrarPrincipal && (
-                            <button onClick={() => elegir(completar(principal))} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-purple-500/10 border-b border-[#efe8dd] mb-1">
-                                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-purple-500 to-violet-600 flex items-center justify-center flex-shrink-0"><Building2 className="h-3.5 w-3.5 text-white" /></div>
+                            <button onClick={() => elegir(completar(principal))} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-emerald-500/10 border-b border-[#efe8dd] mb-1">
+                                <div className="w-7 h-7 rounded-lg bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center flex-shrink-0"><Building2 className="h-3.5 w-3.5 text-white" /></div>
                                 <span className="flex-1 text-sm text-slate-900 font-medium truncate">{principal.razonSocial}</span>
-                                <span className="text-[9px] uppercase tracking-widest text-purple-700">Principal</span>
+                                <span className="text-xs text-emerald-700">Principal</span>
                             </button>
                         )}
                         {loading ? <div className="py-6 text-center text-slate-400 text-sm">Cargando…</div>

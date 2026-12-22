@@ -165,7 +165,7 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
 
   if (cargando) {
     return (
-      <div className="h-[40vh] flex items-center justify-center text-slate-400 text-sm gap-2">
+      <div className="h-[40dvh] flex items-center justify-center text-slate-400 text-sm gap-2">
         <Loader2 className="h-4 w-4 animate-spin" /> Revisando qué falta contabilizar…
       </div>
     );
@@ -209,7 +209,7 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
         </div>
         <Button onClick={() => contabilizar(rango.desde, rango.hasta)} disabled={!pendientes || !rango?.desde || !rango?.hasta}
           title={empresaNombre ? `Contabilizar lo pendiente de ${empresaNombre}` : undefined}
-          className={`${BOTON} h-10 px-4 shrink-0 bg-emerald-700 text-white hover:bg-emerald-800 max-w-full`}>
+          className={`${BOTON} h-10 px-4 shrink-0 bg-emerald-600 text-white hover:bg-emerald-700 max-w-full`}>
           <FileCheck className="h-4 w-4 mr-2 shrink-0" />
           <span className="truncate">Contabilizar todo{empresaNombre ? ` de ${empresaNombre.length > 28 ? `${empresaNombre.slice(0, 26)}…` : empresaNombre}` : ''}</span>
         </Button>
@@ -233,7 +233,7 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
       {/* Por módulo */}
       <div className="bg-white border border-[#efe8dd] rounded-xl overflow-hidden">
         <div className="px-4 py-2.5 border-b border-[#efe8dd] text-sm font-medium text-slate-700">Por módulo</div>
-        <table className="w-full text-sm">
+        <table className="tarjetas w-full text-sm">
           <thead>
             <tr className="text-xs text-slate-400 border-b border-[#f5f0e8]">
               <th className="text-left font-normal px-4 py-2">Módulo</th>
@@ -289,7 +289,7 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
             <span>Pendientes por mes</span>
             <span className="text-xs font-normal text-slate-400">{meses.length} mes{meses.length !== 1 ? 'es' : ''} con documentos sin contabilizar</span>
           </div>
-          <table className="w-full text-sm">
+          <table className="tarjetas w-full text-sm">
             <thead>
               <tr className="text-xs text-slate-400 border-b border-[#f5f0e8]">
                 <th className="text-left font-normal px-4 py-2">Mes</th>

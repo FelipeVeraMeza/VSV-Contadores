@@ -65,7 +65,7 @@ export default function LogoUploader({ value, onChange, size = 96, onError }) {
                 />
                 <button
                     type="button" onClick={() => inputRef.current?.click()} disabled={cargando}
-                    className="text-[11px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-600 flex items-center gap-1.5 disabled:opacity-50"
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-600 flex items-center gap-1.5 disabled:opacity-50"
                 >
                     {cargando ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
                     {value ? 'Cambiar logo' : 'Subir logo'}
@@ -73,7 +73,7 @@ export default function LogoUploader({ value, onChange, size = 96, onError }) {
                 {value && (
                     <button
                         type="button" onClick={() => onChange('')}
-                        className="text-[10px] font-bold text-slate-400 hover:text-red-500 flex items-center gap-1"
+                        className="text-xs font-bold text-slate-400 hover:text-red-500 flex items-center gap-1"
                     >
                         <X size={11} /> Quitar
                     </button>

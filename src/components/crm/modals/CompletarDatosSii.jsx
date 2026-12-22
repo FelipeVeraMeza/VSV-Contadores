@@ -57,8 +57,8 @@ export default function CompletarDatosSii({ empresaId, tieneClaveEmpresa, onApli
       </button>
 
       {resultado?.cambios?.length > 0 && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/40 flex items-center justify-center p-4" onClick={() => setResultado(null)}>
-          <div className="bg-white rounded-xl border border-[#efe8dd] shadow-xl w-full max-w-xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="ventana fixed inset-0 z-[80] bg-slate-900/45 flex items-center justify-center p-4" onClick={() => setResultado(null)}>
+          <div className="bg-white rounded-xl border border-[#efe8dd] shadow-xl w-full max-w-xl max-h-[85dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between px-4 py-3 border-b border-[#efe8dd]">
               <div>
                 <p className="text-sm font-semibold text-slate-900">Datos del SII para {resultado.datos?.razonSocial || 'la empresa'}</p>
@@ -79,7 +79,7 @@ export default function CompletarDatosSii({ empresaId, tieneClaveEmpresa, onApli
                 </label>
               ))}
               {resultado.datos?.actividades?.length > 1 && (
-                <p className="px-4 py-2 text-[11px] text-slate-500">
+                <p className="px-4 py-2 text-xs text-slate-500">
                   Actividades en el SII: {resultado.datos.actividades.map((a) => `${a.descripcion}${a.codigo ? ` (${a.codigo})` : ''}`).join(' · ')}
                 </p>
               )}

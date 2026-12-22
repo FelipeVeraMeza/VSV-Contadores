@@ -1,0 +1,24 @@
+{
+  "id": "/octopus/",
+  "name": "Octopus ERP",
+  "short_name": "Octopus",
+  "description": "Gestión contable, cobranza y clientes de Simple Pyme.",
+  "lang": "es-CL",
+  "start_url": "/octopus/dashboard",
+  "scope": "/octopus/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "categories": ["business", "finance"],
+  "icons": [
+    { "src": "/octopus/octopus-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/octopus/octopus-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/octopus/octopus-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Cobranza", "url": "/octopus/facturacion?sub=cobranza", "icons": [{ "src": "/octopus/octopus-192.png", "sizes": "192x192" }] },
+    { "name": "Clientes", "url": "/octopus/CRM?sub=list", "icons": [{ "src": "/octopus/octopus-192.png", "sizes": "192x192" }] },
+    { "name": "Mis tareas", "url": "/octopus/tareas?sub=mias", "icons": [{ "src": "/octopus/octopus-192.png", "sizes": "192x192" }] }
+  ]
+}

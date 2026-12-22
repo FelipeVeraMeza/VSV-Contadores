@@ -39,7 +39,7 @@ const CompanyGuard = () => {
             <div className="h-screen w-full flex items-center justify-center bg-slate-950">
                 <div className="text-center">
                     <Loader2 className="h-10 w-10 text-emerald-500 animate-spin mx-auto mb-4" />
-                    <p className="text-[10px] font-black text-emerald-500/50 uppercase tracking-[0.3em] animate-pulse">
+                    <p className="text-xs font-semibold text-emerald-500/50 animate-pulse">
                         Sincronizando Entidad...
                     </p>
                 </div>

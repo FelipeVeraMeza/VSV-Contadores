@@ -57,7 +57,7 @@ export default function ConciliacionBancaria({ empresaId }) {
                   {opciones.length > 0 && <optgroup label="Calzan con el monto">{opciones.map((f) => <option key={f.id} value={f.id}>{texto(f)}</option>)}</optgroup>}
                   {otras.length > 0 && <optgroup label="Abono a otra factura">{otras.map((f) => <option key={f.id} value={f.id}>{texto(f)}</option>)}</optgroup>}
                 </select>
-                {a.seguro && elegidaDe(a) === a.factura.id && <span className="text-[11px] text-emerald-700">El pagador calza con {porId.get(a.factura.id)?.cliente}</span>}
+                {a.seguro && elegidaDe(a) === a.factura.id && <span className="text-xs text-emerald-700">El pagador calza con {porId.get(a.factura.id)?.cliente}</span>}
               </span>
             </li>
           );

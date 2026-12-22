@@ -1,10 +1,9 @@
 // UTILIDADES DE LA PANTALLA DE COBRANZA · 27-10-2026
 // El estado de cuenta en PDF y el Excel de la vista filtrada. Van aparte del
 // Cobro del Mes, que ya pasa las 2.000 líneas.
-import { utils, writeFile } from 'xlsx';
 import { hoyChile } from '@/lib/hoyChile';
 import { diasDeAtraso } from '@/lib/cobranza';
-import { enviarRecordatorios } from '@/services/apiDTE';
+import { enviarRecordatorios, previewRecordatorios } from '@/services/apiDTE';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 const fecha = (d) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('es-CL') : '');
@@ -66,7 +65,8 @@ export const abrirEstadoDeCuenta = ({ empresa, cobros = [], saldos = [] }) => {
 };
 
 /** Excel de lo que se ve en pantalla (con contacto y teléfono, para salir a llamar). */
-export const exportarCobrosExcel = (cobros = [], gestion = {}, nombre = 'cobranza') => {
+export const exportarCobrosExcel = async (cobros = [], gestion = {}, nombre = 'cobranza') => {
+  const { utils, writeFile } = await import('xlsx');
   const hoy = hoyChile();
   const filas = cobros.map((c) => {
     const g = gestion[c.empresaId] || {};
@@ -99,6 +99,12 @@ export const exportarCobrosExcel = (cobros = [], gestion = {}, nombre = 'cobranz
 export const enviarRecordatorioFolios = async (folios = []) => {
   const lista = folios.map((f) => String(f || '').trim()).filter(Boolean);
   if (!lista.length) throw new Error('No hay folios a los que mandar el recordatorio.');
+  // Primero se pregunta a quién le llegaría: el tope de avisos, una promesa o una
+  // disputa pueden dejarlo fuera, y decir «enviando» sin enviar engaña (21-12-2026).
+  const prev = await (await previewRecordatorios(lista)).json().catch(() => ({}));
+  if (prev?.ok && !prev.total) {
+    throw new Error(prev.excluidos?.length ? `No se envió: ${[...new Set(prev.excluidos.map((e) => e.motivo))].join('; ')}.` : 'Ninguna de sus facturas puede recibir el recordatorio.');
+  }
   const r = await enviarRecordatorios(lista);
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d?.ok === false) throw new Error(d?.error || d?.message || `El servidor respondió ${r.status}.`);

@@ -228,3 +228,24 @@ describe('La pasada', () => {
         assert.equal(r.error, 'sin base');
     });
 });
+
+describe('Reintento y pasos del robot · 21-12-2026', () => {
+    test('P · una falla del portal se reintenta; C · la clave rechazada, nunca', async () => {
+        const { mereceReintento } = await import('../../src/utils/sincronizacionBanco.js');
+        assert.equal(mereceReintento({ errores: [{ error: 'El banco no respondió al leer los movimientos del mes. Intenta de nuevo en unos minutos.' }] }), true);
+        assert.equal(mereceReintento({ errores: [{ error: 'El banco rechazó el ingreso. Revisa el RUT y la clave guardados.' }] }), false);
+        assert.equal(mereceReintento({ errores: [{ error: 'Ya hay una sincronización bancaria en curso. Espera a que termine.' }] }), false);
+        for (const r of [{ errores: [] }, { omitida: 'x' }, { error: 'base caída' }, undefined]) assert.equal(mereceReintento(r), false);
+    });
+    test('C · la suma de los límites por paso cabe en el tope del proceso: alcanza a cerrar la sesión', async () => {
+        const { readFileSync } = await import('node:fs');
+        const robot = readFileSync(new URL('../../src/components/bancos/scripts/index.mjs', import.meta.url), 'utf8');
+        const seg = [...robot.matchAll(/paso\('[^']+', (\d+)/g)].map((m) => Number(m[1]));
+        assert.ok(seg.length >= 8, 'faltan pasos con límite');
+        assert.ok(seg.reduce((a, b) => a + b, 0) <= 10 * 60, `suman ${seg.reduce((a, b) => a + b, 0)} s`);
+        const ctrl = readFileSync(new URL('../../src/controllers/bancos.controllers.js', import.meta.url), 'utf8');
+        const base = Number(ctrl.match(/const minutos = (\d+) \+/)[1]);
+        const normal = seg.reduce((a, b) => a + b, 0);
+        assert.ok((base + 1) * 60 >= normal - 150, 'el proceso se cortaría antes de cerrar');
+    });
+});

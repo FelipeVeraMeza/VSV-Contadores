@@ -83,15 +83,15 @@ const ReportesHub = ({ empresaId, rango }) => {
       <nav className="bg-slate-50 p-2 rounded-2xl border border-[#efe8dd] space-y-2" aria-label="Reportes">
         {GRUPOS.map((g) => (
           <div key={g.titulo} className="flex flex-col md:flex-row md:items-center gap-1.5">
-            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400 md:w-32 shrink-0 px-2">{g.titulo}</span>
+            <span className="text-xs font-medium text-slate-400 md:w-32 shrink-0 px-2">{g.titulo}</span>
             <div className="flex flex-wrap gap-1.5">
               {g.items.map((r) => {
                 const Icon = r.icon;
                 const on = activo === r.id;
                 return (
                   <button key={r.id} type="button" onClick={() => ir(r.id)} aria-current={on ? 'page' : undefined}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
-                      on ? 'bg-gradient-to-r from-emerald-600 to-green-600 text-white shadow-lg shadow-emerald-900/30'
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+                      on ? ' bg-slate-900 text-white'
                          : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'}`}>
                     <Icon className="h-3.5 w-3.5" /> {r.name}
                   </button>

@@ -77,10 +77,15 @@ export async function resumenDiario({ avisar = notificarA, hoy = hoyChile() } = 
           WHERE e.es_principal AND e.organizacion_id = $1::uuid AND m.cargo > 0 AND m.fecha > $2::date - 7
             AND m.descripcion !~* '^transfer a |comision' AND NOT EXISTS (SELECT 1 FROM movimiento_detalle d WHERE d.movimiento_id = m.id)`, [org, hoy])
       const nombres = l.map((m) => identidadDeGlosa(m.descripcion)?.nombre).filter(Boolean)
+      // Lo que se aprobó solo y lo que lleva más de 30 días esperando (21-12-2026).
+      const auto = await (await import('../flow/pagoPorEnlace.js')).automaticosDelDia(org, hoy).catch(() => ({ n: 0, monto: 0 }))
+      const { rows: [viejos] } = await pool.query(
+        `SELECT count(*)::int AS n FROM pago_flow WHERE organizacion_id = $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'
+            AND COALESCE(fecha_pago, created_at) < now() - interval '30 days'`, [org]).catch(() => ({ rows: [{ n: 0 }] }))
       await avisar(await administradores(org), {
         tipo: 'banco_resumen', organizacionId: org,
         titulo: `Hoy entraron ${clp(l.reduce((s, m) => s + m.abono, 0))} en ${l.length} pago${l.length === 1 ? '' : 's'}`,
-        descripcion: `${nombres.length ? `${nombres.slice(0, 6).join(', ')}${nombres.length > 6 ? ` y ${nombres.length - 6} más` : ''}.` : 'El banco dirá mañana quién transfirió.'}${s.n ? ` Faltan ${s.n} gastos por explicar en Bancos › Gastos.` : ''}`,
+        descripcion: `${nombres.length ? `${nombres.slice(0, 6).join(', ')}${nombres.length > 6 ? ` y ${nombres.length - 6} más` : ''}.` : 'El banco dirá mañana quién transfirió.'}${auto.n ? ` ${auto.n} pago${auto.n === 1 ? '' : 's'} por link de Flow quedaron aprobados solos (${clp(auto.monto)}).` : ''}${s.n ? ` Faltan ${s.n} gastos por explicar en Bancos › Gastos.` : ''}${viejos?.n ? ` ${viejos.n} pago${viejos.n === 1 ? '' : 's'} de Flow llevan más de 30 días sin revisar.` : ''}`,
       })
       enviados++
     }

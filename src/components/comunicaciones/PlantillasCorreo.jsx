@@ -226,11 +226,11 @@ const PlantillasCorreo = () => {
             {/* ═══ 1 · LAS QUE HAY ═══ */}
             <div className="w-full lg:w-72 shrink-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden max-h-56 lg:max-h-none">
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <LayoutTemplate size={13} className="text-emerald-600" /> Plantillas
                     </span>
                     <button onClick={descartar}
-                        className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                        className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
                         <Plus size={11} /> Nueva
                     </button>
                 </div>
@@ -247,7 +247,7 @@ const PlantillasCorreo = () => {
                     {cargando ? (
                         <div className="flex items-center justify-center py-12 text-slate-400"><Loader2 className="animate-spin" size={18} /></div>
                     ) : lista.length === 0 ? (
-                        <p className="text-[10px] text-slate-400 italic text-center py-10 px-4">
+                        <p className="text-xs text-slate-400 italic text-center py-10 px-4">
                             {busqueda ? 'Ninguna plantilla calza con eso.' : 'Todavía no hay plantillas. Crea la primera.'}
                         </p>
                     ) : lista.map(p => {
@@ -261,14 +261,14 @@ const PlantillasCorreo = () => {
                                     {p.compartida
                                         ? <Users2 size={10} className="text-slate-400 shrink-0" />
                                         : <Lock size={10} className="text-slate-400 shrink-0" />}
-                                    <span className="text-[11px] font-bold text-slate-800 truncate flex-1">{p.nombre}</span>
+                                    <span className="text-xs font-bold text-slate-800 truncate flex-1">{p.nombre}</span>
                                     <span onClick={(e) => borrar(p, e)} title="Eliminar"
                                         className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 shrink-0">
                                         {borrando === p.id ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
                                     </span>
                                 </div>
-                                <p className="text-[9px] text-slate-400 truncate mt-0.5">{p.asunto}</p>
-                                <div className="flex items-center gap-2 mt-1 text-[9px] text-slate-400">
+                                <p className="text-xs text-slate-400 truncate mt-0.5">{p.asunto}</p>
+                                <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
                                     {p.vecesUsada > 0 && (
                                         <span className="tabular-nums">Usada {p.vecesUsada} {p.vecesUsada === 1 ? 'vez' : 'veces'}</span>
                                     )}
@@ -283,24 +283,24 @@ const PlantillasCorreo = () => {
             {/* ═══ 2 · QUÉ DICE ═══ */}
             <div className="flex-1 min-w-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden">
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">
+                    <span className="text-xs font-semibold text-slate-600">
                         {borrador.id ? 'Editar plantilla' : 'Nueva plantilla'}
                     </span>
                     {sucio && (
-                        <span className="text-[9px] font-black uppercase tracking-widest text-amber-600">Sin guardar</span>
+                        <span className="text-xs font-semibold text-amber-600">Sin guardar</span>
                     )}
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-3">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <label className="block">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Nombre</span>
+                            <span className="text-xs font-medium text-slate-400">Nombre</span>
                             <input value={borrador.nombre}
                                 onChange={(e) => setBorrador(b => ({ ...b, nombre: e.target.value }))}
                                 placeholder="Aviso de F29 declarado" className={`${inp} mt-1`} />
                         </label>
                         <label className="block">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Para qué sirve</span>
+                            <span className="text-xs font-medium text-slate-400">Para qué sirve</span>
                             <input value={borrador.descripcion}
                                 onChange={(e) => setBorrador(b => ({ ...b, descripcion: e.target.value }))}
                                 placeholder="Opcional: cuándo se usa" className={`${inp} mt-1`} />
@@ -308,7 +308,7 @@ const PlantillasCorreo = () => {
                     </div>
 
                     <label className="block">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Asunto</span>
+                        <span className="text-xs font-medium text-slate-400">Asunto</span>
                         <input ref={refAsunto} value={borrador.asunto}
                             onFocus={() => { ultimoCampo.current = 'asunto'; }}
                             onChange={(e) => setBorrador(b => ({ ...b, asunto: e.target.value }))}
@@ -316,7 +316,7 @@ const PlantillasCorreo = () => {
                     </label>
 
                     <div onFocus={() => { ultimoCampo.current = 'cuerpo'; }}>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Texto</span>
+                        <span className="text-xs font-medium text-slate-400">Texto</span>
                         <div className="mt-1">
                             <EditorRico
                                 ref={refEditor}
@@ -333,19 +333,19 @@ const PlantillasCorreo = () => {
                         cuando se redactó el texto. */}
                     {campos.length > 0 && (
                         <div>
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-400 flex items-center gap-1">
                                 <Tag size={10} /> Datos que se reemplazan solos
                             </span>
                             <div className="flex gap-1.5 flex-wrap mt-1">
                                 {campos.map(c => (
                                     <button key={c.marca} onClick={() => insertarMarca(c.marca)}
                                         title={`${c.etiqueta}${c.ejemplo ? ` · ej: ${c.ejemplo}` : ''}`}
-                                        className="text-[10px] font-mono px-2 py-1 rounded-lg border border-[#efe8dd] bg-slate-50 text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
+                                        className="text-xs font-mono px-2 py-1 rounded-lg border border-[#efe8dd] bg-slate-50 text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
                                         {`{{${c.marca}}}`}
                                     </button>
                                 ))}
                             </div>
-                            <p className="text-[9px] text-slate-400 mt-1">
+                            <p className="text-xs text-slate-400 mt-1">
                                 Se insertan donde tengas el cursor. Una marca mal escrita el sistema la deja
                                 a la vista en la previa, no la borra: así se nota antes de mandar.
                             </p>
@@ -353,7 +353,7 @@ const PlantillasCorreo = () => {
                     )}
 
                     <label className="block">
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Firma que trae</span>
+                        <span className="text-xs font-medium text-slate-400">Firma que trae</span>
                         <textarea value={borrador.firma} rows={3}
                             onChange={(e) => setBorrador(b => ({ ...b, firma: e.target.value }))}
                             placeholder="Opcional. Vacío = se usa la tuya al redactar."
@@ -365,8 +365,8 @@ const PlantillasCorreo = () => {
                             onChange={(e) => setBorrador(b => ({ ...b, compartida: e.target.checked }))}
                             className="accent-emerald-500 mt-0.5" />
                         <span className="min-w-0">
-                            <span className="text-[10px] font-bold text-slate-700 block">Compartir con el equipo</span>
-                            <span className="text-[9px] text-slate-400 block">
+                            <span className="text-xs font-bold text-slate-700 block">Compartir con el equipo</span>
+                            <span className="text-xs text-slate-400 block">
                                 Apagado queda solo tuya. Encendido la ve —y la puede editar— todo el equipo.
                             </span>
                         </span>
@@ -375,18 +375,18 @@ const PlantillasCorreo = () => {
 
                 <div className="shrink-0 px-3 py-2.5 border-t border-[#efe8dd] flex gap-2">
                     <button onClick={guardar} disabled={guardando || !borrador.nombre.trim()}
-                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg h-9 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5">
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg h-9 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
                         {guardando ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
                         {borrador.id ? 'Guardar cambios' : 'Crear plantilla'}
                     </button>
                     {borrador.id && (
                         <button onClick={descartar}
-                            className="px-4 rounded-lg border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5">
+                            className="px-4 rounded-lg border border-[#efe8dd] text-xs font-semibold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1.5">
                             <X size={12} /> Cerrar
                         </button>
                     )}
                     {!borrador.id && borrador.nombre.trim() && (
-                        <span className="px-3 text-[9px] text-slate-400 self-center inline-flex items-center gap-1">
+                        <span className="px-3 text-xs text-slate-400 self-center inline-flex items-center gap-1">
                             {/* Decía «como tuya» aunque estuviera marcada compartida (auditoría 03-10). */}
                             <Check size={11} className="text-emerald-500" /> {borrador.compartida ? 'Se guarda compartida con el equipo' : 'Se guarda como tuya'}
                         </span>

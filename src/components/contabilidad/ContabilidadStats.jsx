@@ -43,7 +43,7 @@ const ContabilidadStats = ({ empresaId }) => {
                 value: formatCurrency(data?.totalActivos), 
                 change: variacionGeneral,
                 icon: Calculator, 
-                color: 'from-blue-500 to-cyan-600' 
+                color: 'from-emerald-500 to-emerald-600' 
             },
             { 
                 title: 'Total Pasivos', 
@@ -64,7 +64,7 @@ const ContabilidadStats = ({ empresaId }) => {
                 value: data?.asientosMes || '0', 
                 change: data?.variacion || '0', 
                 icon: FileText, 
-                color: 'from-purple-500 to-violet-600' 
+                color: 'from-emerald-500 to-emerald-600' 
             }
         ];
     }, [data]);
@@ -92,27 +92,27 @@ const ContabilidadStats = ({ empresaId }) => {
                         key={stat.title}
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.5, delay: index * 0.1 }}
-                        className="bg-white backdrop-blur-xl rounded-2xl p-6 border border-[#efe8dd] shadow-xl hover:bg-slate-100 transition-all group"
+                        transition={{ duration: 0.15 }}
+                        className="bg-white rounded-2xl p-6 border border-[#efe8dd] shadow-xl hover:bg-slate-100 transition-all group"
                     >
                         <div className="flex items-center justify-between mb-4">
-                            <div className={`w-12 h-12 bg-gradient-to-r ${stat.color} rounded-xl flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform`}>
-                                <Icon className="h-6 w-6 text-white" />
+                            <div className={`w-12 h-12 bg-emerald-50 text-emerald-700 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform`}>
+                                <Icon className="h-6 w-6 " />
                             </div>
                             <div className="text-right">
-                                <span className={`text-[10px] font-black uppercase tracking-widest ${
+                                <span className={`text-xs font-semibold ${
                                     isNegative ? 'text-red-500' : 'text-emerald-600'
                                 }`}>
                                     {stat.change}
                                 </span>
-                                <p className="text-[8px] text-slate-400 uppercase font-bold tracking-tighter">vs mes anterior</p>
+                                <p className="text-xs text-slate-400 font-medium tracking-tight">vs mes anterior</p>
                             </div>
                         </div>
                         
-                        <h3 className="text-2xl font-black text-slate-900 mb-1 tracking-tight">
+                        <h3 className="text-2xl font-semibold text-slate-900 mb-1 tracking-tight">
                             {stat.value}
                         </h3>
-                        <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                        <p className="text-slate-500 text-xs font-medium">
                             {stat.title}
                         </p>
                     </motion.div>

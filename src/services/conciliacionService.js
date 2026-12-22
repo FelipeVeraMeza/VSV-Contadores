@@ -51,3 +51,15 @@ export const abonosParaEmitirApi = (sessionId, { empresaId, neto, razonSocial } 
 
 export const pagarCobroApi = (sessionId, cobroId, datos) =>
   fetchWithAuth(`/conciliacion/cobros/${cobroId}/pagar`, sessionId, { method: 'POST', body: datos });
+
+// Pago por link de Flow aprobado solo · 21-12-2026. El interruptor: configurarApi
+// de tesoreriaService ({ flowAutoEnlace }), solo administradores.
+export const automaticosApi = (sessionId, dias = 30) =>
+  fetchWithAuth(`/conciliacion/automaticos?dias=${dias}`, sessionId);
+
+export const aplicarAutomaticosApi = (sessionId) =>
+  fetchWithAuth('/conciliacion/automaticos/aplicar', sessionId, { method: 'POST' });
+
+// Lo que no cuadra entre facturas, Flow y banco.
+export const saludConciliacionApi = (sessionId) =>
+  fetchWithAuth('/conciliacion/salud', sessionId);

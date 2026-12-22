@@ -27,7 +27,7 @@ describe('El camino', () => {
     });
     test('P · la pantalla dice qué pasa con y sin plan', () => {
         assert.match(selector, /data-testid="aviso-cliente-nuevo"/);
-        assert.match(selector, /entra solo al Cobro del Mes/);
+        assert.match(selector, /entra solo a Cobranza/);
         assert.match(selector, /no entra al cobro mensual/);
     });
     test('P · el robot crea la empresa activa y con su organización', () => {

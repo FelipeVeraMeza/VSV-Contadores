@@ -58,9 +58,9 @@ const clp = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 
 const Campo = ({ label, children, ayuda }) => (
     <label className="flex flex-col gap-1">
-        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{label}</span>
+        <span className="text-xs font-medium text-slate-400">{label}</span>
         {children}
-        {ayuda && <span className="text-[9px] text-slate-400">{ayuda}</span>}
+        {ayuda && <span className="text-xs text-slate-400">{ayuda}</span>}
     </label>
 );
 
@@ -247,12 +247,12 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
     return (
         <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="ventana fixed inset-0 z-[100] bg-slate-900/45 flex items-center justify-center p-4"
             onClick={onClose}
         >
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                className="w-full max-w-3xl bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92vh]"
+                className="w-full max-w-3xl bg-white border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col max-h-[92dvh]"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
@@ -262,8 +262,8 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                             <Building2 size={20} />
                         </div>
                         <div>
-                            <h2 className="text-sm font-black text-slate-900 uppercase tracking-tight">Crear Cliente</h2>
-                            <p className="text-[10px] text-slate-400">Solo el RUT es obligatorio. El resto se puede dejar para después.</p>
+                            <h2 className="text-sm font-semibold text-slate-900 tracking-tight">Crear cliente</h2>
+                            <p className="text-xs text-slate-400">Solo el RUT es obligatorio. El resto se puede dejar para después.</p>
                         </div>
                     </div>
                     <button onClick={onClose} className="p-2 rounded-xl bg-slate-50 text-slate-500 hover:text-red-500 transition-colors">
@@ -278,7 +278,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         const activo = paso === p.id;
                         return (
                             <button key={p.id} onClick={() => setPaso(p.id)}
-                                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[10px] font-black uppercase tracking-widest border-b-2 transition-colors ${
+                                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
                                     activo ? 'border-emerald-500 text-emerald-700 bg-emerald-500/5' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
                                 <Icono size={13} /> {p.label}
                             </button>
@@ -306,7 +306,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                     {rutValido === true && <CheckCircle2 size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-600" />}
                                     {rutValido === false && <AlertTriangle size={15} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-red-500" />}
                                 </div>
-                                {rutValido === false && <span className="text-[9px] text-red-500 mt-0.5">Dígito verificador incorrecto.</span>}
+                                {rutValido === false && <span className="text-xs text-red-500 mt-0.5">Dígito verificador incorrecto.</span>}
                             </Campo>
                             <Campo label="Razón Social">
                                 <input className={inputCls} value={form.razonSocial} onChange={(e) => set('razonSocial', e.target.value)} placeholder="Se completará con el RUT si lo dejas vacío" />
@@ -323,7 +323,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         </div>
 
                         <div className="border-t border-[#efe8dd] pt-3">
-                            <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2">Logo (opcional)</h3>
+                            <h3 className="text-xs font-medium text-slate-500 mb-2">Logo (opcional)</h3>
                             <LogoUploader
                                 value={form.logo}
                                 onChange={(dataUri) => set('logo', dataUri)}
@@ -332,7 +332,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         </div>
 
                         <div className="border-t border-[#efe8dd] pt-3">
-                            <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2">Contacto</h3>
+                            <h3 className="text-xs font-medium text-slate-500 mb-2">Contacto</h3>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <Campo label="Correo">
                                     <input className={`${inputCls} ${correoValido === false ? 'border-red-500/60' : ''}`} value={form.correo} onChange={(e) => set('correo', e.target.value)} placeholder="correo@empresa.cl" />
@@ -347,7 +347,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         </div>
 
                         <div className="border-t border-[#efe8dd] pt-3">
-                            <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2">Dirección (Casa Matriz)</h3>
+                            <h3 className="text-xs font-medium text-slate-500 mb-2">Dirección (Casa Matriz)</h3>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <Campo label="Dirección">
                                     <input className={inputCls} value={form.direccion} onChange={(e) => set('direccion', e.target.value)} placeholder="Calle y número" />
@@ -392,15 +392,15 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
 
                         <div className="border-t border-[#efe8dd] pt-3">
                             <div className="flex items-center justify-between mb-2">
-                                <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                                <h3 className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
                                     <UserCheck size={12} /> Representantes legales ({reps.filter(r => r.nombre.trim()).length})
                                 </h3>
                                 <button onClick={() => setReps(p => [...p, { nombre: '', rut: '', email: '', telefono: '' }])}
-                                    className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                                    className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
                                     <Plus size={11} /> Agregar otro
                                 </button>
                             </div>
-                            <p className="text-[10px] text-slate-400 mb-2">
+                            <p className="text-xs text-slate-400 mb-2">
                                 El primero es el <b>principal</b>: es el que se muestra en la ficha y el que
                                 usa el sistema para entrar al SII.
                             </p>
@@ -413,7 +413,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                     return (
                                         <div key={i} className={`border rounded-xl p-3 ${i === 0 ? 'border-emerald-500/30 bg-emerald-500/[0.03]' : 'border-[#efe8dd]'}`}>
                                             <div className="flex items-center justify-between mb-2">
-                                                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+                                                <span className="text-xs font-medium text-slate-400">
                                                     {i === 0 ? '★ Principal' : `Representante ${i + 1}`}
                                                 </span>
                                                 {reps.length > 1 && (
@@ -457,7 +457,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                                                 normal. Lo que importa es el caso de abajo, cuando el
                                                 mismo RUT figura con OTRO nombre. */}
                                             {avisoRep[i] && (
-                                                <div className={`mt-2 rounded-lg border p-2 text-[10px] ${
+                                                <div className={`mt-2 rounded-lg border p-2 text-xs ${
                                                     avisoRep[i].nombresDistintos
                                                         ? 'bg-red-500/5 border-red-500/40 text-red-700'
                                                         : 'bg-blue-500/5 border-blue-500/30 text-blue-800'}`}>
@@ -496,7 +496,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                     <>
                         <div>
                             <div className="flex items-center justify-between mb-2">
-                                <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
+                                <h3 className="text-xs font-medium text-slate-500">
                                     Planes contratados ({planesSel.length})
                                 </h3>
                             </div>
@@ -508,18 +508,18 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                             </select>
 
                             {planesSel.length === 0 ? (
-                                <p className="text-[10px] text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-3 text-center">
+                                <p className="text-xs text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-3 text-center">
                                     Sin planes. Si lo dejas así, queda en FREE.
                                 </p>
                             ) : (
                                 <div className="space-y-1.5">
                                     {planesSel.map((p, i) => (
                                         <div key={p.planId} className="flex items-center gap-2 border border-[#efe8dd] rounded-lg px-3 py-2">
-                                            <span className="text-[9px] font-black text-slate-300 w-4">{i === 0 ? '★' : i + 1}</span>
+                                            <span className="text-xs font-semibold text-slate-300 w-4">{i === 0 ? '★' : i + 1}</span>
                                             <span className="text-xs font-bold text-slate-700 flex-1 truncate">
                                                 {p.nombre}
                                                 {!sumaAlMes(p.periodicidad) && (
-                                                    <span className="ml-1.5 text-[9px] font-normal text-amber-700" title="No suma al honorario mensual: el Cobro del Mes lo cobra cuando toca">
+                                                    <span className="ml-1.5 text-xs font-normal text-amber-700" title="No suma al honorario mensual: Cobranza lo cobra cuando toca">
                                                         {etiquetaPeriodicidad(p.periodicidad).toLowerCase()} · aparte del mes
                                                     </span>
                                                 )}
@@ -535,7 +535,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         </div>
 
                         <div className="border-t border-[#efe8dd] pt-3">
-                            <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2">
+                            <h3 className="text-xs font-medium text-slate-500 mb-2">
                                 Servicios contratados ({serviciosSel.length})
                             </h3>
                             <select className={`${inputCls} cursor-pointer mb-2`} value=""
@@ -546,7 +546,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                             </select>
 
                             {serviciosSel.length === 0 ? (
-                                <p className="text-[10px] text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-3 text-center">
+                                <p className="text-xs text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-3 text-center">
                                     Sin servicios adicionales.
                                 </p>
                             ) : (
@@ -579,13 +579,13 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                             quien vende: por eso se puede pisar a mano. */}
                         <div className="border-t border-[#efe8dd] pt-3">
                             <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-3 space-y-1.5">
-                                <div className="flex justify-between text-[11px] text-slate-500">
+                                <div className="flex justify-between text-xs text-slate-500">
                                     <span>Planes</span><span className="tabular-nums">{clp(totalPlanes)}</span>
                                 </div>
-                                <div className="flex justify-between text-[11px] text-slate-500">
+                                <div className="flex justify-between text-xs text-slate-500">
                                     <span>Servicios mensuales</span><span className="tabular-nums">{clp(totalServicios)}</span>
                                 </div>
-                                <div className="flex justify-between text-xs font-black text-slate-900 border-t border-[#efe8dd] pt-1.5">
+                                <div className="flex justify-between text-xs font-semibold text-slate-900 border-t border-[#efe8dd] pt-1.5">
                                     <span>Sugerido</span><span className="tabular-nums">{clp(totalSugerido)} neto</span>
                                 </div>
                             </div>
@@ -609,16 +609,16 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                     <>
                         <div className="flex items-start gap-2 bg-amber-500/5 border border-amber-500/25 rounded-xl p-3">
                             <Key size={14} className="text-amber-600 shrink-0 mt-0.5" />
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
+                            <p className="text-xs text-slate-600 leading-relaxed">
                                 Las claves se guardan <b>cifradas</b> y no vuelven a mostrarse completas.
                                 Puedes dejarlas vacías y cargarlas después desde la ficha.
                             </p>
                         </div>
 
                         <div className="flex items-center justify-between">
-                            <h3 className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Credenciales del SII</h3>
+                            <h3 className="text-xs font-medium text-slate-500">Credenciales del SII</h3>
                             <button type="button" onClick={() => setVerClaves(v => !v)}
-                                className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-700 flex items-center gap-1">
+                                className="text-xs font-semibold text-slate-400 hover:text-slate-700 flex items-center gap-1">
                                 {verClaves ? <EyeOff size={11} /> : <Eye size={11} />} {verClaves ? 'Ocultar' : 'Ver lo que escribo'}
                             </button>
                         </div>
@@ -654,7 +654,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                         {/* Antes esta nota decía que faltaba definir cuál era cuál.
                             Quedó definido el 06-08-2026 y confirmado por Felipe, así
                             que ahora dice la respuesta en vez de la duda. */}
-                        <p className="text-[10px] text-slate-500 leading-relaxed border-l-2 border-amber-400 pl-2.5">
+                        <p className="text-xs text-slate-500 leading-relaxed border-l-2 border-amber-400 pl-2.5">
                             <b>No las confundas:</b> la del <b>representante legal</b> es la que el sistema
                             usa para entrar al SII a buscar las compras y ventas de esta empresa. Si ahí
                             va la clave de la empresa, el robot no puede entrar y el mes no se puede cerrar.
@@ -685,7 +685,7 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                     {/* El monto: línea completa en teléfono, al medio en escritorio */}
                     <div className="order-first sm:order-none w-full sm:w-auto sm:flex-1 text-center">
                         {montoFinal > 0 && (
-                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest tabular-nums">
+                            <span className="text-xs font-medium text-slate-400 tabular-nums">
                                 {clp(montoFinal)} / mes
                             </span>
                         )}
@@ -693,19 +693,19 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
 
                     {paso > 0 ? (
                         <Button variant="ghost" onClick={() => setPaso(p => p - 1)}
-                            className="uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
+                            className="font-semibold text-xs text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
                             <ChevronLeft size={14} /> Atrás
                         </Button>
                     ) : (
                         <Button variant="ghost" onClick={onClose}
-                            className="uppercase font-black text-[10px] tracking-widest text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
+                            className="font-semibold text-xs text-slate-500 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
                             Cancelar
                         </Button>
                     )}
 
                     {paso < ULTIMO && (
                         <Button variant="ghost" onClick={() => setPaso(p => p + 1)}
-                            className="uppercase font-black text-[10px] tracking-widest text-slate-600 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
+                            className="font-semibold text-xs text-slate-600 h-10 rounded-xl bg-slate-50 hover:bg-slate-100 px-3 sm:px-4 whitespace-nowrap shrink-0">
                             Siguiente <ChevronRight size={14} />
                         </Button>
                     )}
@@ -713,9 +713,9 @@ const CrearEmpresaModal = ({ onClose, onCreated, planes = [], usuarios: usuarios
                     <Button
                         onClick={handleSubmit}
                         disabled={!puedeGuardar}
-                        className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white uppercase font-black text-[10px] tracking-widest h-10 rounded-xl flex items-center justify-center gap-2 px-4 sm:px-5 whitespace-nowrap shrink-0 flex-1 sm:flex-none"
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs h-10 rounded-xl flex items-center justify-center gap-2 px-4 sm:px-5 whitespace-nowrap shrink-0 flex-1 sm:flex-none"
                     >
-                        {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear Cliente
+                        {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Crear cliente
                     </Button>
                 </div>
             </motion.div>

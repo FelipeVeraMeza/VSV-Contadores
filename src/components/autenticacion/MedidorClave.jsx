@@ -21,11 +21,11 @@ export default function MedidorClave({ clave, datos }) {
       {problemas.length ? (
         <ul className="mt-1 space-y-0.5">
           {problemas.map((p) => (
-            <li key={p} className="flex items-start gap-1 text-[11px] text-red-600"><X size={12} className="mt-px shrink-0" />{p}</li>
+            <li key={p} className="flex items-start gap-1 text-xs text-red-600"><X size={12} className="mt-px shrink-0" />{p}</li>
           ))}
         </ul>
       ) : (
-        <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-700"><Check size={12} />{texto}</p>
+        <p className="mt-1 flex items-center gap-1 text-xs text-emerald-700"><Check size={12} />{texto}</p>
       )}
     </div>
   );

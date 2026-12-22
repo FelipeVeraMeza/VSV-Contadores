@@ -114,7 +114,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
     return (
         <Seccion titulo="Para copiar al SII" extra={
             <span className="flex items-center gap-3">
-                <span className="text-[11px] text-slate-400">Clic en una línea para copiar el monto</span>
+                <span className="text-xs text-slate-400">Clic en una línea para copiar el monto</span>
                 {esAdmin && (leyendo !== null
                     ? <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-600"><Loader2 size={13} className="animate-spin" /> {leyendo}</span>
                     : <Boton primario onClick={leer} title="Entra al SII con el RUT y la clave de la empresa, revisa el PPM y lo acepta si coincide (la tasa la da el SII y queda en la ficha), confirma, lee la propuesta y guarda el formulario si todo coincide. Nunca lo envía.">
@@ -131,7 +131,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                                 {FALLA_EXTRACCION[falla.falla].boton}
                             </button>
                         )}
-                        <span className="block text-[11px] opacity-70">{falla.usuario || 'Sistema'} · {fechaHora(falla.fecha)}</span>
+                        <span className="block text-xs opacity-70">{falla.usuario || 'Sistema'} · {fechaHora(falla.fecha)}</span>
                     </Franja>
                 )}
                 {propuesta?.guardada && (
@@ -171,7 +171,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                                     : `El formulario NO se guardó en el SII: ${propuesta.guardadoSii.mensaje}`}
                             </span>
                         )}
-                        <span className="block text-[11px] opacity-70">Iniciado por {propuesta.usuario || 'Sistema'} · {fechaHora(propuesta.fecha)} · El robot nunca envía una declaración con cifras.</span>
+                        <span className="block text-xs opacity-70">Iniciado por {propuesta.usuario || 'Sistema'} · {fechaHora(propuesta.fecha)} · El robot nunca envía una declaración con cifras.</span>
                     </Franja>
                 )}
             </div>
@@ -226,7 +226,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                                 </span>
                             </div>
                             {f.detalle.length > 0 && (
-                                <div className="mt-0.5 pl-3 text-[11px] text-slate-400">
+                                <div className="mt-0.5 pl-3 text-xs text-slate-400">
                                     SII: {f.detalle.map(x => `[${x.codigo}] ${x.glosa || ''} ${clp(x.valor)}`.replace(/\s+/g, ' ')).join(' · ')}
                                 </div>
                             )}
@@ -236,7 +236,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
             )}
             <div className="divide-y divide-[#f5f0e8]">
                 {conSii && (
-                    <div className="flex items-center gap-3 px-2 pb-1 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-3 px-2 pb-1 text-xs text-slate-400">
                         <span className="w-12" /><span className="flex-1" />
                         <span className="w-28 text-right">Sistema</span><span className="w-28 text-right">SII</span><span className="w-[14px]" />
                     </div>
@@ -247,7 +247,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     return (
                         <button key={l.codigo} onClick={() => copiar(l.codigo, l.esTasa ? String(l.valor).replace('.', ',') : l.valor)}
                             className={`w-full flex items-center gap-3 py-2 text-left hover:bg-slate-50 rounded-lg px-2 ${l.total ? 'font-semibold' : ''} ${difiere ? 'bg-amber-50/60' : ''}`}>
-                            <span className="w-12 text-[11px] text-slate-400 tabular-nums">[{l.codigo}]</span>
+                            <span className="w-12 text-xs text-slate-400 tabular-nums">[{l.codigo}]</span>
                             <span className="flex-1 text-[13px] text-slate-700">{l.glosa}</span>
                             <span className="w-28 text-right text-[13px] tabular-nums text-slate-900">{montoTxt(l, l.valor)}</span>
                             {conSii && (
@@ -267,7 +267,7 @@ export const PropuestaSii = ({ sid, d, completa, esAdmin, onLeida, onClave, copi
                     <div className="mt-1 divide-y divide-[#f5f0e8]">
                         {otras.map(([c, x]) => (
                             <div key={c} className="flex items-center gap-3 py-1.5 px-2">
-                                <span className="w-12 text-[11px] text-slate-400 tabular-nums">[{c}]</span>
+                                <span className="w-12 text-xs text-slate-400 tabular-nums">[{c}]</span>
                                 <span className="flex-1 text-slate-600">{x.glosa || '—'}</span>
                                 <span className="w-28 text-right tabular-nums text-slate-700">{x.valor === null ? '—' : clp(x.valor)}</span>
                             </div>

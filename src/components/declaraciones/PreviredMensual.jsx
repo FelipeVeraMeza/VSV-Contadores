@@ -413,7 +413,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
         ['notificada', 'bg-slate-400', 'Avisados; falta que paguen.'],
         ...(n('dnp') ? [['dnp', 'bg-amber-500', 'Declaradas con el pago postergado.']] : []),
         ['vencida', 'bg-red-500', 'Pasó la fecha de pago sin que se registrara.'],
-        ['pagada', 'bg-[#199b4d]', 'Cerradas este mes.'],
+        ['pagada', 'bg-emerald-600', 'Cerradas este mes.'],
         ...(n('sin_trabajadores') ? [['sin_trabajadores', 'bg-slate-300', 'Este mes no tienen a quién cotizar.']] : []),
     ].map(([id, tono, ayuda]) => ({ id, tono, ayuda, label: FILTROS.find(f => f.id === id).label, n: nDe(id), onClick: () => ir({ filtro: id }) }));
     const conTrabajadores = planillas.filter(p => p.estado !== 'sin_trabajadores');
@@ -466,7 +466,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                     responsables={porResponsable(conTrabajadores, p => p.estado === 'pagada')}
                     onResponsable={(id) => ir({ responsable: id })} />
             ) : (<>
-            <div className="flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
+            <div className="barra-filtros flex flex-col md:flex-row md:items-center gap-2 flex-shrink-0 flex-wrap">
                 <Buscador valor={busqueda} onChange={setBusqueda} />
                 {vista === 'mes' && (
                     <div className="w-full md:w-56">
@@ -481,10 +481,12 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                             ...(datos?.equipo || []).map(u => ({ value: u.id, label: u.nombre }))]}
                         className="h-9 bg-white border-[#efe8dd] text-[13px] text-slate-700 rounded-lg" />
                 </div>
+                <div className="entera fila-desliza flex items-center gap-2">
                 <Boton onClick={() => setModal({ tipo: 'nueva' })} title="Para un cliente que lleva los sueldos fuera del sistema" className="h-9"><Plus size={14} /> Agregar cliente</Boton>
                 {vista === 'mes' && <MenuColumnas columnas={MONTOS_PREVIRED} ocultas={ocultas} onAlternar={alternarColumna} onTodas={todasLasColumnas} />}
                 <Boton onClick={exportar} title="Descargar la lista filtrada en CSV (abre en Excel)" className="h-9 w-9 !px-0"><Download size={14} /></Boton>
                 <Boton onClick={() => { setCargando(true); cargar(); if (vista === 'clientes') cargarMatriz(); }} title="Recargar" className="h-9 w-9 !px-0"><RefreshCw size={14} /></Boton>
+                </div>
             </div>
 
             <AvisoEmpresaDeArriba alcance={alcance} className="-mt-1" />
@@ -525,7 +527,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                     ) : (
                         <>
                             <div className="flex-1 min-h-0 overflow-auto">
-                                <table className="w-full text-left border-collapse" style={{ minWidth: 1020 + columnas.length * 105 }}>
+                                <table className="tarjetas w-full text-left border-collapse" style={{ minWidth: 1020 + columnas.length * 105 }}>
                                     <thead className="bg-slate-50 sticky top-0 z-20">
                                         <tr className="border-b border-[#efe8dd] text-[12px] text-slate-500">
                                             {/* Casilla y cliente fijos a la izquierda, como en el F29. */}
@@ -579,7 +581,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                     <td className="px-3 py-3" onClick={(e) => { if (!liq.ok && Number(p.liqVigentes) > 0) { e.stopPropagation(); irALiquidaciones(p); } }}>
                                                         <Paso {...liq} />
                                                         {!liq.ok && Number(p.liqVigentes) > 0 && (
-                                                            <span className="block text-[11px] text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-900">Ir a aprobarlas</span>
+                                                            <span className="block text-xs text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-900">Ir a aprobarlas</span>
                                                         )}
                                                     </td>
                                                     <td className="px-3 py-3">
@@ -590,7 +592,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                                 : <Paso falta={p.estado === 'validada' ? 'Lista para cargar' : 'Pendiente'} />}
                                                         {/* Las advertencias no frenan la carga, pero conviene mirarlas. */}
                                                         {!yaPaso(p, 'cargada') && !Number(p.errores) && Number(p.advertencias) > 0 && (
-                                                            <span className="block text-[11px] text-amber-700">{p.advertencias} advertencia{Number(p.advertencias) === 1 ? '' : 's'}</span>
+                                                            <span className="block text-xs text-amber-700">{p.advertencias} advertencia{Number(p.advertencias) === 1 ? '' : 's'}</span>
                                                         )}
                                                     </td>
                                                     <td className="px-3 py-3">
@@ -598,7 +600,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                     </td>
                                                     <td className="px-3 py-3 whitespace-nowrap">
                                                         <EtiquetaEstado info={ESTADO_PREVIRED[p.estado]} />
-                                                        <span className={`block text-[11px] mt-1 ${p.estado === 'pagada' ? 'text-emerald-700' : dnp ? 'text-orange-700' : !cerrada && faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+                                                        <span className={`block text-xs mt-1 ${p.estado === 'pagada' ? 'text-emerald-700' : dnp ? 'text-orange-700' : !cerrada && faltan !== null && faltan < 0 ? 'text-red-600' : 'text-slate-500'}`}>
                                                             {p.estado === 'pagada'
                                                                 ? `Pagada${p.fechaPago ? ` el ${fechaCorta(p.fechaPago)}` : ''}`
                                                                 : dnp
@@ -616,7 +618,7 @@ const PreviredMensual = ({ resumen: soloResumen = false }) => {
                                                         <div className="flex items-center justify-end gap-1.5">
                                                             <button onClick={() => ejecutarPaso(p)} disabled={comenzando === p.id}
                                                                 className={`h-8 px-3 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
-                                                                    paso.primario ? 'bg-slate-900 text-white hover:bg-slate-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
+                                                                    paso.primario ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'border border-[#efe8dd] bg-white text-slate-700 hover:bg-slate-50'}`}>
                                                                 {comenzando === p.id ? 'Comenzando…' : paso.t}
                                                             </button>
                                                             <DropdownMenu>

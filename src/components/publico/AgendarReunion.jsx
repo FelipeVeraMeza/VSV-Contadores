@@ -16,7 +16,7 @@ import { CalendarDays, Check, Clock, Loader2, MessageCircle, ShieldCheck, Video 
 import logo from '@/lib/ov/logo-oficinas-tributarias.png';
 import { agendaPublica, enlaceCalendario } from '@/services/agendaApi';
 
-const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#1fa34a] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#188a3e] disabled:opacity-50 disabled:pointer-events-none';
+const BOTON = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#15803f] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#126535] disabled:opacity-50 disabled:pointer-events-none';
 const CAMPO = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#1fa34a] focus:ring-2 focus:ring-[#1fa34a]/20';
 
 // +56 9 8765 4321 mientras escribe.
@@ -30,7 +30,7 @@ function Paso({ n, titulo, listo, children }) {
   return (
     <section className="border-t border-slate-100 pt-5 first:border-t-0 first:pt-0">
       <h2 className="mb-3 flex items-center gap-2.5 text-[16px] font-semibold text-[#2f3a40]">
-        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${listo ? 'bg-[#1fa34a] text-white' : 'border-2 border-[#1fa34a] text-[#1fa34a]'}`}>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${listo ? 'bg-[#15803f] text-white' : 'border-2 border-[#1fa34a] text-[#15803f]'}`}>
           {listo ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : n}
         </span>
         {titulo}
@@ -96,7 +96,7 @@ export default function AgendarReunion() {
           <img src={logo} alt="Oficinas Tributarias Simple Pyme" className="h-9 w-auto sm:h-10" />
           {wa && (
             <a href={wa} target="_blank" rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1fa34a] px-3 py-2 text-[13px] font-semibold text-[#1fa34a] hover:bg-[#1fa34a]/5">
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#1fa34a] px-3 py-2 text-[13px] font-semibold text-[#15803f] hover:bg-[#1fa34a]/5">
               <MessageCircle className="h-4 w-4" /> <span className="hidden sm:inline">Escríbenos por</span> WhatsApp
             </a>
           )}
@@ -109,7 +109,7 @@ export default function AgendarReunion() {
         <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)] lg:gap-12 lg:py-14">
           {/* --- Lo que se ofrece --- */}
           <div className="min-w-0 lg:pt-4">
-            <p className="text-[13px] font-semibold uppercase tracking-wide text-[#1fa34a]">Videollamada sin costo</p>
+            <p className="text-[13px] font-semibold uppercase tracking-wide text-[#15803f]">Videollamada sin costo</p>
             <h1 className="mt-2 text-[30px] font-bold leading-tight text-[#2f3a40] sm:text-[38px]">
               Conversemos {agenda?.duracionMin || 15} minutos sobre tu empresa
             </h1>
@@ -125,7 +125,7 @@ export default function AgendarReunion() {
               ].map(([Icono, texto]) => (
                 <li key={texto} className="flex items-start gap-3">
                   <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1fa34a]/10">
-                    <Icono className="h-4 w-4 text-[#1fa34a]" />
+                    <Icono className="h-4 w-4 text-[#15803f]" />
                   </span>
                   <span className="text-slate-700">{texto}</span>
                 </li>
@@ -134,7 +134,7 @@ export default function AgendarReunion() {
             <div className="mt-8 hidden rounded-xl border border-slate-200 bg-white p-5 text-[14px] text-slate-600 lg:block">
               <p className="font-semibold text-[#2f3a40]">¿Prefieres escribir?</p>
               <p className="mt-1">Te respondemos por WhatsApp y, si quieres, agendamos desde ahí.</p>
-              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 font-semibold text-[#1fa34a] hover:underline"><MessageCircle className="h-4 w-4" /> Abrir WhatsApp</a>}
+              {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 font-semibold text-[#15803f] hover:underline"><MessageCircle className="h-4 w-4" /> Abrir WhatsApp</a>}
             </div>
           </div>
 
@@ -142,7 +142,7 @@ export default function AgendarReunion() {
           <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             {listo ? (
               <div className="py-4 text-center" role="status">
-                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#1fa34a]">
+                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#15803f]">
                   <Check className="h-7 w-7 text-white" strokeWidth={3} />
                 </span>
                 <h2 className="mt-4 text-[22px] font-bold">¡Listo, {listo.nombre}!</h2>
@@ -172,7 +172,7 @@ export default function AgendarReunion() {
                 <button type="button" onClick={cargar} className={`${BOTON} mt-4`}>Reintentar</button>
               </div>
             ) : !agenda ? (
-              <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#1fa34a]" /></div>
+              <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-[#15803f]" /></div>
             ) : (
               <form onSubmit={enviar} className="space-y-5" noValidate>
                 <Paso n={1} titulo="¿De qué quieres hablar?" listo={!!servicio}>
@@ -198,7 +198,7 @@ export default function AgendarReunion() {
                         {agenda.dias.map((d) => (
                           <button key={d.dia} type="button" role="tab" aria-selected={dia === d.dia}
                             onClick={() => { setDia(d.dia); setHora(null); }}
-                            className={`shrink-0 rounded-lg border px-3 py-2 text-center transition-colors ${dia === d.dia ? 'border-[#1fa34a] bg-[#1fa34a] text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                            className={`shrink-0 rounded-lg border px-3 py-2 text-center transition-colors ${dia === d.dia ? 'border-[#1fa34a] bg-[#15803f] text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
                             <span className="block text-[13px] font-semibold">{d.nombre}</span>
                             <span className={`block text-[12px] ${dia === d.dia ? 'text-white/85' : 'text-slate-500'}`}>{d.fecha}</span>
                           </button>
@@ -207,7 +207,7 @@ export default function AgendarReunion() {
                       <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Hora">
                         {(diaElegido?.horas || []).map((h) => (
                           <button key={h} type="button" role="radio" aria-checked={hora === h} onClick={() => setHora(h)}
-                            className={`rounded-lg border py-2 text-[14px] font-medium tabular-nums transition-colors ${hora === h ? 'border-[#1fa34a] bg-[#1fa34a] text-white' : 'border-slate-200 hover:border-[#1fa34a] hover:text-[#1fa34a]'}`}>
+                            className={`rounded-lg border py-2 text-[14px] font-medium tabular-nums transition-colors ${hora === h ? 'border-[#1fa34a] bg-[#15803f] text-white' : 'border-slate-200 hover:border-[#1fa34a] hover:text-[#15803f]'}`}>
                             {h}
                           </button>
                         ))}

@@ -94,12 +94,12 @@ export default function RevisionExcelCobros({ sessionId, periodo, onAplicado }) 
       </div>
 
       {vista && createPortal(
-        <div className="fixed inset-0 z-[140] bg-black/40 flex items-center justify-center p-4" onClick={() => !aplicando && setVista(null)}>
-          <div className="w-full max-w-3xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="ventana fixed inset-0 z-[140] bg-slate-900/45 flex items-center justify-center p-4" onClick={() => !aplicando && setVista(null)}>
+          <div className="w-full max-w-3xl bg-white rounded-xl border border-slate-200 shadow-2xl max-h-[90dvh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div className="min-w-0">
                 <h3 className="text-[13px] font-semibold text-slate-900">Revisión por Excel · {vista.nombre}</h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   {vista.filas} filas · {vista.cambios.length} cambio(s) · {vista.sinCambios} sin cambios · {vista.rechazos.length} con problema
                 </p>
               </div>
@@ -110,9 +110,9 @@ export default function RevisionExcelCobros({ sessionId, periodo, onAplicado }) 
               {vista.cambios.length === 0 ? (
                 <p className="text-[12px] text-slate-500 py-4 text-center">El Excel no trae cambios: todo queda como está.</p>
               ) : (
-                <table className="w-full text-[12px]">
+                <table className="tarjetas w-full text-[12px]">
                   <thead>
-                    <tr className="text-left text-[11px] text-slate-500 border-b border-slate-200">
+                    <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
                       <th className="py-1.5 pr-3 font-medium">Empresa</th>
                       <th className="py-1.5 pr-3 font-medium">Qué cambia</th>
                       <th className="py-1.5 pr-3 font-medium">Antes</th>
@@ -148,11 +148,11 @@ export default function RevisionExcelCobros({ sessionId, periodo, onAplicado }) 
             </div>
 
             <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-3">
-              <p className="text-[11px] text-slate-400">Aplicar no emite facturas. Queda registrado quién cambió qué.</p>
+              <p className="text-xs text-slate-400">Aplicar no emite facturas. Queda registrado quién cambió qué.</p>
               <div className="flex items-center gap-2">
                 <button onClick={() => setVista(null)} className="text-[12px] font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5">Cancelar</button>
                 <button onClick={aplicar} disabled={aplicando || vista.cambios.length === 0}
-                  className="text-[12px] font-medium bg-slate-900 text-white px-3.5 py-1.5 rounded-md hover:bg-slate-700 disabled:opacity-40">
+                  className="text-[12px] font-medium bg-emerald-600 text-white px-3.5 py-1.5 rounded-md hover:bg-emerald-700 disabled:opacity-40">
                   {aplicando ? 'Aplicando…' : `Aplicar ${vista.cambios.length} cambio(s)`}
                 </button>
               </div>

@@ -31,8 +31,8 @@ function Simulador({ proyeccion }) {
     <Panel titulo="¿Puedo pagar esto?" ayuda="Escribe el pago y mira cómo quedaría la caja.">
       <div className="space-y-2 p-4">
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-[11px] text-slate-500">Monto<input inputMode="numeric" value={m ? m.toLocaleString('es-CL') : ''} onChange={(e) => setMonto(e.target.value)} placeholder="500.000" className={CAMPO} /></label>
-          <label className="text-[11px] text-slate-500">Día<input type="date" value={fecha} min={proyeccion.serie[0].fecha} max={proyeccion.serie.at(-1).fecha} onChange={(e) => setFecha(e.target.value || proyeccion.serie[0].fecha)} className={CAMPO} /></label>
+          <label className="text-xs text-slate-500">Monto<input inputMode="numeric" value={m ? m.toLocaleString('es-CL') : ''} onChange={(e) => setMonto(e.target.value)} placeholder="500.000" className={CAMPO} /></label>
+          <label className="text-xs text-slate-500">Día<input type="date" value={fecha} min={proyeccion.serie[0].fecha} max={proyeccion.serie.at(-1).fecha} onChange={(e) => setFecha(e.target.value || proyeccion.serie[0].fecha)} className={CAMPO} /></label>
         </div>
         {m > 0 && (
           <p className={`rounded-md px-3 py-2 text-xs ${peor.saldo - m < 0 ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>
@@ -87,7 +87,7 @@ export default function Caja() {
         accion={<button className={BTN} disabled={!c.listo} onClick={() => setAjustes(ajustes ? null : { ...c.config })}><Settings size={13} /> Ajustes</button>}>
         {ajustes && (
           <div className="flex flex-wrap items-end gap-4 border-b border-[#efe8dd] bg-slate-50 px-4 py-3 text-xs text-slate-700">
-            <label className="w-36 text-[11px] text-slate-500">Avisar si baja de<input inputMode="numeric" className={CAMPO} value={Number(ajustes.saldoMinimo).toLocaleString('es-CL')} onChange={(e) => setAjustes({ ...ajustes, saldoMinimo: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+            <label className="w-36 text-xs text-slate-500">Avisar si baja de<input inputMode="numeric" className={CAMPO} value={Number(ajustes.saldoMinimo).toLocaleString('es-CL')} onChange={(e) => setAjustes({ ...ajustes, saldoMinimo: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
             <label className="flex h-8 items-center gap-2"><input type="checkbox" checked={ajustes.avisos} onChange={(e) => setAjustes({ ...ajustes, avisos: e.target.checked })} /> Avisos de saldo y resumen diario</label>
             <label className="flex h-8 items-center gap-2" title="Crea el asiento al aprobar un pago o clasificar un gasto. Antes de encenderlo, el contador debe validar las cuentas."><input type="checkbox" checked={ajustes.asientoAutomatico} onChange={(e) => setAjustes({ ...ajustes, asientoAutomatico: e.target.checked })} /> Asiento contable automático</label>
             <button className={BTN_VERDE} onClick={() => hacer(() => configurarApi(sid, ajustes), 'Ajustes guardados')}>Guardar</button>
@@ -133,7 +133,7 @@ export default function Caja() {
         <Panel titulo="Aparta para impuestos" ayuda="Este dinero no es de la oficina.">
           <p className="px-4 pt-3 text-lg font-semibold tabular-nums text-slate-900">{clp(apartar)}</p>
           <ul className="divide-y divide-slate-100 pb-2">
-            {impuestos.map((i) => <li key={i.nombre} className="flex justify-between gap-2 px-4 py-2 text-xs"><span className="text-slate-700">{i.nombre}<span className="block text-[11px] text-slate-500">vence el {diaCorto(i.vence)}</span></span><span className="tabular-nums">{clp(i.monto)}</span></li>)}
+            {impuestos.map((i) => <li key={i.nombre} className="flex justify-between gap-2 px-4 py-2 text-xs"><span className="text-slate-700">{i.nombre}<span className="block text-xs text-slate-500">vence el {diaCorto(i.vence)}</span></span><span className="tabular-nums">{clp(i.monto)}</span></li>)}
           </ul>
         </Panel>
         <Simulador proyeccion={p} />
@@ -151,8 +151,8 @@ export default function Caja() {
         <Panel titulo="Flow" ayuda="Lo que cobra por cada pago con tarjeta.">
           {c.flow.tarde.map((t) => <p key={t.fecha} className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">Flow debía depositar {clp(t.monto)} el {diaCorto(t.fecha)} ({t.pagos} pagos) y no aparece en el banco.</p>)}
           {!c.flow.meses.length && <Vacio>Sin pagos de Flow todavía.</Vacio>}
-          {c.flow.meses.length > 0 && <table className="w-full text-xs">
-            <thead><tr className="text-left text-[11px] text-slate-500"><th className="px-4 py-2 font-medium">Mes</th><th className="text-right font-medium">Pagos</th><th className="text-right font-medium">Cobrado</th><th className="px-4 text-right font-medium">Comisión</th></tr></thead>
+          {c.flow.meses.length > 0 && <table className="fija-primera w-full text-xs">
+            <thead><tr className="text-left text-xs text-slate-500"><th className="px-4 py-2 font-medium">Mes</th><th className="text-right font-medium">Pagos</th><th className="text-right font-medium">Cobrado</th><th className="px-4 text-right font-medium">Comisión</th></tr></thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">{c.flow.meses.map((m) => <tr key={m.mes}><td className="px-4 py-1.5">{m.mes.split('-').reverse().join('-')}</td><td className="text-right">{m.pagos}</td><td className="text-right">{clp(m.monto)}</td><td className="px-4 text-right">{clp(m.comision)}</td></tr>)}</tbody>
           </table>}
         </Panel>

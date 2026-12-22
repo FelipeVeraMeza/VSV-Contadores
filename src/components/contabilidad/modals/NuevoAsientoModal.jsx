@@ -190,7 +190,7 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, empresaNombre, tipoIn
           </div>
 
           {/* Fecha + glosa */}
-          <div className="grid grid-cols-[160px_1fr] gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3">
             <label>
               <span className={etiquetaCampo}>Fecha</span>
               <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className={input} />
@@ -204,16 +204,16 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, empresaNombre, tipoIn
 
           {/* Líneas */}
           <div className="border border-slate-200 rounded-md">
-            <div className="grid grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
+            <div className="grid grid-cols-[1fr_1fr_64px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
               <span>Cuenta</span><span className="text-right">Debe</span><span className="text-right">Haber</span><span />
             </div>
             <div className="divide-y divide-slate-100">
               {lineas.map(l => (
-                <div key={l.id} className="grid grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-1.5 items-center">
+                <div key={l.id} className="grid grid-cols-[1fr_1fr_64px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-1.5 items-center">
                   <div className="min-w-0">
                     <BuscadorCuenta cuentas={imputables} value={l.cuenta} onChange={val => setCampo(l.id, 'cuenta', val)} />
                     {l.cuenta && !nombreDe(l.cuenta) && imputables.length > 0 && (
-                      <p className="text-[11px] text-red-600 mt-0.5">Esa cuenta no está en el plan de esta empresa.</p>
+                      <p className="text-xs text-red-600 mt-0.5">Esa cuenta no está en el plan de esta empresa.</p>
                     )}
                   </div>
                   <input type="number" min="0" step="1" inputMode="numeric" placeholder="0" value={l.debe}
@@ -225,7 +225,7 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, empresaNombre, tipoIn
                   <div className="flex items-center justify-end gap-0.5">
                     <button type="button" onClick={() => cuadrarCon(l.id)}
                       title="Poner aquí la diferencia para que cuadre"
-                      className="h-7 px-1.5 rounded text-[11px] text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+                      className="h-7 px-1.5 rounded text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-900">
                       =
                     </button>
                     <button type="button" onClick={() => eliminarLinea(l.id)} disabled={lineas.length <= 2}
@@ -237,7 +237,7 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, empresaNombre, tipoIn
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-2 border-t border-slate-200 bg-slate-50 items-center">
+            <div className="grid grid-cols-[1fr_1fr_64px] [&>:first-child]:col-span-3 sm:[&>:first-child]:col-span-1 sm:grid-cols-[1fr_130px_130px_64px] gap-2 px-3 py-2 border-t border-slate-200 bg-slate-50 items-center">
               <button type="button" onClick={agregarLinea}
                 className="w-fit flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
                 <Plus size={14} /> Agregar línea
@@ -257,7 +257,7 @@ const NuevoAsientoModal = ({ isOpen, setIsOpen, empresaId, empresaNombre, tipoIn
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => setIsOpen(false)} className="h-9 text-slate-600">Cancelar</Button>
             <Button onClick={guardar} disabled={!!problema || isSaving}
-              className="h-9 bg-slate-900 hover:bg-slate-800 text-white disabled:bg-slate-200 disabled:text-slate-500">
+              className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white disabled:bg-slate-200 disabled:text-slate-500">
               {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Guardar {tipoActivo?.label.toLowerCase()}
             </Button>

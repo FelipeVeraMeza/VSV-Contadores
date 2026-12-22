@@ -79,7 +79,7 @@ export default function GestionUsuarios() {
       </div>
 
       <section className="rounded-xl border border-[#efe8dd] bg-white">
-        <div className={`hidden md:grid ${COLUMNAS} gap-x-4 border-b border-slate-100 px-4 py-2 text-[11px] text-slate-400`}>
+        <div className={`hidden md:grid ${COLUMNAS} gap-x-4 border-b border-slate-100 px-4 py-2 text-xs text-slate-400`}>
           <span>Nombre</span><span>RUT</span><span>Rol</span><span>Empresas</span><span>Módulos</span><span>Último acceso</span><span>Estado</span>
         </div>
         {isLoading && <div className="flex justify-center py-10 text-slate-400"><Loader2 className="animate-spin" /></div>}
@@ -93,17 +93,17 @@ export default function GestionUsuarios() {
               className={`grid w-full grid-cols-[minmax(0,1fr)_auto] ${COLUMNAS} items-center gap-x-4 gap-y-1 border-b border-slate-100 px-4 py-2.5 text-left last:border-0 hover:bg-slate-50/70`}>
               <span className="min-w-0">
                 <span className="block truncate text-[13px] text-slate-900">{u.nombre}{u.id === user?.id && <span className="text-slate-400"> (tú)</span>}</span>
-                <span className="block truncate text-[11px] text-slate-500">{u.email}</span>
+                <span className="block truncate text-xs text-slate-500">{u.email}</span>
               </span>
               <span className="md:hidden"><Estado activo={u.activo} /></span>
               <span className="hidden md:block tabular-nums text-xs text-slate-600">{formatRut(u.rut)}</span>
               <span className="col-span-2 md:col-span-1 flex flex-wrap items-center gap-1.5 md:block">
                 <Chip tono={TONO_ROL[u.rol]}>{u.rol}</Chip>
-                <span className="text-[11px] text-slate-400 md:hidden">· {emp.texto} · módulos: {resumenModulos(u.modulos)} · {textoAcceso(u.ultimoAcceso, hoy)}</span>
+                <span className="text-xs text-slate-400 md:hidden">· {emp.texto} · módulos: {resumenModulos(u.modulos)} · {textoAcceso(u.ultimoAcceso, hoy)}</span>
               </span>
               <span className="hidden md:block min-w-0 text-xs">
                 <span className={emp.alerta ? 'text-amber-700' : 'text-slate-700'}>{emp.texto}</span>
-                <span className="block text-[11px] text-slate-400">{emp.detalle}</span>
+                <span className="block text-xs text-slate-400">{emp.detalle}</span>
               </span>
               <span className="hidden md:block text-xs text-slate-700">{resumenModulos(u.modulos)}</span>
               <span className="hidden md:block text-xs text-slate-600">{textoAcceso(u.ultimoAcceso, hoy)}</span>

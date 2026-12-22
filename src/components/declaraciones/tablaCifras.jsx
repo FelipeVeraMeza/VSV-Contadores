@@ -57,7 +57,7 @@ export const MenuColumnas = ({ columnas, ocultas, onAlternar, onTodas }) => (
             <button type="button" title="Mostrar u ocultar columnas de cifras"
                 className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border border-[#efe8dd] bg-white text-[13px] text-slate-700 hover:bg-slate-50">
                 <Columns size={14} /> Columnas
-                {ocultas.size > 0 && <span className="rounded-full bg-slate-900 text-white text-[10px] px-1.5 tabular-nums">{columnas.length - ocultas.size}/{columnas.length}</span>}
+                {ocultas.size > 0 && <span className="rounded-full bg-slate-900 text-white text-xs px-1.5 tabular-nums">{columnas.length - ocultas.size}/{columnas.length}</span>}
                 <ChevronDown size={13} className="text-slate-400" />
             </button>
         </DropdownMenuTrigger>
@@ -131,7 +131,7 @@ export const Buscador = ({ valor, onChange, placeholder = 'Buscar empresa, RUT o
                     <X size={14} />
                 </button>
             ) : (
-                <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 border border-slate-200 rounded px-1.5 leading-5 pointer-events-none" title="Atajo: / para buscar">/</kbd>
+                <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 border border-slate-200 rounded px-1.5 leading-5 pointer-events-none" title="Atajo: / para buscar">/</kbd>
             )}
         </div>
     );
@@ -190,7 +190,7 @@ export const Variacion = ({ ahora, antes, clientes, mes }) => {
     const pct = Math.round(((ahora - antes) / Math.abs(antes)) * 100);
     const signo = pct > 0 ? '▲' : pct < 0 ? '▼' : '=';
     return (
-        <span className="ml-1.5 text-[11px] font-normal text-slate-500 tabular-nums whitespace-nowrap"
+        <span className="ml-1.5 text-xs font-normal text-slate-500 tabular-nums whitespace-nowrap"
             title={`Contra ${mes}, con los mismos ${clientes} ${clientes === 1 ? 'cliente' : 'clientes'}: ${clp(antes)} → ${clp(ahora)}`}>
             {signo}{pct !== 0 ? ` ${Math.abs(pct)} %` : ''}
         </span>

@@ -28,12 +28,12 @@ const hoyMas = (dias) => new Date(Date.now() + dias * 864e5).toISOString().slice
 const Tarjeta = ({ children, className = '' }) => (
   <div className={`rounded-lg border border-[#efe8dd] bg-white px-3 py-2 ${className}`}>{children}</div>
 );
-const Pie = ({ children }) => <p className="mt-1 text-[10px] text-slate-400">{children}</p>;
+const Pie = ({ children }) => <p className="mt-1 text-xs text-slate-400">{children}</p>;
 const Vacio = ({ children }) => <p className="py-4 text-center text-[12px] text-slate-400">{children}</p>;
 const Boton = ({ children, tono = 'suave', ...props }) => (
   <button {...props}
-    className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium disabled:opacity-40
-      ${tono === 'fuerte' ? 'bg-[#199b4d] text-white' : tono === 'peligro' ? 'text-red-600 hover:bg-red-50' : 'text-slate-600 hover:bg-slate-100'}`}>
+    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-40
+      ${tono === 'fuerte' ? 'bg-emerald-600 text-white' : tono === 'peligro' ? 'text-red-600 hover:bg-red-50' : 'text-slate-600 hover:bg-slate-100'}`}>
     {children}
   </button>
 );
@@ -42,7 +42,7 @@ const Etiqueta = ({ children, tono = 'gris' }) => {
     gris: 'bg-slate-100 text-slate-500', verde: 'bg-[#199b4d]/10 text-[#167a3e]',
     ambar: 'bg-amber-100 text-amber-700', rojo: 'bg-red-100 text-red-700',
   };
-  return <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${tonos[tono]}`}>{children}</span>;
+  return <span className={`rounded-full px-1.5 py-0.5 text-xs font-semibold ${tonos[tono]}`}>{children}</span>;
 };
 
 // Carga con su estado de error: sin la migración aplicada, la API lo dice y se muestra.
@@ -109,7 +109,7 @@ function Base({ credenciales }) {
           ['sin_revisar', `Sin revisar · ${(entradas || []).filter((e) => !e.revisadoAt).length}`],
           ['por_caducar', `Por caducar · ${(entradas || []).filter((e) => e.caducaEl && e.caducaEl <= limite).length}`]].map(([id, n]) => (
             <button key={id} onClick={() => setFiltro(id)}
-              className={`rounded-full border px-2 py-0.5 text-[10.5px] ${filtro === id ? 'border-[#199b4d]/40 bg-[#199b4d]/10 text-[#167a3e]' : 'border-[#efe8dd] text-slate-500'}`}>{n}</button>
+              className={`rounded-full border px-2 py-0.5 text-xs ${filtro === id ? 'border-[#199b4d]/40 bg-[#199b4d]/10 text-[#167a3e]' : 'border-[#efe8dd] text-slate-500'}`}>{n}</button>
         ))}
       </div>
       {visibles.length === 0 && entradas && <Vacio>Nada con ese filtro.</Vacio>}
@@ -121,10 +121,10 @@ function Base({ credenciales }) {
               <textarea rows={3} value={borrador.respuesta ?? ''} onChange={(x) => setBorrador({ ...borrador, respuesta: x.target.value })}
                 className="w-full rounded border border-[#efe8dd] p-1.5 text-[12px] focus:outline-none" />
               <input value={borrador.fuente ?? ''} onChange={(x) => setBorrador({ ...borrador, fuente: x.target.value })} placeholder="Fuente"
-                className="w-full rounded border border-[#efe8dd] p-1.5 text-[11.5px] focus:outline-none" />
-              <label className="flex items-center gap-1 text-[11px] text-slate-500">
+                className="w-full rounded border border-[#efe8dd] p-1.5 text-xs focus:outline-none" />
+              <label className="flex items-center gap-1 text-xs text-slate-500">
                 Caduca el <input type="date" value={borrador.caducaEl ?? ''} onChange={(x) => setBorrador({ ...borrador, caducaEl: x.target.value || null })}
-                  className="rounded border border-[#efe8dd] px-1 text-[11px]" />
+                  className="rounded border border-[#efe8dd] px-1 text-xs" />
               </label>
               <div className="flex justify-end gap-1">
                 <Boton onClick={() => setEditando(null)}>Cancelar</Boton>
@@ -187,13 +187,13 @@ function Frases({ credenciales }) {
             «{e.frase}» → <b className="font-medium">{e.intencion}</b>
             <Pie>{e.uso === 'medir' ? 'Para medir' : 'Para entrenar'} · {e.propuesto_nombre || 'Sin autor'} · {fecha(e.created_at)}</Pie>
           </div>
-          <Boton title="Aprobar" onClick={() => decidir(e.id, 'aprobar')}><Check className="h-3.5 w-3.5 text-[#199b4d]" /></Boton>
+          <Boton title="Aprobar" onClick={() => decidir(e.id, 'aprobar')}><Check className="h-3.5 w-3.5 text-emerald-600" /></Boton>
           <Boton title="Rechazar" tono="peligro" onClick={() => decidir(e.id, 'rechazar')}><X className="h-3.5 w-3.5" /></Boton>
         </Tarjeta>
       ))}
       <Tarjeta>
-        <p className="text-[11px] font-semibold text-slate-500">Agregar una pregunta real para medir</p>
-        <p className="text-[10.5px] text-slate-400">Nunca entra al entrenamiento: es con lo que se comprueba un modelo nuevo.</p>
+        <p className="text-xs font-medium text-slate-500">Agregar una pregunta real para medir</p>
+        <p className="text-xs text-slate-400">Nunca entra al entrenamiento: es con lo que se comprueba un modelo nuevo.</p>
         <input value={frase} onChange={(e) => setFrase(e.target.value)} placeholder="La pregunta, como la haría el equipo"
           className="mt-1 w-full rounded border border-[#efe8dd] p-1.5 text-[12px] focus:outline-none" />
         <div className="mt-1 flex gap-1">
@@ -214,14 +214,14 @@ function Errores({ credenciales }) {
     <Marco error={error} cargando={datos === null}>
       <div className="flex items-center justify-between">
         <p className="text-[12px] text-slate-500">Preguntas de tu organización. Se borran solas a los 90 días.</p>
-        <select value={dias} onChange={(e) => setDias(Number(e.target.value))} className="rounded border border-[#efe8dd] bg-white px-1 text-[11px]">
+        <select value={dias} onChange={(e) => setDias(Number(e.target.value))} className="rounded border border-[#efe8dd] bg-white px-1 text-xs">
           {[7, 30, 90].map((d) => <option key={d} value={d}>{d} días</option>)}
         </select>
       </div>
       {t && (
         <div className="grid grid-cols-3 gap-1.5 text-center">
           {[['Preguntas', t.total], ['Respondió', t.respondio], ['Corregidas', t.corregidas], ['No supo', t.no_supo], ['Aclaró', t.aclaro], ['Error', t.error]].map(([n, v]) => (
-            <Tarjeta key={n} className="!px-1"><p className="text-[15px] font-semibold text-slate-700">{v}</p><p className="text-[10px] text-slate-400">{n}</p></Tarjeta>
+            <Tarjeta key={n} className="!px-1"><p className="text-[15px] font-semibold text-slate-700">{v}</p><p className="text-xs text-slate-400">{n}</p></Tarjeta>
           ))}
         </div>
       )}
@@ -273,7 +273,7 @@ function Modelos({ credenciales }) {
               <p className="text-[12.5px] font-semibold text-slate-700">Modelo v{m.version}</p>
               <Etiqueta tono={m.estado === 'activo' ? 'verde' : m.estado === 'candidato' ? 'ambar' : 'gris'}>{m.estado}</Etiqueta>
             </div>
-            <dl className="mt-1 grid grid-cols-2 gap-x-2 text-[11px] text-slate-500">
+            <dl className="mt-1 grid grid-cols-2 gap-x-2 text-xs text-slate-500">
               <dt>Preguntas reales</dt><dd className="text-right">{md.medicion?.total ? `${pct(md.medicion.tasa)} de ${md.medicion.total}${md.medicion.tasaActivo !== undefined ? ` (activo ${pct(md.medicion.tasaActivo)})` : ''}` : 'sin medir'}</dd>
               <dt>Benchmark</dt><dd className="text-right">{md.benchmark ? `${pct(md.benchmark.total)}${md.benchmark.totalActivo !== undefined ? ` (activo ${pct(md.benchmark.totalActivo)})` : ''}` : '—'}</dd>
               <dt>Validación cruzada</dt><dd className="text-right">{pct(md.validacion?.tasa)}</dd>

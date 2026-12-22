@@ -27,7 +27,7 @@ const RegistrarModal = ({ trabajador, empresaId, onClose }) => {
     });
     return (
         <Dialog open onOpenChange={(v) => !v && onClose()}>
-            <DialogContent className="sm:max-w-md bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700">
+            <DialogContent className="sm:max-w-md bg-slate-50 border-[#efe8dd] text-slate-700">
                 <DialogHeader><DialogTitle>Registrar vacaciones</DialogTitle></DialogHeader>
                 <p className="text-sm text-slate-500 -mt-2">{trabajador.empleado} · saldo actual {dias(trabajador.saldo)}</p>
                 <div className="space-y-3 py-2">
@@ -40,7 +40,7 @@ const RegistrarModal = ({ trabajador, empresaId, onClose }) => {
                 </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose} className="border-[#efe8dd] text-slate-700 hover:bg-slate-100">Cancelar</Button>
-                    <Button onClick={() => { if (!Number(form.dias)) return toast({ title: 'Ingresa los días', variant: 'destructive' }); guardar.mutate(); }} disabled={guardar.isPending} className="bg-gradient-to-r from-cyan-500 to-sky-600 text-white">
+                    <Button onClick={() => { if (!Number(form.dias)) return toast({ title: 'Ingresa los días', variant: 'destructive' }); guardar.mutate(); }} disabled={guardar.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white">
                         {guardar.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CalendarPlus className="h-4 w-4 mr-2" />}Registrar
                     </Button>
                 </DialogFooter>
@@ -78,21 +78,21 @@ const VacacionesRrhh = ({ empresaId }) => {
 
             <div className="rounded-2xl border border-[#efe8dd] bg-white overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="tarjetas w-full">
                         <thead>
                             <tr className="border-b border-[#efe8dd] bg-white">
-                                <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Trabajador</th>
-                                {consolidado && <th className="px-5 py-3.5 text-left text-[10px] font-semibold uppercase tracking-wider text-slate-400">Empresa</th>}
-                                <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Devengado</th>
-                                <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Tomadas</th>
-                                <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Saldo</th>
-                                <th className="px-5 py-3.5 text-right text-[10px] font-semibold uppercase tracking-wider text-slate-400">Acciones</th>
+                                <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Trabajador</th>
+                                {consolidado && <th className="px-5 py-3.5 text-left text-xs font-medium text-slate-400">Empresa</th>}
+                                <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Devengado</th>
+                                <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Tomadas</th>
+                                <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Saldo</th>
+                                <th className="px-5 py-3.5 text-right text-xs font-medium text-slate-400">Acciones</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-white/[0.06]">
                             {lista.length ? lista.map((f, i) => (
-                                <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25, delay: i * 0.03 }} className="hover:bg-white">
-                                    <td className="px-5 py-3.5 text-sm text-slate-900">{f.empleado}<div className="text-[10px] text-slate-400">{f.cargo}{f.zonaExtrema ? ' · zona extrema' : ''}</div></td>
+                                <motion.tr key={f.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }} className="hover:bg-white">
+                                    <td className="px-5 py-3.5 text-sm text-slate-900">{f.empleado}<div className="text-xs text-slate-400">{f.cargo}{f.zonaExtrema ? ' · zona extrema' : ''}</div></td>
                                     {consolidado && <td className="px-5 py-3.5 text-sm text-slate-500 truncate max-w-[200px]">{f.empresa || '—'}</td>}
                                     <td className="px-5 py-3.5 text-right text-sm text-slate-600">{dias(f.devengado)}</td>
                                     <td className="px-5 py-3.5 text-right text-sm text-slate-500">{dias(f.tomadas)}</td>

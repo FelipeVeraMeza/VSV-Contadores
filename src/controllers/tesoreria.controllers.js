@@ -49,7 +49,7 @@ const cuentaDe = async (req) => {
 export const verCaja = ruta(async (req) => ({ caja: await caja.resumenCaja(org(req)) }))
 export const configurar = ruta(async (req) => {
   const config = await guardarConfig(org(req), usuarioDe(req), req.body || {})
-  await registrar(req, { modulo: 'bancos', accion: 'configurar', descripcion: `Tesorería: saldo mínimo $${config.saldoMinimo}, avisos ${config.avisos ? 'sí' : 'no'}, asiento automático ${config.asientoAutomatico ? 'sí' : 'no'}.` })
+  await registrar(req, { modulo: 'bancos', accion: 'configurar', descripcion: `Tesorería: saldo mínimo $${config.saldoMinimo}, avisos ${config.avisos ? 'sí' : 'no'}, asiento automático ${config.asientoAutomatico ? 'sí' : 'no'}, pagos por link de Flow ${config.flowAutoEnlace ? 'se aprueban solos' : 'esperan el visto bueno'}.` })
   return { config }
 })
 export const guardarCompromiso = ruta(async (req) => {
@@ -85,7 +85,8 @@ export const ligarFlow = ruta(async (req) => ligarDepositos({ organizacionId: or
 
 export const verMes = ruta(async (req) => {
   const { detalle, ...mes } = await cierre.estadoDelMes(await cuentaDe(req), req.params.periodo)
-  return { mes }
+  // ?detalle=1 (21-12-2026): con los movimientos, para «Conciliación del mes» y su Excel.
+  return { mes: req.query.detalle === '1' ? { ...mes, detalle } : mes }
 })
 export const cerrarMes = ruta(async (req) => {
   const cuenta = await cuentaDe(req)

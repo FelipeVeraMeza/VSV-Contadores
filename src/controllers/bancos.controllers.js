@@ -423,7 +423,9 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
     console.log(`🤖 [BANCOS] Robot BCI para la cuenta ${cuenta.id}`);
     // 4 minutos para entrar y leer el mes en curso más 1 por mes pedido: los 5 fijos de antes no
     // alcanzaban para traer un año entero (30-11-2026).
-    const minutos = 4 + Number(env.BANCO_MESES) + Math.ceil((Number(env.BANCO_VER_SEGUNDOS) || 0) / 60);
+    // Cada paso tiene su propio límite dentro del robot (21-12-2026); este es el
+    // último freno, y queda por encima de la suma para que alcance a cerrar.
+    const minutos = 6 + Number(env.BANCO_MESES) + Math.ceil((Number(env.BANCO_VER_SEGUNDOS) || 0) / 60);
     const { stdout, stderr } = await execPromise(`node "${RUTA_ROBOT}"`, { env, maxBuffer: 1024 * 1024 * 10, timeout: minutos * 60 * 1000 });
     console.log(stdout);
     if (stderr && !stderr.includes('Debugger attached')) console.warn('⚠️ [BANCOS] Avisos del robot:', stderr);
@@ -438,7 +440,7 @@ const ejecutarRobotBci = async (cuenta, { usuario, clave }, { meses = null, modo
         // detiene la descarga automática.
         throw new ErrorRobot(/CLAVE_RECHAZADA|Faltan credenciales/.test(leido.error)
             ? 'El banco rechazó el ingreso. Revisa el RUT y la clave guardados.'
-            : 'El robot no pudo completar la descarga en el banco. Intenta de nuevo en unos minutos.');
+            : `El banco no respondió al ${leido.paso || 'descargar la cartola'}. Intenta de nuevo en unos minutos.`);
     }
     let fechasMalas = 0;
     const aFilas = (movs, oficina = null) => {
@@ -539,7 +541,9 @@ export const sincronizarCuentaConRobot = async (cuenta, credenciales, { meses = 
                 + (fechasMalas ? ` ${fechasMalas} fila(s) con fecha ilegible no se guardaron.` : ''),
         };
     } catch (error) {
-        const mensaje = error instanceof ErrorRobot ? error.message : 'Falló la ejecución del robot del banco.';
+        const mensaje = error instanceof ErrorRobot ? error.message
+            : error?.killed || error?.signal ? 'El banco no respondió y el robot se cortó por tiempo. Intenta de nuevo en unos minutos.'
+                : 'El robot del banco no pudo partir. Avisa a soporte.';
         console.error('❌ [BANCOS] Sincronización:', error);
         await anotarResultado(cuenta.id, `Error: ${mensaje}`);
         throw error instanceof ErrorRobot ? error : new ErrorRobot(mensaje);

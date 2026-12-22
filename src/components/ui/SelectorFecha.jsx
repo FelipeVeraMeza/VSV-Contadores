@@ -149,7 +149,7 @@ const SelectorFecha = ({ value, onChange, min, max, ariaLabel = 'Fecha', classNa
           className={`flex-1 min-w-0 bg-transparent text-[13px] tabular-nums focus:outline-none ${aviso ? 'text-red-600' : 'text-slate-900'}`} />
         <CalendarDays size={14} className="text-slate-400 shrink-0" />
       </div>
-      {aviso && <p className="mt-1 text-[11px] text-red-600">{aviso}</p>}
+      {aviso && <p className="mt-1 text-xs text-red-600">{aviso}</p>}
 
       {abierto && createPortal(
         <div ref={panel} role="dialog" aria-label="Elegir fecha"
@@ -172,7 +172,7 @@ const SelectorFecha = ({ value, onChange, min, max, ariaLabel = 'Fecha', classNa
             </button>
           </div>
           <div className="grid grid-cols-7 text-center mb-0.5">
-            {DIAS.map((d, i) => <span key={i} className="text-[10px] font-medium text-slate-400 py-0.5">{d}</span>)}
+            {DIAS.map((d, i) => <span key={i} className="text-xs font-medium text-slate-400 py-0.5">{d}</span>)}
           </div>
           <div className="grid grid-cols-7 gap-0.5">
             {celdas.map((d, i) => {
@@ -184,9 +184,9 @@ const SelectorFecha = ({ value, onChange, min, max, ariaLabel = 'Fecha', classNa
               return (
                 <button key={iso} type="button" disabled={bloqueado} onClick={() => elegir(iso)}
                   className={`h-8 rounded-md text-[12px] tabular-nums transition-colors ${
-                    elegido ? 'bg-[#199b4d] text-white font-semibold'
+                    elegido ? 'bg-slate-900 text-white font-semibold'
                       : bloqueado ? 'text-slate-300 cursor-not-allowed'
-                        : esHoy ? 'text-[#199b4d] font-semibold ring-1 ring-inset ring-[#199b4d]/40 hover:bg-emerald-50'
+                        : esHoy ? 'text-emerald-600 font-semibold ring-1 ring-inset ring-[#199b4d]/40 hover:bg-emerald-50'
                           : 'text-slate-700 hover:bg-slate-100'}`}>
                   {d}
                 </button>
@@ -196,11 +196,11 @@ const SelectorFecha = ({ value, onChange, min, max, ariaLabel = 'Fecha', classNa
           <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-100">
             {[['Hoy', hoy], ['Ayer', ayer]].map(([txt, iso]) => (
               <button key={txt} type="button" disabled={fueraDeRango(iso)} onClick={() => elegir(iso)}
-                className="text-[11px] font-medium text-slate-700 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 disabled:opacity-30">
+                className="text-xs font-medium text-slate-700 border border-slate-200 rounded-md px-2 py-0.5 hover:bg-slate-50 disabled:opacity-30">
                 {txt}
               </button>
             ))}
-            <span className="ml-auto text-[10px] text-slate-400">o escríbela: 5/11</span>
+            <span className="ml-auto text-xs text-slate-400">o escríbela: 5/11</span>
           </div>
         </div>,
         document.body)}

@@ -24,29 +24,29 @@ const FilaPago = ({ c, elegido, onElegir }) => (
         </span>
         <span className="text-[12px] font-medium text-slate-900 tabular-nums shrink-0">{clp(c.monto)}</span>
       </span>
-      <span className="block text-[11px] text-slate-500 truncate">
+      <span className="block text-xs text-slate-500 truncate">
         {fechaCorta(c.fecha)}
         {c.orden ? ` · orden ${c.orden}` : ''}
         {c.pagadorNombre && c.pagador ? ` · ${c.pagador}` : ''}
         {c.empresasPagador?.length ? ` · ${c.empresasPagador.slice(0, 2).join(', ')}` : ''}
       </span>
       {c.razones?.length > 0 && (
-        <span className={`block text-[11px] truncate ${c.propuesto || c.puntos >= 90 ? 'text-emerald-700' : 'text-slate-400'}`}>
+        <span className={`block text-xs truncate ${c.propuesto || c.puntos >= 90 ? 'text-emerald-700' : 'text-slate-400'}`}>
           {c.razones.join(' · ')}
         </span>
       )}
       {c.posibleDoble && (
-        <span className="block text-[11px] text-amber-700 whitespace-normal" title={textoPagoDoble(c.posibleDoble)}>
+        <span className="block text-xs text-amber-700 whitespace-normal" title={textoPagoDoble(c.posibleDoble)}>
           <AlertTriangle size={10} className="inline -mt-0.5 mr-1" />{textoPagoDoble(c.posibleDoble)}
         </span>
       )}
       {c.otraFactura && (
-        <span className="block text-[11px] text-amber-700 truncate">
+        <span className="block text-xs text-amber-700 truncate">
           El sistema lo asocia a la factura {c.otraFactura.folio || 's/folio'} de {c.otraFactura.empresa}
         </span>
       )}
       {c.enUso && (
-        <span className="block text-[11px] text-amber-700 truncate">
+        <span className="block text-xs text-amber-700 truncate">
           <AlertTriangle size={10} className="inline -mt-0.5 mr-1" />Se está usando en una factura que se está emitiendo ahora.
         </span>
       )}

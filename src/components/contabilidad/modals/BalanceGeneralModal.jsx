@@ -8,14 +8,14 @@ import { toast } from '@/components/ui/use-toast';
 const BalanceGeneralModal = ({ isOpen, setIsOpen }) => {
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogContent className="sm:max-w-[800px] bg-slate-50 backdrop-blur-xl border-[#efe8dd] text-slate-700">
+      <DialogContent className="sm:max-w-[800px] bg-slate-50 border-[#efe8dd] text-slate-700">
         <DialogHeader>
           <DialogTitle className="text-2xl">Balance General</DialogTitle>
           <DialogDescription>Al 20 de junio de 2025</DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-8 max-h-[60vh] overflow-y-auto p-4">
+        <div className="grid grid-cols-2 gap-8 max-h-[60dvh] overflow-y-auto p-4">
           <div>
-            <h3 className="text-lg font-semibold mb-2 text-green-400">Activos</h3>
+            <h3 className="text-lg font-semibold mb-2 text-emerald-700">Activos</h3>
             <Separator className="bg-slate-200 mb-4" />
             <div className="space-y-2">
               <p className="font-medium">Activo Corriente</p>
@@ -25,7 +25,7 @@ const BalanceGeneralModal = ({ isOpen, setIsOpen }) => {
                 <div className="flex justify-between"><span>Clientes</span><span>$8,750,000</span></div>
               </div>
               <Separator className="bg-slate-100 my-2" />
-              <div className="flex justify-between font-bold text-green-300">
+              <div className="flex justify-between font-bold text-emerald-700">
                 <span>Total Activo Corriente</span>
                 <span>$25,140,000</span>
               </div>
@@ -37,13 +37,13 @@ const BalanceGeneralModal = ({ isOpen, setIsOpen }) => {
                 <div className="flex justify-between"><span>Vehículos</span><span>$8,000,000</span></div>
               </div>
               <Separator className="bg-slate-100 my-2" />
-              <div className="flex justify-between font-bold text-green-300">
+              <div className="flex justify-between font-bold text-emerald-700">
                 <span>Total Activo No Corriente</span>
                 <span>$20,000,000</span>
               </div>
             </div>
              <Separator className="bg-slate-200 my-4" />
-             <div className="flex justify-between font-bold text-xl text-green-200">
+             <div className="flex justify-between font-bold text-xl text-emerald-700">
                 <span>TOTAL ACTIVOS</span>
                 <span>$45,140,000</span>
             </div>
@@ -81,7 +81,7 @@ const BalanceGeneralModal = ({ isOpen, setIsOpen }) => {
                 <div className="flex justify-between"><span>Utilidades Retenidas</span><span>$1,940,000</span></div>
             </div>
             <Separator className="bg-slate-200 my-4" />
-            <div className="flex justify-between font-bold text-xl text-red-200">
+            <div className="flex justify-between font-bold text-xl text-red-700">
                 <span>TOTAL PASIVO + PATRIMONIO</span>
                 <span>$45,140,000</span>
             </div>
@@ -95,7 +95,7 @@ const BalanceGeneralModal = ({ isOpen, setIsOpen }) => {
           >
             <Download className="mr-2 h-4 w-4" /> Exportar PDF
           </Button>
-          <Button type="button" onClick={() => setIsOpen(false)} className="bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white">Cerrar</Button>
+          <Button type="button" onClick={() => setIsOpen(false)} className="bg-emerald-600 hover:bg-emerald-700 text-white">Cerrar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

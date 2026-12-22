@@ -63,7 +63,7 @@ const BotonDescargarFolio = ({ folio, tipo = 33, etiqueta = "Descargar factura" 
             onClick={descargar}
             disabled={bajando || !folio}
             title="Va a buscar el documento al SII en el momento. Tarda entre 30 y 90 segundos."
-            className="bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-700 w-full rounded-xl font-black uppercase tracking-widest h-14 inline-flex items-center justify-center gap-2"
+            className="bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-700 w-full rounded-xl font-semibold h-14 inline-flex items-center justify-center gap-2"
         >
             {bajando
                 ? <><Loader2 className="animate-spin" size={18} /> Buscándola en el SII…</>

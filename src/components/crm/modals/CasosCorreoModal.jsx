@@ -39,9 +39,9 @@ const CasosCorreoModal = ({ onUsar, onClose }) => {
   const libre = datos && (plan || sinServicio) ? grupoLibre({ plan, sinServicio }, datos) : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-3" onClick={onClose}>
+    <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-3" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Casos de correo" onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full max-w-3xl h-[88vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden">
+        className="bg-white w-full max-w-3xl h-[88dvh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden">
         <div className="shrink-0 px-4 py-3 border-b border-[#efe8dd] flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-slate-900">¿A quién le quieres escribir?</p>

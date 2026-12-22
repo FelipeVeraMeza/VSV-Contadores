@@ -167,8 +167,9 @@ describe('Ficha del cliente y Envío de facturas', () => {
     assert.match(ui, />\{mesF29\}: \{estadoF29\}<\/span>/);
   });
 
-  test('«Vencidas» dice que es del mes de servicio elegido', async () => {
-    const ui = await leer('components/facturacion/tabs/CorreoMasivo.jsx');
-    assert.match(ui, /\{ id: 'vencidas',\s+label: 'Vencidas de este mes' \}/);
+  test('«Vencidas» dice de qué meses son', async () => {
+    // Desde el 21-12-2026 hay una sola pantalla: Vencidas suma todos los meses.
+    const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
+    assert.match(ui, /\{ id: 'VENCIDOS', label: 'Vencidas', title: 'Las vencidas de todos los meses/);
   });
 });

@@ -22,6 +22,7 @@ import CatalogoPanel from './crm/views/CatalogoPanel';
 import CrmDashboard from './crm/views/CrmDashboard';
 
 import { useAuth } from '@/hooks/useAuth';
+import { anotarClienteReciente } from '@/hooks/usePreferenciasInicio';
 import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
 import AvisoEmpresaDeArriba from '@/components/ui/AvisoEmpresaDeArriba';
 import { estadoF29 } from '@/lib/f29Periodo';
@@ -154,6 +155,8 @@ const CRM = () => {
   // Abrir la ficha desde un enlace: /CRM?sub=list&empresa=ID (19-10-2026, lo
   // usa «Ver ficha» en Interacciones). Se busca en la cartera ya cargada y el
   // parámetro se quita para que recargar no la vuelva a abrir.
+  // Los últimos clientes abiertos salen en el buscador del inicio (22-12-2026).
+  useEffect(() => { if (selectedClient?.id) anotarClienteReciente(user, selectedClient.id); }, [selectedClient?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const empresaEnlace = searchParams.get('empresa');
   useEffect(() => {
     if (!empresaEnlace || !clients.length) return;
@@ -475,7 +478,7 @@ const CRM = () => {
     const MEDIOS_BLOQUE = ['transferencia', 'efectivo', 'cheque', 'tarjeta', 'otro'];
     const eleccion = window.prompt(
       '¿Cómo pagaron?\n\n1 · Transferencia\n2 · Efectivo\n3 · Cheque\n4 · Tarjeta\n5 · Otro\n\n' +
-      'Escribe el número. Si fue por Flow, márcalas desde Cobro del Mes → «Marcar pagada».', '1');
+      'Escribe el número. Si fue por Flow, márcalas desde Cobranza → «Marcar pagada».', '1');
     if (eleccion === null) return;
     const medioPago = MEDIOS_BLOQUE[Number(String(eleccion).trim()) - 1];
     if (!medioPago) {
@@ -555,7 +558,7 @@ const CRM = () => {
               estaba en letra normal (08-12-2026, #21) y Clientes seguía en
               MAYÚSCULAS negras apretadas. Mismo tamaño que «Panel comercial». */}
           <div>
-              <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-slate-900">
+              <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">
                 {esCliente ? (clients.length === 1 ? 'Mi empresa' : 'Mis empresas') : (TITULOS[activeTab] || 'CRM')}
               </h1>
           </div>
@@ -577,7 +580,7 @@ const CRM = () => {
               )}
               <button
                   onClick={() => activeTab === 'prospectos' ? setShowCrearCliente(true) : setShowCrearEmpresa(true)}
-                  className="flex items-center gap-2 bg-[#199b4d] hover:bg-[#147f3f] text-white px-4 h-9 rounded-lg text-[13px] font-medium shadow-sm transition-colors"
+                  className="flex items-center gap-2 bg-emerald-600 hover:bg-[#126535] text-white px-4 h-9 rounded-lg text-[13px] font-medium shadow-sm transition-colors"
               >
                   <UserPlus size={14} /> {activeTab === 'prospectos' ? 'Crear prospecto' : 'Crear cliente'}
               </button>

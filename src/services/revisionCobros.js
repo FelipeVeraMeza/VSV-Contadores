@@ -95,7 +95,7 @@ export function armarExcel(filas, { periodo } = {}) {
     ['· Observación: queda como nota del cobro.'],
     [''],
     ['No borres ni cambies la columna ID: es la que liga cada fila con su cobro.'],
-    ['Después súbelo en Cobro del Mes → «Subir Excel revisado». Verás cada cambio antes de aplicarlo.'],
+    ['Después súbelo en Cobranza → «Subir Excel revisado». Verás cada cambio antes de aplicarlo.'],
     ['Subirlo NO emite facturas: se emiten después con el botón «Facturar».'],
   ]);
   wsI['!cols'] = [{ wch: 110 }];
@@ -111,7 +111,7 @@ export function leerExcel(buffer) {
   const matriz = XLSX.utils.sheet_to_json(hoja, { header: 1, defval: '', raw: true });
   const [enc = [], ...resto] = matriz;
   const indice = Object.fromEntries(COLUMNAS.map((c) => [c.clave, enc.findIndex((t) => String(t).trim() === c.titulo)]));
-  if (indice.id < 0) throw new Error('No encuentro la columna «ID (no tocar)». Usa el Excel que descargaste del Cobro del Mes.');
+  if (indice.id < 0) throw new Error('No encuentro la columna «ID (no tocar)». Usa el Excel que descargaste de Cobranza.');
   return resto.map((fila) => Object.fromEntries(COLUMNAS.map((c) => [c.clave, indice[c.clave] >= 0 ? fila[indice[c.clave]] : undefined])));
 }
 

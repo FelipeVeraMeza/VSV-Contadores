@@ -20,7 +20,7 @@ const mesCorto = (p) => new Date(`${String(p).slice(0, 7)}-02`).toLocaleDateStri
 
 const Caja = ({ titulo, children, className = '' }) => (
   <section className={`bg-white border border-[#efe8dd] rounded-xl p-4 flex flex-col min-w-0 ${className}`}>
-    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-3">{titulo}</h3>
+    <h3 className="text-xs font-medium text-slate-500 mb-3">{titulo}</h3>
     {children}
   </section>
 );
@@ -48,8 +48,8 @@ const IndicadoresCobranza = ({ sessionId }) => {
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
       <Caja titulo="Tasa de cobro por mes">
         {serie.length === 0 ? <p className="text-xs text-slate-400">Sin facturas emitidas.</p> : (
-          <table className="w-full text-xs">
-            <thead><tr className="text-[10px] text-slate-400 text-left">
+          <table className="fija-primera w-full text-xs">
+            <thead><tr className="text-xs text-slate-400 text-left">
               <th className="font-normal pb-1">Servicio</th><th className="font-normal pb-1 text-right">Cobrado</th>
               <th className="font-normal pb-1 text-right" title="De la emisión al pago, en las pagadas">Días a pagar</th>
             </tr></thead>
@@ -75,21 +75,21 @@ const IndicadoresCobranza = ({ sessionId }) => {
             <span className="tabular-nums font-semibold text-slate-900">{clp(p.semana.porVencer)}</span>
           </div>
           {p.semana.prometido > 0 && (
-            <div className="flex justify-between gap-2"><span className="text-slate-500">+ prometido esta semana</span><span className="tabular-nums text-violet-700">{clp(p.semana.prometido)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">+ prometido esta semana</span><span className="tabular-nums text-sky-700">{clp(p.semana.prometido)}</span></div>
           )}
           <div className="flex justify-between gap-2 border-t border-[#f5f0e8] pt-2">
             <span className="text-slate-500">Vence de aquí a fin de mes</span>
             <span className="tabular-nums font-semibold text-slate-900">{clp(p.mes.porVencer)}</span>
           </div>
           {p.mes.prometido > 0 && (
-            <div className="flex justify-between gap-2"><span className="text-slate-500">+ prometido este mes</span><span className="tabular-nums text-violet-700">{clp(p.mes.prometido)}</span></div>
+            <div className="flex justify-between gap-2"><span className="text-slate-500">+ prometido este mes</span><span className="tabular-nums text-sky-700">{clp(p.mes.prometido)}</span></div>
           )}
           <div className="flex justify-between gap-2 border-t border-[#f5f0e8] pt-2">
             <span className="text-slate-500">Ya vencido, por recuperar</span>
             <span className="tabular-nums font-semibold text-red-600">{clp(p.vencido)}</span>
           </div>
           {p.promesasVencidas > 0 && (
-            <p className="text-[11px] text-red-700">{p.promesasVencidas} promesa{p.promesasVencidas === 1 ? '' : 's'} de pago vencida{p.promesasVencidas === 1 ? '' : 's'} sin pago.</p>
+            <p className="text-xs text-red-700">{p.promesasVencidas} promesa{p.promesasVencidas === 1 ? '' : 's'} de pago vencida{p.promesasVencidas === 1 ? '' : 's'} sin pago.</p>
           )}
         </div>
       </Caja>
@@ -99,16 +99,16 @@ const IndicadoresCobranza = ({ sessionId }) => {
           <ul className="divide-y divide-[#f5f0e8]">
             {d.ranking.slice(0, 8).map(r => (
               <li key={r.empresaId} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                <button onClick={() => navigate(`/facturacion?sub=cobros&filtro=VENCIDOS&q=${encodeURIComponent(r.razonSocial)}`)}
+                <button onClick={() => navigate(`/facturacion?sub=cobranza&filtro=VENCIDOS&q=${encodeURIComponent(r.razonSocial)}`)}
                   className="truncate text-slate-800 text-left hover:underline">{r.razonSocial}</button>
-                <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                <span className="shrink-0 text-xs text-slate-500 tabular-nums">
                   {r.atrasos} atrasos{r.deuda > 0 ? <> · <span className="text-red-600 font-semibold">{clp(r.deuda)}</span></> : ''}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-[10px] text-slate-400 mt-2">Facturas pagadas después del vencimiento o vencidas sin pagar, últimos {d.meses} meses.</p>
+        <p className="text-xs text-slate-400 mt-2">Facturas pagadas después del vencimiento o vencidas sin pagar, últimos {d.meses} meses.</p>
       </Caja>
     </div>
   );

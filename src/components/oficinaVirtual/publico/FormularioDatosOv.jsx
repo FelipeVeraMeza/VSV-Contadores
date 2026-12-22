@@ -36,10 +36,10 @@ export function SelectorGiros({ valor = [], onChange, error }) {
         <ul className="mt-2 space-y-1.5">
           {elegidos.map((a, i) => (
             <li key={a.codigo} className="flex items-start gap-2 rounded-lg border border-[#1fa34a]/30 bg-[#1fa34a]/5 px-3 py-2">
-              <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-px font-mono text-[12px] text-[#188a3e] ring-1 ring-[#1fa34a]/30">{a.codigo}</span>
+              <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-px font-mono text-[12px] text-[#15803f] ring-1 ring-[#1fa34a]/30">{a.codigo}</span>
               <span className="min-w-0 flex-1 text-[13px] leading-snug text-[#2f3a40]">
                 {a.glosa}
-                {i === 0 ? <span className="ml-1.5 text-[11px] font-medium text-[#188a3e]">· Principal</span>
+                {i === 0 ? <span className="ml-1.5 text-[11px] font-medium text-[#15803f]">· Principal</span>
                   : <button type="button" onClick={() => principal(a.codigo)} className="ml-1.5 text-[11px] text-slate-500 underline-offset-2 hover:underline">hacer principal</button>}
               </span>
               <button type="button" onClick={() => quitar(a.codigo)} aria-label={`Quitar ${a.glosa}`} className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white hover:text-rose-600"><X size={15} /></button>
@@ -59,7 +59,7 @@ export function SelectorGiros({ valor = [], onChange, error }) {
               {resultados.length ? resultados.map((a) => (
                 <li key={a.codigo}>
                   <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => agregar(a)} className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#1fa34a]/5" role="option" aria-selected="false">
-                    <span className="mt-0.5 shrink-0 font-mono text-[12px] text-[#188a3e]">{a.codigo}</span>
+                    <span className="mt-0.5 shrink-0 font-mono text-[12px] text-[#15803f]">{a.codigo}</span>
                     <span className="min-w-0">
                       <span className="block text-[13px] leading-snug text-[#2f3a40]">{a.glosa}</span>
                       <span className="block truncate text-[11px] text-slate-400">{a.rubro}</span>

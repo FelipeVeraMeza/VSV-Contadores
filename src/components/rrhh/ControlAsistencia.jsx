@@ -31,7 +31,7 @@ const ControlAsistencia = ({ empresaId }) => {
         return (
             <div className="flex flex-col items-center justify-center py-20 text-slate-700">
                 <Loader2 className="h-10 w-10 text-blue-500 animate-spin mb-4" />
-                <p className="text-slate-500 animate-pulse uppercase tracking-widest text-[10px] font-black">Sincronizando marcajes...</p>
+                <p className="text-slate-500 animate-pulse text-xs font-medium">Sincronizando marcajes...</p>
             </div>
         );
     }
@@ -59,7 +59,7 @@ const ControlAsistencia = ({ empresaId }) => {
                     </Button>
                     <Button 
                         onClick={() => showToast("Importación de Registros")} 
-                        className="bg-gradient-to-r from-emerald-500 to-green-600 text-white"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
                     >
                         <Upload className="h-4 w-4 mr-2" />
                         Importar Registros
@@ -69,7 +69,7 @@ const ControlAsistencia = ({ empresaId }) => {
 
             <div className="bg-slate-50 rounded-xl border border-[#efe8dd] overflow-hidden">
                 <div className="overflow-x-auto">
-                    <table className="w-full">
+                    <table className="tarjetas w-full">
                         <thead className="bg-slate-100">
                             <tr>
                                 <th className="px-6 py-4 text-left text-sm font-medium text-slate-600">Empleado</th>
@@ -82,10 +82,10 @@ const ControlAsistencia = ({ empresaId }) => {
                         <tbody className="divide-y divide-white/10">
                             {asistenciaData.length > 0 ? (
                                 asistenciaData.map((registro, index) => (
-                                    <motion.tr key={index} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: index * 0.1 }} className="hover:bg-slate-100 transition-colors">
+                                    <motion.tr key={index} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15 }} className="hover:bg-slate-100 transition-colors">
                                         <td className="px-6 py-4 text-sm text-slate-900 font-medium">{registro.empleado}</td>
                                         <td className="px-6 py-4 text-sm text-slate-600">{registro.fecha}</td>
-                                        <td className="px-6 py-4 text-sm text-green-400">{registro.entrada}</td>
+                                        <td className="px-6 py-4 text-sm text-emerald-700">{registro.entrada}</td>
                                         <td className="px-6 py-4 text-sm text-orange-600">{registro.salida}</td>
                                         <td className="px-6 py-4 text-sm text-slate-900">{registro.horas}</td>
                                     </motion.tr>

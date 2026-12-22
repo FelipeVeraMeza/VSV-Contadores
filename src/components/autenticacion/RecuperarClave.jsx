@@ -29,7 +29,7 @@ function Marco({ icono: Icono, titulo, sub, children }) {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#fdfcf9] via-[#f4eee3] to-[#eadfce] px-4">
       <div className="w-full max-w-sm rounded-2xl border border-[#efe8dd] bg-white p-7 shadow-sm">
         <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-[#199b4d]/10">
-          <Icono className="h-5 w-5 text-[#199b4d]" />
+          <Icono className="h-5 w-5 text-emerald-600" />
         </div>
         <h1 className="text-xl font-bold text-[#1a1c1e]">{titulo}</h1>
         <p className="mt-1 text-sm text-slate-500">{sub}</p>
@@ -40,7 +40,7 @@ function Marco({ icono: Icono, titulo, sub, children }) {
 }
 
 const claseInput = 'w-full rounded-lg border border-[#e5ddd0] bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#199b4d] focus:ring-2 focus:ring-[#199b4d]/20';
-const claseBoton = 'flex w-full items-center justify-center gap-2 rounded-lg bg-[#199b4d] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#147a3d] disabled:opacity-40';
+const claseBoton = 'flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40';
 
 export function RecuperarClave() {
   const [rut, setRut] = useState('');
@@ -65,7 +65,7 @@ export function RecuperarClave() {
       {mensaje?.ok ? (
         <div className="space-y-4">
           <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">{mensaje.texto}</p>
-          <Link to="/login" className="block text-center text-sm font-bold text-[#199b4d] hover:underline">Volver a entrar</Link>
+          <Link to="/login" className="block text-center text-sm font-bold text-emerald-600 hover:underline">Volver a entrar</Link>
         </div>
       ) : (
         <form onSubmit={pedir} className="space-y-4">
@@ -127,7 +127,7 @@ export function RestablecerClave() {
       {!token ? (
         <div className="space-y-4">
           <p className="text-sm text-red-600">Este enlace está incompleto. Pide uno nuevo.</p>
-          <Link to="/recuperar-clave" className="block text-center text-sm font-bold text-[#199b4d] hover:underline">Pedir otro enlace</Link>
+          <Link to="/recuperar-clave" className="block text-center text-sm font-bold text-emerald-600 hover:underline">Pedir otro enlace</Link>
         </div>
       ) : (
         <form onSubmit={guardar} className="space-y-4">

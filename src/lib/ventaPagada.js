@@ -46,7 +46,7 @@ export const QUE_SIGUE = {
   contabilidad: {
     nombre: 'Contabilidad mensual',
     cliente: 'Contabilidad: en la reunión vemos tu situación con el SII y cómo nos mandas la información cada mes. Las claves se piden por un canal seguro, nunca por este chat. Desde ahí llevamos tu IVA mensual (F29) y tus libros.',
-    equipo: 'Contabilidad: crear la empresa en el CRM con su RUT (botón «Crear empresa» de la ficha), contrato del plan, pedir claves por canal seguro, asignar contador y dejarla en el Cobro del Mes.',
+    equipo: 'Contabilidad: crear la empresa en el CRM con su RUT (botón «Crear empresa» de la ficha), contrato del plan, pedir claves por canal seguro, asignar contador y dejarla en Cobranza.',
   },
   rrhh: {
     nombre: 'Remuneraciones',

@@ -16,7 +16,7 @@
 // de mandarlo. Un envío a 200 clientes no se puede deshacer.
 // =====================================================================
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import * as XLSX from 'xlsx';
+import { cargarXlsx, xlsxYa } from '@/lib/planilla';
 import {
     Mail, Search, Send, Users, Eye, Loader2, AlertTriangle, CheckCircle2,
     X, ChevronLeft, ChevronRight, FlaskConical, Building2, Sparkles,
@@ -98,7 +98,7 @@ const iniciales = (nombre) => {
 // «EMPRENDEDOR», o el más caro se pintaría como el más barato.
 const colorPlan = (plan) => {
     const p = String(plan || '').toUpperCase();
-    if (p.includes('FULL') || p.includes('EXECUTIVE')) return 'text-violet-700 bg-violet-500/10 border-violet-500/30';
+    if (p.includes('FULL') || p.includes('EXECUTIVE')) return 'text-sky-700 bg-sky-500/10 border-sky-500/30';
     if (p.includes('OFICINA')) return 'text-amber-700 bg-amber-500/10 border-amber-500/30';
     if (p.includes('EMPRENDEDOR')) return 'text-blue-700 bg-blue-500/10 border-blue-500/30';
     if (p.includes('GO')) return 'text-emerald-700 bg-emerald-500/10 border-emerald-500/30';
@@ -216,7 +216,7 @@ const EnvioCorreos = () => {
     // los destinatarios la vista previa anterior deja de valer y hay que
     // borrarla, o se quedaría en pantalla un correo que ya no corresponde.
     const abrirHoja = (wb, nombre) => {
-        const datos = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { defval: null });
+        const datos = xlsxYa().utils.sheet_to_json(wb.Sheets[nombre], { defval: null });
         // Las columnas se toman de TODAS las filas: si la primera trae celdas
         // vacías, esas columnas no aparecerían mirando solo la primera.
         const cols = [...new Set(datos.flatMap(f => Object.keys(f || {})))];
@@ -242,6 +242,7 @@ const EnvioCorreos = () => {
         if (!file) return;
         if (plaRef.current) plaRef.current.value = '';   // poder volver a elegir el mismo archivo
         try {
+            const XLSX = await cargarXlsx();
             const wb = XLSX.read(await file.arrayBuffer());
             if (!wb.SheetNames.length) throw new Error('El archivo no tiene ninguna hoja.');
             libroRef.current = wb;
@@ -914,22 +915,22 @@ const EnvioCorreos = () => {
       <div className="flex-1 min-h-0 flex flex-col gap-3 h-full">
 
         {/* ═══ BARRA SUPERIOR ═══ */}
-        <div className="shrink-0 flex items-center justify-between gap-3 bg-white border border-[#efe8dd] rounded-2xl px-4 py-2.5">
-            <div className="flex items-center gap-2.5">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 bg-white border border-[#efe8dd] rounded-2xl px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-emerald-500/15 flex items-center justify-center">
                     <Mail size={15} className="text-emerald-600" />
                 </div>
-                <span className="text-sm font-black text-slate-900 tracking-tight">Correo Masivo</span>
+                <span className="text-sm font-semibold text-slate-900 tracking-tight">Correo masivo</span>
                 {/* Lo que reemplaza a la carpeta «Enviados» de Gmail, donde estos
                     correos nunca van a aparecer porque no pasan por ahí. */}
                 <button onClick={() => setVerEnviados(true)}
                     title="Qué se envió, a quién llegó y qué decía exactamente"
-                    className="ml-2 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
+                    className="ml-2 text-xs font-semibold text-slate-500 hover:text-emerald-600 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
                     <History size={11} /> Enviados
                 </button>
                 <button onClick={() => setVerCasos(true)} disabled={enviando}
                     title="Escribir a clientes según su plan, lo que no tienen contratado, sus pagos y más"
-                    className="text-[10px] font-black uppercase tracking-widest text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 inline-flex items-center gap-1 rounded-lg px-2.5 py-1">
+                    className="text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 inline-flex items-center gap-1 rounded-lg px-2.5 py-1">
                     <Users size={11} /> Casos
                 </button>
                 {/* El correo REAL de cada cliente, con sus datos ya puestos. Se
@@ -938,7 +939,7 @@ const EnvioCorreos = () => {
                 <button onClick={() => { setIndicePrevia(0); setPreviaAbierta(true); }}
                     disabled={!previa?.total}
                     title="Ver el correo tal como le va a llegar a cada cliente"
-                    className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-emerald-600 disabled:opacity-40 disabled:hover:text-slate-500 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
+                    className="text-xs font-semibold text-slate-500 hover:text-emerald-600 disabled:opacity-40 disabled:hover:text-slate-500 inline-flex items-center gap-1 border border-[#efe8dd] rounded-lg px-2 py-1">
                     {cargandoPrevia ? <Loader2 size={11} className="animate-spin" /> : <Eye size={11} />} Vista previa
                 </button>
             </div>
@@ -946,7 +947,7 @@ const EnvioCorreos = () => {
                 muestran acá arriba porque son la respuesta a «¿a cuántos le
                 estoy escribiendo de verdad?», y esa pregunta se hace mirando
                 la pantalla completa, no una columna. */}
-            <div className="flex items-center gap-4 text-[10px] font-black uppercase tracking-widest">
+            <div className="flex items-center gap-4 text-xs font-semibold">
                 <span className="text-slate-400">
                     Seleccionados <span className="text-slate-900 tabular-nums">{elegidos}</span>
                 </span>
@@ -1006,7 +1007,7 @@ const EnvioCorreos = () => {
                 cartera/planilla, que es la más delicada de la pantalla. */}
             <div className="w-full lg:w-72 xl:w-80 shrink-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden lg:order-2">
                 <div className="px-3 py-2.5 border-b border-[#efe8dd]">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <Users size={13} className="text-emerald-600" /> A quién
                         <span className="ml-auto text-emerald-600">{elegidos}</span>
                     </span>
@@ -1020,7 +1021,7 @@ const EnvioCorreos = () => {
                     puesto al lado de «Cartera» no se entendía que ahí se suben
                     contactos de afuera. Renombrado por pedido de la tarea CORREO. */}
                 <div className="p-2 border-b border-[#efe8dd] grid grid-cols-2 gap-1.5">
-                    {/* `tracking-wide` y no `widest`: «CARGAR CONTACTOS» es el doble
+                    {/* `` y no `widest`: «CARGAR CONTACTOS» es el doble
                         de largo que «PLANILLA» y con el espaciado anterior se salía
                         del panel de 288 px. `truncate` + `min-w-0` lo cubren si el
                         panel se angosta todavía más. */}
@@ -1034,8 +1035,8 @@ const EnvioCorreos = () => {
                     {[['cartera', 'Cartera', Users], ['planilla', 'Contactos', FileSpreadsheet]].map(([id, texto, Icono]) => (
                         <button key={id} onClick={() => { setModo(id); setBusqueda(''); setPrevia(null); }}
                             title={id === 'planilla' ? 'Subir un Excel con los contactos a los que enviar' : 'Elegir clientes del CRM'}
-                            className={`text-[10px] font-black uppercase tracking-wide rounded-lg py-1.5 px-1 border transition-colors inline-flex items-center justify-center gap-1 min-w-0 ${
-                                modo === id ? 'bg-emerald-600 border-emerald-500 text-white'
+                            className={`text-xs font-semibold rounded-lg py-1.5 px-1 border transition-colors inline-flex items-center justify-center gap-1 min-w-0 ${
+                                modo === id ? 'bg-slate-900 border-slate-900 text-white'
                                             : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:border-emerald-500/60'}`}>
                             <Icono size={12} className="shrink-0" /> <span className="truncate">{texto}</span>
                         </button>
@@ -1053,11 +1054,11 @@ const EnvioCorreos = () => {
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <button onClick={() => setSeleccion(todosVisibles ? [] : lista.map(c => c.id))}
-                            className="text-[10px] font-black uppercase tracking-wider text-emerald-600 hover:text-emerald-700">
+                            className="text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                             {todosVisibles ? 'Quitar todos' : `Elegir los ${lista.length} visibles`}
                         </button>
                         {seleccion.length > 0 && (
-                            <button onClick={() => setSeleccion([])} className="text-[10px] text-slate-400 hover:text-slate-600">Limpiar</button>
+                            <button onClick={() => setSeleccion([])} className="text-xs text-slate-400 hover:text-slate-600">Limpiar</button>
                         )}
                     </div>
 
@@ -1066,8 +1067,8 @@ const EnvioCorreos = () => {
                         porque si no, no habría cómo agregar al siguiente. */}
                     {elegidos > 10 && (
                         <button onClick={() => setSoloElegidos(v => !v)}
-                            className={`w-full text-[10px] font-black uppercase tracking-wider rounded-lg py-1.5 border transition-colors ${
-                                soloElegidos ? 'bg-emerald-600 border-emerald-500 text-white'
+                            className={`w-full text-xs font-semibold rounded-lg py-1.5 border transition-colors ${
+                                soloElegidos ? 'bg-slate-900 border-slate-900 text-white'
                                              : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:border-emerald-500/60'}`}>
                             {soloElegidos ? `Viendo solo los ${elegidos} elegidos · ver todos` : `Ver solo los ${elegidos} elegidos`}
                         </button>
@@ -1108,7 +1109,7 @@ const EnvioCorreos = () => {
                         <button
                             onClick={() => { setSeleccion(impagasVencidas.map(i => i.id)); setConfirmarTodas(false); }}
                             title={`${impagasVencidas.length} empresas cuya factura ya se pasó del plazo. Es a quienes corresponde reclamar.`}
-                            className="w-full text-[10px] font-black uppercase tracking-wider text-white bg-red-600 border border-red-600 rounded-lg py-2 hover:bg-red-500 transition-colors">
+                            className="w-full text-xs font-semibold text-white bg-red-600 border border-red-600 rounded-lg py-2 hover:bg-red-500 transition-colors">
                             Elegir las {impagasVencidas.length} con factura vencida
                         </button>
                     )}
@@ -1116,7 +1117,7 @@ const EnvioCorreos = () => {
                     {impagas.length > impagasVencidas.length && (
                         confirmarTodas ? (
                             <div className="rounded-lg border border-amber-500/60 bg-amber-500/10 p-2 space-y-1.5">
-                                <p className="text-[10px] text-amber-800 leading-snug">
+                                <p className="text-xs text-amber-800 leading-snug">
                                     Vas a elegir <b>las {impagas.length}</b>, e incluye{' '}
                                     <b>{impagasPorVencer.length} que todavía están en plazo</b>
                                     {impagasSinFecha.length > 0 && <> y <b>{impagasSinFecha.length} sin fecha de vencimiento</b></>}.
@@ -1124,11 +1125,11 @@ const EnvioCorreos = () => {
                                 </p>
                                 <div className="flex gap-1.5">
                                     <button onClick={() => setConfirmarTodas(false)}
-                                        className="flex-1 text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-white border border-[#efe8dd] rounded-lg py-1.5 hover:bg-slate-50">
+                                        className="flex-1 text-xs font-bold text-slate-600 bg-white border border-[#efe8dd] rounded-lg py-1.5 hover:bg-slate-50">
                                         Cancelar
                                     </button>
                                     <button onClick={() => { setSeleccion(impagas.map(i => i.id)); setConfirmarTodas(false); }}
-                                        className="flex-1 text-[10px] font-black uppercase tracking-wider text-white bg-amber-600 rounded-lg py-1.5 hover:bg-amber-500">
+                                        className="flex-1 text-xs font-semibold text-white bg-amber-600 rounded-lg py-1.5 hover:bg-amber-500">
                                         Sí, las {impagas.length}
                                     </button>
                                 </div>
@@ -1137,7 +1138,7 @@ const EnvioCorreos = () => {
                             <button
                                 onClick={() => setConfirmarTodas(true)}
                                 title={`${impagas.length} en total: ${impagasVencidas.length} vencidas, ${impagasPorVencer.length} en plazo y ${impagasSinFecha.length} sin fecha`}
-                                className="w-full text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-500/10 border border-amber-500/40 rounded-lg py-1.5 hover:bg-amber-500/20 transition-colors">
+                                className="w-full text-xs font-semibold text-amber-700 bg-amber-500/10 border border-amber-500/40 rounded-lg py-1.5 hover:bg-amber-500/20 transition-colors">
                                 Elegir TODAS ({impagas.length}) · incluye {impagasPorVencer.length + impagasSinFecha.length} que no corresponden
                             </button>
                         )
@@ -1146,7 +1147,7 @@ const EnvioCorreos = () => {
                     {/* Sin fecha de vencimiento no es «todavía no vence»: es un
                         dato roto. Se dice para que se arregle, no para filtrar. */}
                     {impagasSinFecha.length > 0 && (
-                        <p className="text-[10px] text-amber-700 leading-snug">
+                        <p className="text-xs text-amber-700 leading-snug">
                             ⚠ {impagasSinFecha.length} empresa(s) con factura impaga <b>sin fecha de vencimiento</b>:
                             no se puede saber si corresponde reclamarles.
                         </p>
@@ -1156,7 +1157,7 @@ const EnvioCorreos = () => {
                         omisión pero se dice cuántas son: si no, uno cree que le
                         escribió a toda la cartera y quedaron 12 afuera. */}
                     {sinCorreo > 0 && (
-                        <label className="flex items-center gap-1.5 text-[10px] text-slate-500 cursor-pointer">
+                        <label className="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer">
                             <input type="checkbox" checked={soloConCorreo} onChange={(e) => setSoloConCorreo(e.target.checked)}
                                 className="accent-emerald-500" />
                             Esconder las {sinCorreo} sin correo cargado
@@ -1167,12 +1168,12 @@ const EnvioCorreos = () => {
                 <div className="flex-1 overflow-y-auto">
                     {lista.length === 0 ? (
                         <div className="text-center py-8 px-4">
-                            <p className="text-[11px] text-slate-400 italic">Ninguna empresa calza.</p>
+                            <p className="text-xs text-slate-400 italic">Ninguna empresa calza.</p>
                             {/* Sin esto uno busca a alguien, no aparece, y parece
                                 que no está en la cartera cuando solo está oculto. */}
                             {soloElegidos && (
                                 <button onClick={() => setSoloElegidos(false)}
-                                    className="mt-1 text-[10px] font-black uppercase tracking-wider text-emerald-600 hover:text-emerald-700">
+                                    className="mt-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                                     Estás viendo solo los elegidos · buscar en toda la cartera
                                 </button>
                             )}
@@ -1189,16 +1190,16 @@ const EnvioCorreos = () => {
                                     className="accent-emerald-500 shrink-0" />
                                 {/* La inicial ayuda a barrer la lista con la vista
                                     cuando son 132 filas de texto parecido. */}
-                                <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-[9px] font-black
+                                <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-xs font-semibold
                                     ${marcada ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                                     {iniciales(c.razonSocial)}
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                    <span className="block text-[11px] font-bold text-slate-800 truncate">{c.razonSocial}</span>
-                                    <span className="block text-[9px] text-slate-400 truncate">
+                                    <span className="block text-xs font-bold text-slate-800 truncate">{c.razonSocial}</span>
+                                    <span className="block text-xs text-slate-400 truncate">
                                         {conCorreo ? c.correo : 'sin correo en la ficha'}
                                     </span>
-                                    <span className={`inline-block mt-0.5 text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${colorPlan(c.plan)}`}>
+                                    <span className={`inline-block mt-0.5 text-xs font-semibold px-1.5 py-0.5 rounded border ${colorPlan(c.plan)}`}>
                                         {c.plan}
                                     </span>
                                 </span>
@@ -1215,8 +1216,8 @@ const EnvioCorreos = () => {
                                 onChange={(e) => leerPlanilla(e.target.files?.[0])} />
                             <Upload size={24} className="mx-auto text-slate-300" />
                             <p className="text-xs font-bold text-slate-700 mt-2">Sube la planilla</p>
-                            <p className="text-[10px] text-slate-400 mt-1">Excel (.xlsx, .xls) o CSV</p>
-                            <p className="text-[10px] text-slate-400 mt-3 leading-relaxed">
+                            <p className="text-xs text-slate-400 mt-1">Excel (.xlsx, .xls) o CSV</p>
+                            <p className="text-xs text-slate-400 mt-3 leading-relaxed">
                                 Cada columna se vuelve un dato que puedes insertar en el texto.
                                 No hay que configurar nada.
                             </p>
@@ -1229,13 +1230,13 @@ const EnvioCorreos = () => {
                             del día, registro en Enviados, bajas y vista previa—. */}
                         <div className="mt-3 rounded-2xl border border-[#efe8dd] p-3">
                             <p className="text-xs font-bold text-slate-700">O escribe los correos</p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Uno por línea o separados por coma.</p>
+                            <p className="text-xs text-slate-400 mt-0.5">Uno por línea o separados por coma.</p>
                             <textarea value={correosEscritos} onChange={(e) => setCorreosEscritos(e.target.value)}
                                 rows={4} placeholder={'persona@empresa.cl\notra@correo.com'}
-                                className={`${inp} mt-2 font-mono text-[11px]`} data-testid="correos-escritos" />
+                                className={`${inp} mt-2 font-mono text-xs`} data-testid="correos-escritos" />
                             <button type="button" onClick={usarCorreosEscritos}
                                 disabled={!correosEscritos.trim()}
-                                className="mt-2 w-full rounded-lg bg-emerald-600 py-1.5 text-[10px] font-black uppercase tracking-wide text-white hover:bg-emerald-500 disabled:opacity-40">
+                                className="mt-2 w-full rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40">
                                 Usar estos correos
                             </button>
                         </div>
@@ -1245,7 +1246,7 @@ const EnvioCorreos = () => {
                     <div className="p-2.5 space-y-2 border-b border-[#efe8dd]">
                         <div className="flex items-center gap-2">
                             <FileSpreadsheet size={13} className="text-emerald-600 shrink-0" />
-                            <span className="text-[10px] font-bold text-slate-700 truncate flex-1" title={libro.nombre}>
+                            <span className="text-xs font-bold text-slate-700 truncate flex-1" title={libro.nombre}>
                                 {libro.nombre}
                             </span>
                             <button onClick={quitarPlanilla} title="Quitar la planilla"
@@ -1256,7 +1257,7 @@ const EnvioCorreos = () => {
                             una opción es ruido. */}
                         {libro.hojas.length > 1 && (
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Hoja</span>
+                                <span className="text-xs font-medium text-slate-400">Hoja</span>
                                 <select value={hoja} onChange={(e) => abrirHoja(libroRef.current, e.target.value)}
                                     className={`${inp} mt-0.5`}>
                                     {libro.hojas.map(h => <option key={h} value={h}>{h}</option>)}
@@ -1268,7 +1269,7 @@ const EnvioCorreos = () => {
                             cuál se eligió y se puede corregir: si adivina mal, el
                             correo no le llega a nadie y no habría cómo saberlo. */}
                         <label className="block">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Columna del correo</span>
+                            <span className="text-xs font-medium text-slate-400">Columna del correo</span>
                             <select value={colCorreo} onChange={(e) => cambiarColCorreo(e.target.value)}
                                 className={`${inp} mt-0.5`}>
                                 <option value="">— elige una —</option>
@@ -1287,24 +1288,24 @@ const EnvioCorreos = () => {
                                 onClick={() => setFilasSel(p => todasFilasVisibles
                                     ? p.filter(i => !filasVisibles.includes(i))
                                     : [...new Set([...p, ...filasVisibles.filter(i => correosDeFila(filas[i], colCorreo).length > 0)])])}
-                                className="text-[10px] font-black uppercase tracking-wider text-emerald-600 hover:text-emerald-700">
+                                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                                 {todasFilasVisibles ? 'Quitar todas' : `Elegir las ${filasVisibles.length} visibles`}
                             </button>
                             {filasSel.length > 0 && (
-                                <button onClick={() => setFilasSel([])} className="text-[10px] text-slate-400 hover:text-slate-600">Limpiar</button>
+                                <button onClick={() => setFilasSel([])} className="text-xs text-slate-400 hover:text-slate-600">Limpiar</button>
                             )}
                         </div>
 
                         {elegidos > 10 && (
                             <button onClick={() => setSoloElegidos(v => !v)}
-                                className={`w-full text-[10px] font-black uppercase tracking-wider rounded-lg py-1.5 border transition-colors ${
-                                    soloElegidos ? 'bg-emerald-600 border-emerald-500 text-white'
+                                className={`w-full text-xs font-semibold rounded-lg py-1.5 border transition-colors ${
+                                    soloElegidos ? 'bg-slate-900 border-slate-900 text-white'
                                                  : 'bg-slate-50 border-[#efe8dd] text-slate-500 hover:border-emerald-500/60'}`}>
                                 {soloElegidos ? `Viendo solo las ${elegidos} elegidas · ver todas` : `Ver solo las ${elegidos} elegidas`}
                             </button>
                         )}
 
-                        <p className="text-[9px] text-slate-400 flex items-center gap-1">
+                        <p className="text-xs text-slate-400 flex items-center gap-1">
                             <Table2 size={10} />
                             {filas.length} {filas.length === 1 ? 'fila' : 'filas'} · {columnas.length} columnas ·{' '}
                             <b className={filasConCorreo === filas.length ? 'text-emerald-600' : 'text-amber-600'}>
@@ -1316,10 +1317,10 @@ const EnvioCorreos = () => {
                     <div className="flex-1 overflow-y-auto">
                         {filasVisibles.length === 0 ? (
                             <div className="text-center py-8 px-4">
-                                <p className="text-[11px] text-slate-400 italic">Ninguna fila calza.</p>
+                                <p className="text-xs text-slate-400 italic">Ninguna fila calza.</p>
                                 {soloElegidos && (
                                     <button onClick={() => setSoloElegidos(false)}
-                                        className="mt-1 text-[10px] font-black uppercase tracking-wider text-emerald-600 hover:text-emerald-700">
+                                        className="mt-1 text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                                         Estás viendo solo las elegidas · buscar en toda la planilla
                                     </button>
                                 )}
@@ -1336,13 +1337,13 @@ const EnvioCorreos = () => {
                                         ${marcada ? 'bg-emerald-500/5' : 'hover:bg-slate-50'} ${!correos.length ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                     <input type="checkbox" checked={marcada} readOnly disabled={!correos.length}
                                         className="accent-emerald-500 shrink-0" />
-                                    <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-[9px] font-black
+                                    <span className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center text-xs font-semibold
                                         ${marcada ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                                         {iniciales(etq)}
                                     </span>
                                     <span className="min-w-0 flex-1">
-                                        <span className="block text-[11px] font-bold text-slate-800 truncate">{etq}</span>
-                                        <span className="block text-[9px] text-slate-400 truncate">
+                                        <span className="block text-xs font-bold text-slate-800 truncate">{etq}</span>
+                                        <span className="block text-xs text-slate-400 truncate">
                                             {correos.length ? correos.join(', ') : 'sin correo en esta fila'}
                                         </span>
                                     </span>
@@ -1357,7 +1358,7 @@ const EnvioCorreos = () => {
             {/* ═══ REDACTAR ═══ */}
             <div className="flex-1 min-w-0 flex flex-col bg-white border border-[#efe8dd] rounded-2xl overflow-hidden lg:order-1">
                 <div className="px-3 py-2.5 border-b border-[#efe8dd]">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <PenLine size={13} className="text-emerald-600" /> Redactar
                     </span>
                 </div>
@@ -1367,7 +1368,7 @@ const EnvioCorreos = () => {
                         escrito?» se toma antes de ponerse a redactar. */}
                     <div>
                         <div className="flex items-center justify-between mb-1">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-400 flex items-center gap-1">
                                 <LayoutTemplate size={11} /> Plantillas
                                 {/* PERSONALIZAR SIN SALIRSE DEL CORREO.
                                     Acá las plantillas solo se USAN: se pulsa una y
@@ -1386,7 +1387,7 @@ const EnvioCorreos = () => {
                             </span>
                             <button onClick={guardarPlantilla} disabled={guardando || !asunto.trim() || !conTexto(cuerpo)}
                                 title="Guardar lo que escribiste para reusarlo"
-                                className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 disabled:opacity-40 flex items-center gap-1">
+                                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 disabled:opacity-40 flex items-center gap-1">
                                 {guardando ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
                                 {plantillaActual ? 'Guardar cambios' : 'Guardar como plantilla'}
                             </button>
@@ -1401,7 +1402,7 @@ const EnvioCorreos = () => {
                             el asunto de cada una a la vista. Pedido de la subtarea
                             PLANTILLAS: «deben visualizarse como un listado». */}
                         {plantillas.length === 0 ? (
-                            <p className="text-[10px] text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-2 text-center">
+                            <p className="text-xs text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-2 text-center">
                                 Aún no hay plantillas. Escribe un correo y guárdalo.
                             </p>
                         ) : (
@@ -1409,7 +1410,7 @@ const EnvioCorreos = () => {
                                 <button onClick={() => setListaPlantillas(v => !v)}
                                     className="w-full flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 hover:border-emerald-500/60 transition-colors text-left">
                                     <LayoutTemplate size={12} className="text-slate-400 shrink-0" />
-                                    <span className={`text-[11px] flex-1 truncate ${plantillaActual ? 'text-slate-800 font-bold' : 'text-slate-400'}`}>
+                                    <span className={`text-xs flex-1 truncate ${plantillaActual ? 'text-slate-800 font-bold' : 'text-slate-400'}`}>
                                         {plantillaActual ? plantillaActual.nombre : `Elegir una de ${plantillas.length}…`}
                                     </span>
                                     <ChevronDown size={12} className={`text-slate-400 shrink-0 transition-transform ${listaPlantillas ? 'rotate-180' : ''}`} />
@@ -1434,14 +1435,14 @@ const EnvioCorreos = () => {
                                                                 : <Lock size={11} className="text-slate-400" />}
                                                         </span>
                                                         <div className="min-w-0 flex-1">
-                                                            <p className={`text-[11px] truncate ${activa ? 'font-bold text-emerald-800' : 'text-slate-800'}`}>{p.nombre}</p>
+                                                            <p className={`text-xs truncate ${activa ? 'font-bold text-emerald-800' : 'text-slate-800'}`}>{p.nombre}</p>
                                                             {/* El asunto es lo que distingue dos plantillas
                                                                 con nombres parecidos. Antes solo se veía
                                                                 pasando el mouse por encima. */}
-                                                            {p.asunto && <p className="text-[10px] text-slate-400 truncate">{p.asunto}</p>}
+                                                            {p.asunto && <p className="text-xs text-slate-400 truncate">{p.asunto}</p>}
                                                         </div>
                                                         {p.vecesUsada > 0 && (
-                                                            <span className="text-[10px] text-slate-400 shrink-0 mt-0.5 tabular-nums" title={`Usada ${p.vecesUsada} ${p.vecesUsada === 1 ? 'vez' : 'veces'}`}>{p.vecesUsada}</span>
+                                                            <span className="text-xs text-slate-400 shrink-0 mt-0.5 tabular-nums" title={`Usada ${p.vecesUsada} ${p.vecesUsada === 1 ? 'vez' : 'veces'}`}>{p.vecesUsada}</span>
                                                         )}
                                                         <button onClick={(e) => borrarPlantilla(p, e)} title="Eliminar"
                                                             className="opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 shrink-0 mt-0.5">
@@ -1461,9 +1462,9 @@ const EnvioCorreos = () => {
                         cliente responde, le responde a quien le escribió. */}
                     <div>
                         <div className="flex items-center justify-between mb-1">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Sale desde</span>
+                            <span className="text-xs font-medium text-slate-400">Sale desde</span>
                             <button onClick={() => setEditandoPerfil(v => !v)}
-                                className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-emerald-600 flex items-center gap-1">
+                                className="text-xs font-semibold text-slate-400 hover:text-emerald-600 flex items-center gap-1">
                                 <PenLine size={10} /> Mi correo y firma
                             </button>
                         </div>
@@ -1471,7 +1472,7 @@ const EnvioCorreos = () => {
                             {previa?.remitente || perfil?.remitenteEfectivo || '—'}
                         </div>
                         {!perfil?.correoRemitente && (
-                            <p className="text-[9px] text-amber-700 mt-1">
+                            <p className="text-xs text-amber-700 mt-1">
                                 No configuraste el tuyo: sale desde el correo por omisión. Pulsa «Mi correo y firma».
                             </p>
                         )}
@@ -1479,23 +1480,23 @@ const EnvioCorreos = () => {
 
                     {editandoPerfil && (
                         <div className="border border-emerald-500/40 rounded-xl p-3 space-y-2.5 bg-emerald-500/[0.03]">
-                            <p className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Mi correo y mi firma</p>
-                            <p className="text-[10px] text-slate-500 leading-relaxed">
+                            <p className="text-xs font-semibold text-slate-600">Mi correo y mi firma</p>
+                            <p className="text-xs text-slate-500 leading-relaxed">
                                 Es tuyo, no del equipo. Se usa en todos tus envíos y la firma se carga sola al redactar.
                             </p>
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Nombre que ven los clientes</span>
+                                <span className="text-xs font-medium text-slate-400">Nombre que ven los clientes</span>
                                 <input value={perfilBorrador.nombreRemitente}
                                     onChange={(e) => setPerfilBorrador(p => ({ ...p, nombreRemitente: e.target.value }))}
                                     placeholder={perfil?.nombre || 'Nombre Apellido'}
                                     maxLength={80}
                                     className={`${inp} mt-1`} />
-                                <span className="text-[9px] text-slate-400 block mt-0.5">
+                                <span className="text-xs text-slate-400 block mt-0.5">
                                     Por ejemplo «Víctor Vollaire». Vacío: se usa el nombre de tu cuenta.
                                 </span>
                             </label>
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Mi correo de salida</span>
+                                <span className="text-xs font-medium text-slate-400">Mi correo de salida</span>
                                 <input value={perfilBorrador.correoRemitente}
                                     onChange={(e) => setPerfilBorrador(p => ({ ...p, correoRemitente: e.target.value }))}
                                     placeholder={`nombre@${perfil?.dominio || 'vsvconsultores.com'}`}
@@ -1503,7 +1504,7 @@ const EnvioCorreos = () => {
                                 {/* Esto NO es un capricho: Resend solo deja enviar desde
                                     el dominio verificado. Con otro, el envío se rechaza
                                     y el correo no sale. */}
-                                <span className="text-[9px] text-slate-400 block mt-0.5">
+                                <span className="text-xs text-slate-400 block mt-0.5">
                                     Tiene que ser <b>@{perfil?.dominio || 'vsvconsultores.com'}</b>. Desde otro dominio el envío se rechaza.
                                 </span>
                             </label>
@@ -1514,14 +1515,14 @@ const EnvioCorreos = () => {
                                 no lo lee nadie. Sin esto, las respuestas caen ahí y se
                                 pierden: sin error y sin rebote. */}
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                                <span className="text-xs font-medium text-slate-400">
                                     Las respuestas me llegan a
                                 </span>
                                 <input value={perfilBorrador.correoRespuesta}
                                     onChange={(e) => setPerfilBorrador(p => ({ ...p, correoRespuesta: e.target.value }))}
                                     placeholder="tucorreo@gmail.com"
                                     className={`${inp} mt-1 font-mono`} />
-                                <span className="text-[9px] text-slate-400 block mt-0.5">
+                                <span className="text-xs text-slate-400 block mt-0.5">
                                     Acá <b>sí</b> puede ser tu Gmail: es donde lees de verdad. Si lo dejas
                                     vacío, el cliente le responde a la casilla del dominio, que está en el
                                     servidor del hosting y <b>no la lee nadie</b>.
@@ -1536,10 +1537,10 @@ const EnvioCorreos = () => {
                                     onChange={(e) => setPerfilBorrador(p => ({ ...p, copiaOculta: e.target.checked }))}
                                     className="accent-emerald-500 mt-0.5" />
                                 <span className="min-w-0">
-                                    <span className="text-[10px] font-bold text-slate-700 block">
+                                    <span className="text-xs font-bold text-slate-700 block">
                                         Mandarme copia oculta de cada correo
                                     </span>
-                                    <span className="text-[9px] text-slate-400 block">
+                                    <span className="text-xs text-slate-400 block">
                                         Te llega una copia y así te queda el registro también en el correo.
                                         Va <b>oculta</b>: el cliente no la ve.
                                         {' '}<b className="text-amber-700">
@@ -1552,16 +1553,16 @@ const EnvioCorreos = () => {
 
                             {perfilBorrador.copiaOculta && (
                                 <label className="block pl-6">
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                                    <span className="text-xs font-medium text-slate-400">
                                         Mandar la copia a
                                     </span>
                                     <input value={perfilBorrador.correoCopia}
                                         onChange={(e) => setPerfilBorrador(p => ({ ...p, correoCopia: e.target.value }))}
                                         placeholder={perfilBorrador.correoRespuesta || 'archivo@vsvconsultores.com'}
                                         className={`${inp} mt-1 font-mono`} />
-                                    <span className="text-[9px] text-slate-400 block mt-0.5">Vacío = va al mismo de arriba.</span>
+                                    <span className="text-xs text-slate-400 block mt-0.5">Vacío = va al mismo de arriba.</span>
                                     {/vsvconsultores\.com$/i.test(perfilBorrador.correoCopia.trim()) && (
-                                        <span className="text-[9px] text-amber-700 block mt-1">
+                                        <span className="text-xs text-amber-700 block mt-1">
                                             ⚠️ Esa casilla está en el servidor del hosting, no en Gmail: las copias
                                             se van a acumular ahí. Para verlas en Gmail, esa dirección tiene que
                                             reenviar, o pon acá tu Gmail.
@@ -1571,14 +1572,14 @@ const EnvioCorreos = () => {
                             )}
 
                             <label className="block">
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Mi firma</span>
+                                <span className="text-xs font-medium text-slate-400">Mi firma</span>
                                 <textarea value={perfilBorrador.firmaTexto} rows={3}
                                     onChange={(e) => setPerfilBorrador(p => ({ ...p, firmaTexto: e.target.value }))}
                                     placeholder={'Matías Olivos\nVSV Contadores\n+56 9 ...'}
                                     className={`${inp} mt-1 resize-y`} />
                             </label>
                             <div>
-                                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">
+                                <span className="text-xs font-medium text-slate-400 block mb-1">
                                     Imagen de la firma (logo)
                                 </span>
                                 <LogoUploader
@@ -1587,17 +1588,17 @@ const EnvioCorreos = () => {
                                     size={72}
                                     onError={(m) => toast({ variant: 'destructive', title: 'Imagen', description: m })}
                                 />
-                                <p className="text-[9px] text-slate-400 mt-1">
+                                <p className="text-xs text-slate-400 mt-1">
                                     Se achica sola y viaja dentro del correo. Sale a 200px de ancho debajo del texto.
                                 </p>
                             </div>
                             <div className="flex gap-2 pt-1">
                                 <Button onClick={guardarPerfil} disabled={guardandoPerfil}
-                                    className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-9 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-1.5">
+                                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-9 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
                                     {guardandoPerfil ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Guardar
                                 </Button>
                                 <button onClick={() => setEditandoPerfil(false)}
-                                    className="px-4 rounded-lg border border-[#efe8dd] text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900">
+                                    className="px-4 rounded-lg border border-[#efe8dd] text-xs font-semibold text-slate-500 hover:text-slate-900">
                                     Cerrar
                                 </button>
                             </div>
@@ -1605,7 +1606,7 @@ const EnvioCorreos = () => {
                     )}
 
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Asunto</span>
+                        <span className="text-xs font-medium text-slate-400">Asunto</span>
                         <input ref={refAsunto} value={asunto} onChange={(e) => setAsunto(e.target.value)}
                             onFocus={() => { ultimoCampo.current = 'asunto'; }}
                             placeholder="Ej: Estado de su plan {{plan}}"
@@ -1614,7 +1615,7 @@ const EnvioCorreos = () => {
 
                     <div onFocus={() => { ultimoCampo.current = 'cuerpo'; }}>
                         <div className="flex items-center justify-between gap-2">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Texto del correo</span>
+                            <span className="text-xs font-medium text-slate-400">Texto del correo</span>
                             {/* SUBIR HTML · 30-11-2026. Tarea «Poder subir HTML para
                                 enviar por mail». El archivo reemplaza el texto; el
                                 servidor lo limpia (sanitizarHtmlCorreo: fuera scripts,
@@ -1623,10 +1624,10 @@ const EnvioCorreos = () => {
                             <span className="inline-flex items-center gap-3">
                             <button type="button" onClick={escribirConIA} disabled={pensando}
                                 title="Le cuentas el tema y la IA escribe un borrador. Solo le llega el tema, nunca datos de clientes."
-                                className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900 disabled:opacity-50 inline-flex items-center gap-1">
+                                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 disabled:opacity-50 inline-flex items-center gap-1">
                                 {pensando ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {pensando ? 'Escribiendo…' : 'Escribir con IA'}
                             </button>
-                            <label className="text-[9px] font-black uppercase tracking-widest text-emerald-700 hover:text-emerald-900 cursor-pointer inline-flex items-center gap-1"
+                            <label className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer inline-flex items-center gap-1"
                                 title="Cargar el cuerpo desde un archivo .html (reemplaza el texto actual)">
                                 <input type="file" accept=".html,.htm,text/html" className="hidden" data-testid="subir-html"
                                     onChange={(e) => subirHtml(e.target.files?.[0], e.target)} />
@@ -1649,32 +1650,32 @@ const EnvioCorreos = () => {
                         disco y los reusa para los 130 envíos. */}
                     <div>
                         <div className="flex items-center justify-between mb-1">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-400 flex items-center gap-1">
                                 <Paperclip size={11} /> Adjuntos {adjuntos.length > 0 && `(${adjuntos.length})`}
                             </span>
                             {guardados.length > 0 && (
                                 <select aria-label="Usar un archivo guardado" value="" onChange={(e) => e.target.value && usarGuardado(e.target.value)}
-                                    className="ml-auto mr-2 h-7 max-w-[150px] text-[11px] border border-[#efe8dd] rounded-md px-1 bg-white text-slate-600">
+                                    className="ml-auto mr-2 h-7 max-w-[150px] text-xs border border-[#efe8dd] rounded-md px-1 bg-white text-slate-600">
                                     <option value="">Archivos guardados</option>
                                     {guardados.map(g => <option key={g.id} value={g.id}>{g.nombre}</option>)}
                                 </select>
                             )}
                             <button onClick={() => adjRef.current?.click()}
-                                className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700">
+                                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700">
                                 + Agregar archivo
                             </button>
                         </div>
                         <input ref={adjRef} type="file" multiple className="hidden" onChange={agregarAdjunto} />
                         {adjuntos.length === 0 ? (
-                            <p className="text-[10px] text-slate-400 italic">Sin adjuntos. Van los mismos a todos los destinatarios.</p>
+                            <p className="text-xs text-slate-400 italic">Sin adjuntos. Van los mismos a todos los destinatarios.</p>
                         ) : (
                             <div className="space-y-1">
                                 {adjuntos.map((a, i) => (
                                     <div key={i} className="flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1">
                                         <Paperclip size={11} className="text-slate-400 shrink-0" />
-                                        <span className="text-[10px] text-slate-700 flex-1 truncate">{a.nombre}</span>
-                                        <span className="text-[9px] text-slate-400 shrink-0">{kb(a.tamano)}</span>
-                                        {!guardados.some(g => g.nombre === a.nombre) && <button onClick={() => guardarArchivo(a)} title="Guardarlo para otros correos" className="text-[10px] font-semibold text-emerald-700 shrink-0">Guardar</button>}
+                                        <span className="text-xs text-slate-700 flex-1 truncate">{a.nombre}</span>
+                                        <span className="text-xs text-slate-400 shrink-0">{kb(a.tamano)}</span>
+                                        {!guardados.some(g => g.nombre === a.nombre) && <button onClick={() => guardarArchivo(a)} title="Guardarlo para otros correos" className="text-xs font-semibold text-emerald-700 shrink-0">Guardar</button>}
                                         <button onClick={() => setAdjuntos(p => p.filter((_, x) => x !== i))}
                                             className="text-slate-300 hover:text-red-500 shrink-0"><Trash2 size={11} /></button>
                                     </div>
@@ -1687,14 +1688,14 @@ const EnvioCorreos = () => {
                         y con un clic, porque escribirlos de memoria es donde se
                         cuelan los errores de tipeo que nadie ve hasta que sale. */}
                     <div className="bg-slate-50 border border-[#efe8dd] rounded-xl p-2.5">
-                        <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1 mb-1.5">
+                        <span className="text-xs font-medium text-slate-500 flex items-center gap-1 mb-1.5">
                             <Sparkles size={11} className="text-emerald-600" />
                             {modo === 'planilla'
                                 ? 'Columnas de la planilla · pulsa para insertar'
                                 : 'Datos del cliente · pulsa para insertar'}
                         </span>
                         {modo === 'planilla' && !camposActivos.length && (
-                            <p className="text-[10px] text-slate-400 italic">
+                            <p className="text-xs text-slate-400 italic">
                                 Sube una planilla y acá aparecen sus columnas.
                             </p>
                         )}
@@ -1702,12 +1703,12 @@ const EnvioCorreos = () => {
                             {camposActivos.map(c => (
                                 <button key={c.marca} onClick={() => insertar(c.marca)}
                                     title={c.ejemplo ? `${c.etiqueta} — ej: ${c.ejemplo}` : `Columna «${c.etiqueta}» → {{${c.marca}}}`}
-                                    className="text-[10px] font-bold px-2 py-1 rounded-lg bg-white border border-[#efe8dd] text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
+                                    className="text-xs font-bold px-2 py-1 rounded-lg bg-white border border-[#efe8dd] text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 transition-colors">
                                     {c.etiqueta}
                                 </button>
                             ))}
                         </div>
-                        <p className="text-[9px] text-slate-400 mt-1.5">
+                        <p className="text-xs text-slate-400 mt-1.5">
                             {modo === 'planilla'
                                 ? 'Cada uno se reemplaza por el valor de esa fila al enviar.'
                                 : 'Cada uno se reemplaza por el dato real de cada empresa al enviar.'}
@@ -1718,7 +1719,7 @@ const EnvioCorreos = () => {
                     </div>
 
                     <div>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                        <span className="text-xs font-medium text-slate-400">
                             Firma de este envío
                         </span>
                         <textarea value={firma} onChange={(e) => setFirma(e.target.value)} rows={2}
@@ -1728,7 +1729,7 @@ const EnvioCorreos = () => {
                             <div className="mt-1.5 flex items-center gap-2">
                                 <img src={firmaImagen} alt="firma" className="h-10 w-auto rounded border border-[#efe8dd]" />
                                 <button onClick={() => setFirmaImagen(null)}
-                                    className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-red-500">
+                                    className="text-xs font-semibold text-slate-400 hover:text-red-500">
                                     Quitar la imagen
                                 </button>
                             </div>
@@ -1742,7 +1743,7 @@ const EnvioCorreos = () => {
                         <div className="bg-amber-500/5 border border-amber-500/40 rounded-xl p-2.5">
                             <div className="flex gap-2">
                                 <AlertTriangle size={14} className="text-amber-500 shrink-0 mt-0.5" />
-                                <div className="text-[10px] text-amber-800 min-w-0">
+                                <div className="text-xs text-amber-800 min-w-0">
                                     <b>{previa.totalConDatosVacios} de {previa.total}</b> recibirían el correo con
                                     algún dato en blanco o en cero. Léelo antes de mandar: se envía tal cual.
                                     <details className="mt-1">
@@ -1764,7 +1765,7 @@ const EnvioCorreos = () => {
                     {previa?.totalRepetidos > 0 && (
                         <div className="bg-blue-500/5 border border-blue-500/30 rounded-xl p-2.5 flex gap-2">
                             <Users2 size={14} className="text-blue-500 shrink-0 mt-0.5" />
-                            <div className="text-[10px] text-blue-800 min-w-0">
+                            <div className="text-xs text-blue-800 min-w-0">
                                 <b>{previa.totalRepetidos} {previa.totalRepetidos === 1 ? 'dirección aparece' : 'direcciones aparecen'} en más de una empresa.</b>
                                 {' '}Esa persona va a recibir el correo una vez por cada una.
                                 <details className="mt-1">
@@ -1782,7 +1783,7 @@ const EnvioCorreos = () => {
                     {previa?.marcasDesconocidas?.length > 0 && (
                         <div className="bg-red-500/5 border border-red-500/30 rounded-xl p-2.5 flex gap-2">
                             <AlertTriangle size={14} className="text-red-500 shrink-0 mt-0.5" />
-                            <div className="text-[10px] text-red-700">
+                            <div className="text-xs text-red-700">
                                 <b>Estos datos no existen</b> y se van a enviar tal cual están escritos:{' '}
                                 {previa.marcasDesconocidas.map(m => <code key={m} className="bg-red-500/10 px-1 rounded mx-0.5">{`{{${m}}}`}</code>)}
                                 <br />Usa los botones de arriba para insertarlos bien.
@@ -1795,7 +1796,7 @@ const EnvioCorreos = () => {
                 <div className="p-3 border-t border-[#efe8dd] shrink-0 space-y-2">
                     {enviando && progreso && (
                         <div className="bg-slate-50 border border-[#efe8dd] rounded-lg p-2">
-                            <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1">
+                            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1">
                                 <span>{progreso.empresaActual || 'Preparando…'}</span>
                                 <span className="tabular-nums">{progreso.actual}/{progreso.total}</span>
                             </div>
@@ -1803,7 +1804,7 @@ const EnvioCorreos = () => {
                                 <div className="h-full bg-emerald-500 transition-all"
                                     style={{ width: `${progreso.total ? (progreso.actual / progreso.total) * 100 : 0}%` }} />
                             </div>
-                            <div className="flex gap-3 mt-1 text-[9px] text-slate-500">
+                            <div className="flex gap-3 mt-1 text-xs text-slate-500">
                                 <span className="text-emerald-600">✓ {progreso.enviados}</span>
                                 {progreso.fallidos > 0 && <span className="text-red-500">✕ {progreso.fallidos}</span>}
                             </div>
@@ -1816,12 +1817,12 @@ const EnvioCorreos = () => {
                         </div>
                     )}
                     {conTexto(cuerpo) && revisarCorreo(asunto, cuerpo).length > 0 && (
-                        <ul className="text-[11px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 space-y-0.5">
+                        <ul className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 space-y-0.5">
                             {revisarCorreo(asunto, cuerpo).map(a => <li key={a}>{a}</li>)}
                         </ul>
                     )}
                     {!enviando && (
-                        <details className="text-[11px] text-slate-600">
+                        <details className="text-xs text-slate-600">
                             <summary className="cursor-pointer font-semibold">Más opciones</summary>
                             <div className="pt-2 space-y-1.5">
                                 {[['botonInteresa', 'Agregar el botón «Me interesa»'], ['comercial', 'Es una oferta: no enviar a quien no quiere recibirlas'], ['mejorHora', 'Enviar a la hora en que cada cliente suele abrir']].map(([k, t]) => (
@@ -1839,37 +1840,37 @@ const EnvioCorreos = () => {
                         puede cambiar para verla en Outlook o mandársela a alguien. */}
                     {!enviando && (
                         <div className="flex items-center gap-2">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest shrink-0">Prueba a</span>
+                            <span className="text-xs font-medium text-slate-400 shrink-0">Prueba a</span>
                             <input value={correoPrueba} onChange={(e) => setCorreoPrueba(e.target.value)}
                                 placeholder="felipe.veram2001@gmail.com"
-                                className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
+                                className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs outline-none focus:border-emerald-500" />
                         </div>
                     )}
                     {!enviando && (
                         <div className="flex items-center gap-2">
-                            <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest shrink-0">Enviar el</span>
+                            <span className="text-xs font-medium text-slate-400 shrink-0">Enviar el</span>
                             <input type="datetime-local" value={programarPara} onChange={(e) => setProgramarPara(e.target.value)}
                                 title="Vacío: sale ahora. Hasta 30 días adelante."
-                                className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-[10px] outline-none focus:border-emerald-500" />
-                            {programarPara && <button onClick={() => setProgramarPara('')} className="text-[10px] text-slate-500 underline">Ahora</button>}
+                                className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs outline-none focus:border-emerald-500" />
+                            {programarPara && <button onClick={() => setProgramarPara('')} className="text-xs text-slate-500 underline">Ahora</button>}
                         </div>
                     )}
                     <div className="flex gap-2">
                         {enviando ? (
                             <Button onClick={detener} disabled={deteniendo}
                                 title="Corta lo que falta. Lo ya enviado no se puede volver atrás."
-                                className="bg-red-600 hover:bg-red-500 text-white rounded-lg h-10 px-4 text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
+                                className="bg-red-600 hover:bg-red-500 text-white rounded-lg h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5">
                                 {deteniendo ? <Loader2 size={13} className="animate-spin" /> : <Square size={12} />} Detener
                             </Button>
                         ) : (
                             <Button onClick={() => enviar(true)} disabled={!listo}
                                 title="Manda UNO solo para ver cómo queda antes de escribirle a todos"
-                                className="bg-slate-100 hover:bg-slate-200 border border-[#efe8dd] text-slate-600 rounded-lg h-10 px-4 text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
+                                className="bg-slate-100 hover:bg-slate-200 border border-[#efe8dd] text-slate-600 rounded-lg h-10 px-4 text-xs font-semibold inline-flex items-center gap-1.5">
                                 <FlaskConical size={13} /> Probar
                             </Button>
                         )}
                         <Button onClick={() => enviar(false)} disabled={!listo || enviando || cuenta > 0}
-                            className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg h-10 text-[10px] font-black uppercase tracking-widest inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20">
+                            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg h-10 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-lg">
                             {enviando ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                             {enviando ? 'Enviando…' : `${programarPara ? 'Programar' : 'Enviar'} a ${previa?.total ?? elegidos}`}
                         </Button>
@@ -1881,12 +1882,12 @@ const EnvioCorreos = () => {
 
             {/* ═══ CÓMO QUEDA · el correo real de cada cliente ═══ */}
             {previaAbierta && (
-            <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+            <div className="ventana fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
                  onClick={() => setPreviaAbierta(false)}>
-            <div className={`bg-white w-full ${celular ? 'max-w-[375px]' : 'max-w-xl'} h-[85vh] rounded-2xl border border-[#efe8dd] shadow-2xl flex flex-col overflow-hidden`}
+            <div className={`bg-white w-full ${celular ? 'max-w-[375px]' : 'max-w-xl'} h-[85dvh] rounded-2xl border border-[#efe8dd] shadow-sm flex flex-col overflow-hidden`}
                  onClick={(e) => e.stopPropagation()}>
                 <div className="px-3 py-2.5 border-b border-[#efe8dd] flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                         <Eye size={13} className="text-emerald-600" /> Cómo queda
                     </span>
                     {cargandoPrevia && <Loader2 size={11} className="animate-spin text-slate-400" />}
@@ -1897,7 +1898,7 @@ const EnvioCorreos = () => {
                 {!actual ? (
                     <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2 text-slate-400">
                         <Building2 size={26} className="opacity-40" />
-                        <p className="text-[11px]">
+                        <p className="text-xs">
                             Elige empresas y escribe el asunto y el texto.<br />Acá vas a ver el correo real de cada una.
                         </p>
                     </div>
@@ -1908,7 +1909,7 @@ const EnvioCorreos = () => {
                         <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#efe8dd] bg-slate-50">
                             <button onClick={() => setIndicePrevia(i => Math.max(0, i - 1))} disabled={indicePrevia === 0}
                                 className="text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronLeft size={14} /></button>
-                            <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest tabular-nums">
+                            <span className="text-xs font-medium text-slate-500 tabular-nums">
                                 {indicePrevia + 1} de {previa.total}
                             </span>
                             <button onClick={() => setIndicePrevia(i => Math.min(previa.total - 1, i + 1))}
@@ -1917,21 +1918,21 @@ const EnvioCorreos = () => {
                         </div>
 
                         <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                            <div className="text-[10px] space-y-0.5 pb-2 border-b border-[#efe8dd]">
+                            <div className="text-xs space-y-0.5 pb-2 border-b border-[#efe8dd]">
                                 <p className="text-slate-400">Para: <span className="text-slate-700 font-bold">{actual.correos.join(', ')}</span></p>
                                 <p className="text-slate-400">
                                     {modo === 'planilla' ? 'Fila' : 'Empresa'}:{' '}
                                     <span className="text-slate-700 font-bold">{actual.razonSocial}</span>
                                 </p>
                             </div>
-                            <p className="text-xs font-black text-slate-900">{actual.asunto}</p>
+                            <p className="text-xs font-semibold text-slate-900">{actual.asunto}</p>
                             {/* Con formato, tal como le va a llegar. El servidor ya
                                 lo saneó al armar la previa. */}
-                            <CuerpoCorreo texto={actual.cuerpo} className="text-[11px] text-slate-700 leading-relaxed" />
+                            <CuerpoCorreo texto={actual.cuerpo} className="text-xs text-slate-700 leading-relaxed" />
                             {(firma || firmaImagen) && (
                                 <div className="border-t border-[#efe8dd] pt-2 mt-2">
                                     {firmaImagen && <img src={firmaImagen} alt="" className="max-w-[140px] h-auto mb-1.5" />}
-                                    {firma && <p className="text-[10px] text-slate-400 whitespace-pre-wrap">{firma}</p>}
+                                    {firma && <p className="text-xs text-slate-400 whitespace-pre-wrap">{firma}</p>}
                                 </div>
                             )}
                         </div>
@@ -1940,7 +1941,7 @@ const EnvioCorreos = () => {
                             botón de enviar. Es lo último que uno mira antes de
                             apretar, así que no puede estar en otra columna. */}
                         <div className="px-3 py-2.5 border-t border-[#efe8dd] bg-slate-50/60 space-y-1">
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">
+                            <p className="text-xs font-medium text-slate-400 mb-1.5">
                                 Resumen del envío
                             </p>
                             {[
@@ -1951,9 +1952,9 @@ const EnvioCorreos = () => {
                                 ['Correos repetidos', previa.totalRepetidos || 0, previa.totalRepetidos ? 'text-blue-600' : 'text-slate-300'],
                                 ['Adjuntos', adjuntos.length, adjuntos.length ? 'text-slate-900' : 'text-slate-300'],
                             ].map(([label, valor, color]) => (
-                                <div key={label} className="flex items-center justify-between text-[10px]">
+                                <div key={label} className="flex items-center justify-between text-xs">
                                     <span className="text-slate-500">{label}</span>
-                                    <span className={`font-black tabular-nums ${color}`}>{valor}</span>
+                                    <span className={`font-semibold tabular-nums ${color}`}>{valor}</span>
                                 </div>
                             ))}
                         </div>
@@ -1961,10 +1962,10 @@ const EnvioCorreos = () => {
                         {previa.totalExcluidas > 0 && (
                             <div className="px-3 py-2 border-t border-[#efe8dd] bg-amber-500/5">
                                 <details>
-                                    <summary className="text-[10px] font-bold text-amber-700 cursor-pointer">
+                                    <summary className="text-xs font-bold text-amber-700 cursor-pointer">
                                         {previa.totalExcluidas} quedan fuera por no tener correo
                                     </summary>
-                                    <ul className="mt-1 text-[9px] text-slate-500 space-y-0.5 max-h-24 overflow-y-auto">
+                                    <ul className="mt-1 text-xs text-slate-500 space-y-0.5 max-h-24 overflow-y-auto">
                                         {previa.excluidas.map(x => <li key={x.id}>· {x.razonSocial}</li>)}
                                     </ul>
                                 </details>
@@ -1976,10 +1977,10 @@ const EnvioCorreos = () => {
                 {progreso?.errores?.length > 0 && (
                     <div className="px-3 py-2 border-t border-[#efe8dd] bg-red-500/5">
                         <details>
-                            <summary className="text-[10px] font-bold text-red-700 cursor-pointer">
+                            <summary className="text-xs font-bold text-red-700 cursor-pointer">
                                 {progreso.errores.length} fallaron
                             </summary>
-                            <ul className="mt-1 text-[9px] text-slate-500 space-y-0.5 max-h-24 overflow-y-auto">
+                            <ul className="mt-1 text-xs text-slate-500 space-y-0.5 max-h-24 overflow-y-auto">
                                 {progreso.errores.map((e, i) => <li key={i}>· {e.razonSocial}: {e.error}</li>)}
                             </ul>
                         </details>
@@ -1998,14 +1999,14 @@ const EnvioCorreos = () => {
         {personalizando && (
             <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
                  onClick={() => { setPersonalizando(false); cargarPlantillas(); }}>
-                <div className="w-full max-w-6xl h-[85vh] bg-[#fdfcf9] border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+                <div className="w-full max-w-6xl h-[85dvh] bg-[#fdfcf9] border border-[#efe8dd] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
                      onClick={(e) => e.stopPropagation()}>
                     <div className="px-4 py-3 border-b border-[#efe8dd] bg-white flex items-center justify-between gap-3 shrink-0">
                         <div className="min-w-0">
-                            <h2 className="text-sm font-black text-slate-900 uppercase tracking-tight flex items-center gap-2">
+                            <h2 className="text-sm font-semibold text-slate-900 tracking-tight flex items-center gap-2">
                                 <Settings2 size={15} className="text-emerald-600" /> Personalizar plantillas
                             </h2>
-                            <p className="text-[10px] text-slate-400">
+                            <p className="text-xs text-slate-400">
                                 Lo que cambies acá queda guardado y aparece en el selector al cerrar
                             </p>
                         </div>
@@ -2016,7 +2017,7 @@ const EnvioCorreos = () => {
                         </button>
                     </div>
                     {/* PlantillasCorreo se dibuja con `h-full`, así que necesita un
-                        padre con altura: de ahí el h-[85vh] de arriba. */}
+                        padre con altura: de ahí el h-[85dvh] de arriba. */}
                     <div className="flex-1 min-h-0 p-3">
                         <PlantillasCorreo />
                     </div>

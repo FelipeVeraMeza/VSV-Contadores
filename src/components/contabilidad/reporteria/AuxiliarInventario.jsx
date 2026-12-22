@@ -80,7 +80,7 @@ const AuxiliarInventario = ({ empresaId, rango }) => {
 
       {sel && (
         <Panel titulo={`Kardex · ${sel.codigo} ${sel.descripcion}`} subtitulo={`Saldo ${formatNum(sel.cantidad, 3)} ${sel.unidad} · costo promedio ${formatCLP(sel.costoPromedio)} · valor ${formatCLP(sel.valor)}`}
-          acciones={<button type="button" onClick={() => setSelId(null)} className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-slate-900"><ArrowLeft className="h-3.5 w-3.5" /> Volver</button>}>
+          acciones={<button type="button" onClick={() => setSelId(null)} className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"><ArrowLeft className="h-3.5 w-3.5" /> Volver</button>}>
           <div className="p-4 border-b border-[#efe8dd] grid grid-cols-2 md:grid-cols-6 gap-2 items-end">
             <Campo label="Fecha"><input type="date" className={claseInput} value={mov.fecha} onChange={(e) => setMov({ ...mov, fecha: e.target.value })} /></Campo>
             <Campo label="Tipo">
@@ -116,7 +116,7 @@ const AuxiliarInventario = ({ empresaId, rango }) => {
             { key: 'costoPromedio', label: 'CPP', align: 'right', fmt: formatCLP },
             { key: 'saldoValor', label: 'Saldo valor', align: 'right', fmt: (v) => <b>{formatCLP(v)}</b> },
             { key: 'acc', label: '', align: 'right', fmt: (_, k) => (
-              <button type="button" className="text-[10px] text-slate-400 hover:text-red-600 underline"
+              <button type="button" className="text-xs text-slate-400 hover:text-red-600 underline"
                 onClick={() => { if (window.confirm('¿Eliminar este movimiento? El costo promedio de los siguientes se recalcula.')) ejecutar(() => eliminarMovInventarioApi(user.sessionId, empresaId, k.id), 'Movimiento eliminado'); }}>eliminar</button>) },
           ]} />
         </Panel>

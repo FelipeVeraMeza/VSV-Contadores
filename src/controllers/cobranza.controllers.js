@@ -22,6 +22,7 @@ import { decrypt } from '../utils/crypto.js';
 import { normalizarDias, indicadoresDe, diasEntre } from '../lib/cobranza.js';
 import { cobroConAbonos, ajustarEstadoPorAbonos } from './cobros.controllers.js';
 import * as pf from '../services/flow/pagosFlow.js';
+import { hayPlan } from '../services/cobranza/plan.js';
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const org = (req) => req.user?.organizacionId || null;
@@ -46,9 +47,10 @@ const fila = (r) => ({
 export const resumenGestion = async (req, res) => {
     try {
         const o = org(req);
+        const conPlan = await hayPlan();
         const { rows } = await pool.query(
             `SELECT e.id AS empresa_id,
-                    u.nombre AS responsable,
+                    ${conPlan ? 'COALESCE(uc.nombre, u.nombre)' : 'u.nombre'} AS responsable,
                     COALESCE(NULLIF(e.whatsapp, ''), NULLIF(e.telefono_corporativo, ''),
                              (SELECT ec.telefono FROM empresa_contacto ec
                                WHERE ec.empresa_id = e.id AND ec.activo IS NOT FALSE AND NULLIF(ec.telefono, '') IS NOT NULL
@@ -63,6 +65,7 @@ export const resumenGestion = async (req, res) => {
                       WHERE s.empresa_id = e.id AND s.estado = 'disponible') AS saldo_favor
                FROM empresa e
                LEFT JOIN usuario u ON u.id = e.responsable_id
+               ${conPlan ? 'LEFT JOIN usuario uc ON uc.id = e.cobranza_responsable_id' : ''}
               WHERE e.organizacion_id IS NOT DISTINCT FROM $1::uuid
                 AND EXISTS (SELECT 1 FROM cobro_mensual cm WHERE cm.empresa_id = e.id)`,
             [o]);

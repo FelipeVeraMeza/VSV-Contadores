@@ -72,7 +72,7 @@ const diasHasta = (valor) => {
 
 const TONOS = {
   verde: 'bg-emerald-500', ambar: 'bg-amber-500', rojo: 'bg-red-500',
-  gris: 'bg-slate-400', azul: 'bg-blue-500',
+  gris: 'bg-slate-400', azul: 'bg-emerald-500',
 };
 const Estado = ({ tono = 'gris', children }) => (
   <span className="inline-flex items-center gap-1.5 text-xs text-slate-700">
@@ -260,7 +260,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                     <button
                       onClick={() => onDescargarPdf?.(dteParaAcciones)}
                       disabled={bajando === String(doc.folio)}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 text-white text-xs hover:bg-slate-700 disabled:opacity-60 disabled:cursor-wait"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 text-white text-xs hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-wait"
                       title="El PDF se trae del SII en el momento: tarda hasta un minuto y medio"
                     >
                       {bajando === String(doc.folio) ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
@@ -427,7 +427,7 @@ const DetalleDocumento = ({ documentoId, libro, sessionId, onClose, onDescargarP
                                   medioPago: datos.cobro.medio_pago, flowOrden: datos.cobro.flow_orden,
                                   pagoRegistradoPor: datos.cobro.pago_registrado_nombre,
                                 }) || <span className="text-amber-700">sin registrar</span>}
-                                {datos.cobro.pago_nota && <span className="block text-[11px] text-slate-500">{datos.cobro.pago_nota}</span>}
+                                {datos.cobro.pago_nota && <span className="block text-xs text-slate-500">{datos.cobro.pago_nota}</span>}
                               </Dato>
                             )}
                             <Dato label="Honorario del mes" mono>{clp(datos.cobro.monto_facturado ?? datos.cobro.monto_esperado)} <span className="font-sans text-slate-400">+ IVA</span></Dato>

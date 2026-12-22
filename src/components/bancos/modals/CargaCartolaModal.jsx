@@ -2,7 +2,6 @@ import { useState, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { FileSpreadsheet, Loader2, AlertTriangle, CheckCircle2 } from 'lucide-react';
-import { read, utils } from 'xlsx';
 import { leerFilasCartola, etiquetaCuenta } from '@/lib/cartola';
 
 // CARGAR CARTOLA · 07-10-2026
@@ -33,8 +32,9 @@ const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading, c
         if (!f) return;
         setArchivo(f); setLectura(null); setError(''); setLeyendo(true);
         const reader = new FileReader();
-        reader.onload = (ev) => {
+        reader.onload = async (ev) => {
             try {
+                const { read, utils } = await import('xlsx');
                 const libro = read(new Uint8Array(ev.target.result), { type: 'array' });
                 const hoja = libro.Sheets[libro.SheetNames[0]];
                 const filas = utils.sheet_to_json(hoja, { header: 1, raw: true, defval: '' });
@@ -78,7 +78,7 @@ const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading, c
                 <label className="relative flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#e2d8c8] bg-slate-50 hover:bg-white px-4 py-6 cursor-pointer text-center">
                     <FileSpreadsheet className="h-8 w-8 text-blue-600/80" />
                     <span className="text-sm text-blue-700">{archivo ? archivo.name : 'Seleccionar archivo'}</span>
-                    <span className="text-[11px] text-slate-400">.xlsx · .xls · .csv</span>
+                    <span className="text-xs text-slate-400">.xlsx · .xls · .csv</span>
                     <input ref={fileInputRef} type="file" accept=".csv,.xls,.xlsx" onChange={elegir} disabled={ocupado}
                         className="absolute inset-0 opacity-0 cursor-pointer" />
                 </label>
@@ -109,7 +109,7 @@ const CargaCartolaModal = ({ isOpen, setIsOpen, onCartolaCargada, isUploading, c
 
                 <DialogFooter>
                     <Button variant="outline" onClick={() => { setIsOpen(false); reiniciar(); }} disabled={ocupado} className="h-8 text-xs border-[#efe8dd] text-slate-600">Cancelar</Button>
-                    <Button onClick={guardar} disabled={ocupado || !movs.length || !cuenta} className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800">
+                    <Button onClick={guardar} disabled={ocupado || !movs.length || !cuenta} className="h-8 text-xs bg-emerald-600 text-white hover:bg-emerald-700">
                         {isUploading ? <><Loader2 className="animate-spin h-3.5 w-3.5 mr-1.5" /> Guardando…</> : `Guardar ${movs.length || ''} movimientos`}
                     </Button>
                 </DialogFooter>

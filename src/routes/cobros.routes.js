@@ -17,6 +17,8 @@ import {
   posibleDuplicado,
 } from '../controllers/cobranza.controllers.js';
 
+import planRoutes from './cobranzaPlan.routes.js';
+
 const router = Router();
 // Un id que no es UUID salta la ruta (404) en vez de reventar en Postgres (500).
 validarUuidParams(router);
@@ -33,6 +35,9 @@ router.use(requireSession, (req, res, next) => (req.user?.organizacionId
 
 // Ciclo de cobro mensual (solo administradores: es la facturación del despacho)
 router.use(requireSession, requireAdmin);
+
+// EL PLAN DE COBRANZA · 21-12-2026: hoy, control, casos, WhatsApp y acuerdos.
+router.use('/plan', planRoutes);
 
 router.get('/', listarCobros);                     // ?periodo=YYYY-MM&estado=... | ?folio=1576,1580
 

@@ -41,7 +41,7 @@ export const PRIO = {
 export const ESTADO_PUNTO = {
     pendiente:   'bg-blue-500',
     en_proceso:  'bg-orange-500',
-    en_revision: 'bg-violet-500',
+    en_revision: 'bg-sky-500',
     completada:  'bg-emerald-500',
     cancelada:   'bg-slate-300',
 };

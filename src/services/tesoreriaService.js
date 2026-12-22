@@ -25,6 +25,7 @@ export const asignarPagadorApi = (sid, llave, empresaIds) => enviar(sid, '/pagad
 export const ligarDepositosApi = (sid) => enviar(sid, '/flow/depositos');
 
 export const mesApi = (sid, cuentaId, periodo) => pedir(sid, `/cuentas/${cuentaId}/meses/${periodo}`).then((d) => d.mes);
+export const mesConDetalleApi = (sid, cuentaId, periodo) => pedir(sid, `/cuentas/${cuentaId}/meses/${periodo}?detalle=1`).then((d) => d.mes);
 export const cerrarMesApi = (sid, cuentaId, periodo, aunque) => enviar(sid, `/cuentas/${cuentaId}/meses/${periodo}/cerrar`, { aunque });
 export const reabrirMesApi = (sid, cuentaId, periodo) => enviar(sid, `/cuentas/${cuentaId}/meses/${periodo}/reabrir`);
 export const informeMesApi = async (sid, cuentaId, periodo) => {

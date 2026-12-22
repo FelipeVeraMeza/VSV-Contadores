@@ -13,7 +13,9 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const ui = readFileSync(new URL('../../src/components/Dashboard.jsx', import.meta.url), 'utf8');
+// El inicio se hizo de nuevo el 21-12-2026: la pantalla y sus piezas.
+const ui = ['Dashboard', 'dashboard/CifrasEmpresa', 'dashboard/Plata', 'dashboard/ParaHoy', 'dashboard/MiDia', 'dashboard/Atajos', 'dashboard/BuscadorInicio', 'dashboard/piezas']
+    .map((f) => readFileSync(new URL(`../../src/components/${f}.jsx`, import.meta.url), 'utf8')).join('\n');
 const srv = readFileSync(new URL('../../src/controllers/dashboard.controllers.js', import.meta.url), 'utf8');
 
 describe('La pantalla', () => {
@@ -31,12 +33,11 @@ describe('La pantalla', () => {
         assert.doesNotMatch(ui, /showNotImplementedToast|no está implementada/);
     });
     test('P · cada sección lee su campo del servidor', () => {
-        for (const campo of ['serie', 'proveedores', 'actividad', 'cobranza', 'vencimientos']) {
-            assert.match(ui, new RegExp(`dashboardData\\?\\.${campo}`), campo);
-        }
+        for (const campo of ['serie', 'proveedores', 'actividad']) assert.match(ui, new RegExp(`dashboardData\\?\\.${campo}`), campo);
+        for (const campo of ['cobranza', 'vencimientos', 'pendientes']) assert.match(ui, new RegExp(`d\\?\\.${campo}`), campo);
     });
     test('P · sin datos se dice, no se rellena', () => {
-        assert.match(ui, /Sin compras registradas este mes/);
+        assert.match(ui, /Sin compras registradas en el mes/);
         assert.match(ui, /Sin movimientos registrados todavía/);
         assert.match(ui, /\{vencimientos && \(/);
         assert.match(ui, /\{cobranza && \(/);
@@ -46,13 +47,40 @@ describe('La pantalla', () => {
 describe('El servidor', () => {
     test('P · entrega serie, proveedores, actividad, cobranza y vencimientos', () => {
         assert.match(srv, /export async function datosExtra/);
-        assert.match(srv, /return \{ serie, proveedores, actividad, cobranza, vencimientos, oficinas \}/);
+        assert.match(srv, /return \{ serie, proveedores, actividad, cobranza, vencimientos, oficinas, hoy, meta, mismosDias \}/);
     });
     test('C · cobranza y vencimientos son solo de la firma', () => {
-        assert.match(srv, /if \(!firma\) return \{ serie, proveedores, actividad, cobranza: null, vencimientos: null, oficinas: null \}/);
+        assert.match(srv, /if \(!firma\) return \{ serie, proveedores, actividad, cobranza: null, vencimientos: null, oficinas: null, mismosDias \}/);
     });
     test('C · la actividad no muestra lo que crean las pruebas automáticas', () => {
         assert.match(srv, /!~ '\(\^\|\[\^A-Za-z\]\)QA\[- \]'/);
+    });
+});
+
+describe('Para hoy · 21-12-2026', () => {
+    test('P · solo lo que pide hacer algo, lo urgente primero y con su enlace', async () => {
+        const { armarPendientes } = await import('../../src/services/dashboardHoy.js');
+        assert.deepEqual(armarPendientes({}), []);
+        assert.deepEqual(armarPendientes({ vencidas: 0, misTareas: 0, waCaido: 0, bancoError: null }), []);
+        const p = armarPendientes({ dia: 27, waCaido: 1, bancoError: 'No respondió', pagosPorAprobar: 1, montoPorAprobar: 59500, comprobantes: 2, vencidas: 3, montoVencido: 178500, porEmitir: 9, porEmitirAtrasadas: 1, mesAtrasado: '2026-10', misTareas: 1, correosFallidos: 3, oficinasVencidas: 2, porAprobar: 1 });
+        const urgentes = p.map((x) => Boolean(x.urgente));
+        assert.deepEqual(urgentes, [...urgentes].sort((a, b) => b - a), 'algo urgente quedó debajo de algo que no lo es');
+        for (const x of p) assert.match(x.ruta, /^\//, x.clave);
+        const t = Object.fromEntries(p.map((x) => [x.clave, x.texto]));
+        assert.equal(t.pagos, '1 pago por aprobar'); assert.equal(t.vencidas, '3 facturas vencidas'); assert.equal(t.comprobantes, '2 clientes dicen que ya pagaron');
+        assert.equal(t.correos, '3 facturas no le llegaron al cliente'); assert.equal(t.tareas, '1 tarea tuya vencida'); assert.equal(t.oficinas, '2 oficinas virtuales vencidas');
+        assert.match(p.find((x) => x.clave === 'atrasadas').ruta, /periodo=2026-10/);
+    });
+    test('C · antes del 26 lo del mes por emitir no es un pendiente', async () => {
+        const { armarPendientes } = await import('../../src/services/dashboardHoy.js');
+        assert.deepEqual(armarPendientes({ dia: 21, porEmitir: 90 }), []);
+        assert.equal(armarPendientes({ dia: 26, porEmitir: 90 }).length, 1);
+    });
+    test('P · compara contra los mismos días del mes anterior, y un error no se muestra como $0', () => {
+        assert.match(ui, /dashboardData\?\.mismosDias/);
+        assert.doesNotMatch(ui, /serie\[serie\.length - 2\]/);
+        assert.match(ui, /No se pudieron leer las cifras/);
+        assert.match(ui, /isAdmin \? 'oficina' : null/);
     });
 });
 
@@ -74,7 +102,16 @@ describe('Contra la base', () => {
         });
         assert.equal(r.serie.length, 12);
         assert.ok(r.cobranza && typeof r.cobranza.porCobrar === 'number', 'la firma trae cobranza');
-        assert.equal(r.vencimientos?.length, 4);
+        for (const c of ['lote', 'previred', 'f29']) assert.ok(r.vencimientos?.some((v) => v.clave === c), c);
+        assert.deepEqual(r.vencimientos.map((v) => v.fecha), r.vencimientos.map((v) => v.fecha).sort(), 'las fechas van en orden');
+        // Para hoy y la meta: el número de vencidas es el mismo de Cobranza.
+        const { rows: [v] } = await pool.query(`SELECT count(*)::int n FROM cobro_mensual WHERE organizacion_id = $1 AND es_prueba IS NOT TRUE AND estado = 'PENDIENTE_PAGO'
+            AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date`, [e.organizacion_id]);
+        const venc = r.hoy.pendientes.find((x) => x.clave === 'vencidas');
+        assert.equal(Number(venc?.texto.split(' ')[0] || 0), v.n);
+        assert.ok(r.meta.cobrado <= r.meta.porCobrar);
+        assert.ok(r.mismosDias.ingresos <= r.serie.at(-2).ingresos, 'los mismos días no pueden superar el mes completo');
+        console.log(`      ℹ para hoy: ${r.hoy.pendientes.map((x) => x.texto).join(' · ')} | meta ${r.meta.pct} % | mismos días ${r.mismosDias.ingresos} de ${r.serie.at(-2).ingresos}`);
 
         // Oficinas virtuales: el mismo número que «Contratos → Por renovar».
         const { vencimientos } = await import('../../src/services/ov/contratosEquipo.js');

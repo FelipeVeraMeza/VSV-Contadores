@@ -38,7 +38,9 @@ const campana = async (ids, extra = {}, user) => {
 };
 
 before(async () => {
-  pg = await abrirPostgres();
+  // Sin la cartola de la renta: esquema-correo-extra ya trae movimientos_bancarios
+  // y crearla dos veces botaba las 15 pruebas (desde el 10-12-2026).
+  pg = await abrirPostgres({ migraciones: ['../src/DatabaseThings/migrations/2026-12-04_renta_servicio.sql'] });
   ({ pool } = await import('../../src/database/db.js'));
   for (const f of ['esquema-correo', 'esquema-correo-extra', 'esquema-ov']) await pool.query(leer(`../fixtures/${f}.sql`));
   await pool.query(leer('../../src/DatabaseThings/migrations/2026-12-04_correo_resend_pro.sql'));

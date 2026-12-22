@@ -73,23 +73,23 @@ const GestionContratos = ({ empresaId }) => {
 
             <div className="bg-slate-50 rounded-xl border border-[#efe8dd] overflow-hidden">
                 <div className="p-4 border-b border-[#efe8dd] bg-slate-50">
-                    <h4 className="text-sm font-bold text-slate-500 uppercase tracking-widest">Documentos Recientes</h4>
+                    <h4 className="text-sm font-bold text-slate-500">Documentos Recientes</h4>
                 </div>
                 
                 {isLoading ? (
                     <div className="flex flex-col items-center py-12">
                         <Loader2 className="h-8 w-8 text-blue-500 animate-spin mb-2" />
-                        <span className="text-xs text-slate-400 uppercase font-black">Sincronizando Archivo...</span>
+                        <span className="text-xs text-slate-400 font-medium">Sincronizando Archivo...</span>
                     </div>
                 ) : documentos.length > 0 ? (
                     <div className="overflow-x-auto">
-                        <table className="w-full">
+                        <table className="tarjetas w-full">
                             <thead>
                                 <tr className="text-left border-b border-[#efe8dd]">
-                                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Tipo</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Empleado</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Fecha</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Acciones</th>
+                                    <th className="px-6 py-4 text-xs font-medium text-slate-500">Tipo</th>
+                                    <th className="px-6 py-4 text-xs font-medium text-slate-500">Empleado</th>
+                                    <th className="px-6 py-4 text-xs font-medium text-slate-500">Fecha</th>
+                                    <th className="px-6 py-4 text-xs font-medium text-slate-500 text-right">Acciones</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
@@ -101,7 +101,7 @@ const GestionContratos = ({ empresaId }) => {
                                         <td className="px-6 py-4 text-right">
                                             <div className="flex justify-end space-x-2">
                                                 <Button variant="ghost" size="sm" className="text-blue-600 hover:bg-blue-500/10"><Eye className="h-4 w-4" /></Button>
-                                                <Button variant="ghost" size="sm" className="text-green-400 hover:bg-green-500/10"><Download className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="sm" className="text-emerald-700 hover:bg-green-500/10"><Download className="h-4 w-4" /></Button>
                                             </div>
                                         </td>
                                     </tr>

@@ -162,12 +162,13 @@ describe('Control del mes (Resumen)', () => {
   });
 });
 
+// Desde el 21-12-2026 es parte de Cobranza (ver cobranza-unificada.test.mjs).
 describe('Envío de facturas vive en Facturación', () => {
   test('está en el menú de Facturación y el enlace viejo redirige', async () => {
     const menu = await leer('components/MainPage.jsx');
-    assert.match(menu, /id: 'envios',\s+name: 'Envío de facturas'/);
+    assert.match(menu, /id: 'cobranza',\s+name: 'Cobranza'/);
     assert.doesNotMatch(menu, /id: 'masivo'/);
-    assert.match(await leer('components/Comunicaciones.jsx'), /Navigate to="\/facturacion\?sub=envios"/);
-    assert.match(await leer('components/Facturacion.jsx'), /activeTab === 'envios' && isAdmin && <CorreoMasivo \/>/);
+    assert.match(await leer('components/Comunicaciones.jsx'), /Navigate to="\/facturacion\?sub=cobranza"/);
+    assert.match(await leer('components/Facturacion.jsx'), /activeTab === 'cobranza' && isAdmin && <CobrosMensuales \/>/);
   });
 });

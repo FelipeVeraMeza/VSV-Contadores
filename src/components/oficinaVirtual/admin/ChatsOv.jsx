@@ -36,7 +36,7 @@ export default function ChatsOv() {
         {!lista ? <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-slate-400" /></div>
           : !lista.length ? <Vacio>{soloSin ? 'Ninguna conversación sin respuesta.' : 'Todavía nadie escribió en el chat.'}</Vacio> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left">
+              <table className="tarjetas w-full min-w-[720px] border-collapse text-left">
                 <thead className="bg-slate-50"><tr className="text-[12px] text-slate-500">
                   <th className="py-2 pl-4 pr-2 font-medium">Primera pregunta</th><th className="px-3 py-2 font-medium">Mensajes</th>
                   <th className="px-3 py-2 font-medium">Contacto</th><th className="px-3 py-2 font-medium">Alerta</th><th className="py-2 pl-3 pr-4 font-medium">Última actividad</th>
@@ -46,7 +46,7 @@ export default function ChatsOv() {
                     <tr key={c.id} onClick={() => setAbierto(c)} className="cursor-pointer border-t border-[#f5f0e8] text-[13px] hover:bg-slate-50/70">
                       <td className="max-w-[320px] py-2 pl-4 pr-2">
                         <span className="flex items-center gap-1.5">{c.sinRespuesta && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" title="Sin respuesta" />}<span className="truncate text-slate-800">{c.primera || '—'}</span></span>
-                        {c.solicitudCodigo && <span className="block text-[11px] text-slate-400">Solicitud {c.solicitudCodigo}</span>}
+                        {c.solicitudCodigo && <span className="block text-xs text-slate-400">Solicitud {c.solicitudCodigo}</span>}
                       </td>
                       <td className="px-3 py-2 tabular-nums text-slate-600">{c.mensajes}</td>
                       <td className="px-3 py-2 text-slate-600">{c.contacto || '—'}</td>
@@ -66,7 +66,7 @@ export default function ChatsOv() {
               <div key={i} className={`flex ${m.rol === 'bot' ? 'justify-start' : 'justify-end'}`}>
                 <div className={`max-w-[85%] rounded-xl px-3 py-2 text-[13px] ${m.rol === 'bot' ? (m.sinRespuesta ? 'bg-amber-50 text-amber-900' : 'bg-slate-100 text-slate-800') : 'bg-slate-900 text-white'}`}>
                   <p className="whitespace-pre-wrap">{m.texto}</p>
-                  <p className={`mt-0.5 text-[10px] ${m.rol === 'bot' ? 'text-slate-400' : 'text-white/60'}`}>{fechaHora(m.createdAt)}{m.intencion ? ` · ${m.intencion}` : ''}</p>
+                  <p className={`mt-0.5 text-xs ${m.rol === 'bot' ? 'text-slate-400' : 'text-white/60'}`}>{fechaHora(m.createdAt)}{m.intencion ? ` · ${m.intencion}` : ''}</p>
                 </div>
               </div>
             ))}

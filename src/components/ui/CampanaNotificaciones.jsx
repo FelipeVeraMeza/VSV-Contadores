@@ -240,37 +240,37 @@ const CampanaNotificaciones = () => {
                 onClick={() => setAbierta(v => !v)}
                 aria-label={pendientes ? `${pendientes} avisos sin leer` : 'Avisos'}
                 title={pendientes ? `${pendientes} sin leer` : 'Sin avisos nuevos'}
-                className="relative text-slate-400 hover:text-slate-700 transition-colors p-1"
+                className="flex h-11 w-10 md:h-10 items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"
             >
-                <Bell size={20} />
+                <span className="relative"><Bell size={20} />
                 {pendientes > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center tabular-nums">
+                    <span className="absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-xs font-semibold flex items-center justify-center tabular-nums">
                         {/* Antes cortaba en «9+», y con 289 sin leer ese número
                             no distingue nada: 10 y 289 se veían igual. Hasta 99
                             va el número real; más arriba, «99+», que ya es una
                             señal de que hay que ponerse al día, no un dato. */}
                         {pendientes > 99 ? '99+' : pendientes}
                     </span>
-                )}
+                )}</span>
             </button>
 
             {abierta && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white border border-[#efe8dd] rounded-2xl shadow-2xl z-50 overflow-hidden">
+                <div className="fixed inset-x-3 top-[calc(3.75rem+var(--sa-arriba))] md:absolute md:inset-x-auto md:right-0 md:top-auto md:mt-2 md:w-80 bg-white border border-[#efe8dd] rounded-2xl shadow-2xl z-50 overflow-hidden">
                     <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#efe8dd]">
-                        <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">
+                        <span className="text-xs font-semibold text-slate-600">
                             Avisos {pendientes > 0 && <span className="text-red-600">({pendientes})</span>}
                         </span>
                         {pendientes > 0 && (
                             <button onClick={marcarTodas} disabled={cargando}
-                                className="text-[9px] font-black uppercase tracking-widest text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
+                                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-1">
                                 {cargando ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Marcar leídos
                             </button>
                         )}
                     </div>
 
-                    <div className="max-h-96 overflow-y-auto">
+                    <div className="max-h-[min(28rem,65dvh)] overflow-y-auto overscroll-contain">
                         {avisos.length === 0 ? (
-                            <p className="text-[11px] text-slate-400 italic text-center py-8">
+                            <p className="text-xs text-slate-400 italic text-center py-8">
                                 No tienes avisos.
                             </p>
                         ) : avisos.map(a => (
@@ -278,13 +278,13 @@ const CampanaNotificaciones = () => {
                                 className={`w-full text-left px-4 py-2.5 border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50 transition-colors flex gap-2.5 ${a.leida ? '' : 'bg-emerald-500/5'}`}>
                                 <span className="text-sm shrink-0 mt-0.5">{ICONO[a.tipo] || '•'}</span>
                                 <span className="min-w-0 flex-1">
-                                    <span className={`block text-[11px] leading-snug ${a.leida ? 'text-slate-600' : 'text-slate-900 font-bold'}`}>
+                                    <span className={`block text-xs leading-snug ${a.leida ? 'text-slate-600' : 'text-slate-900 font-bold'}`}>
                                         {a.titulo}
                                     </span>
                                     {a.descripcion && (
-                                        <span className="block text-[10px] text-slate-400 truncate mt-0.5">{a.descripcion}</span>
+                                        <span className="block text-xs text-slate-400 truncate mt-0.5">{a.descripcion}</span>
                                     )}
-                                    <span className="block text-[9px] text-slate-400 mt-0.5">{haceCuanto(a.fecha)}</span>
+                                    <span className="block text-xs text-slate-400 mt-0.5">{haceCuanto(a.fecha)}</span>
                                 </span>
                                 {!a.leida && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 mt-1.5" />}
                             </button>
@@ -296,7 +296,7 @@ const CampanaNotificaciones = () => {
                             forma, y el contador quedaba clavado. */}
                         {hayMas && (
                             <button onClick={verMas} disabled={trayendoMas}
-                                className="w-full px-4 py-2 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50 transition-colors border-t border-[#f5f0e8] flex items-center justify-center gap-1.5">
+                                className="w-full px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors border-t border-[#f5f0e8] flex items-center justify-center gap-1.5">
                                 {trayendoMas
                                     ? 'Cargando…'
                                     : <>Ver más <span className="text-slate-400 font-medium tabular-nums">
