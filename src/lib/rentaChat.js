@@ -28,6 +28,8 @@ const ETIQUETAS = {
   contabilidadSimplePyme: '¿Llevamos tu contabilidad en Simple Pyme?', fechaInicioActividades: 'Fecha de inicio de actividades',
   tipoContabilidad: 'Tipo de contabilidad', tieneBalance: '¿Tiene balance del año?', regimenTributario: 'Régimen tributario',
   detallePendientes: 'Pendientes, convenios o multas con el SII', cantidadSocios: 'Cantidad de socios',
+  // Datos bancarios para la devolución (21-12-2026, formulario nuevo).
+  banco: 'Banco', tipoCuenta: 'Tipo de cuenta', numeroCuenta: 'Número de cuenta',
   repEsSocio: '¿El representante legal es socio de la empresa?', rutSocio: 'RUT del socio', claveSocio: 'Clave SII del socio',
   retiros: 'Total de retiros del socio en el año', participaOtras: '¿Algún socio participa en otras empresas?',
   otrosIngresos: '¿Los socios tienen otros ingresos? (formulario anterior)', detalleOtrosIngresos: 'Detalle de otros ingresos (formulario anterior)',

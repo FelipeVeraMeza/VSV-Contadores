@@ -40,7 +40,8 @@ const OperacionRenta = () => {
     const anios = aniosTributarios();
     const anio = anioTributarioValido(params.get('anio')) || anioTributarioActual();
     const sub = SUBS[params.get('sub')] ? params.get('sub') : 'dashboard';
-    const estado = ESTADO_RENTA[params.get('estado')] ? params.get('estado') : null;
+    const pedido = params.get('estado');
+    const estado = ESTADO_RENTA[pedido] || pedido === 'falta_cuenta' ? pedido : null;
     const [abierto, setAbierto] = useState(null);
     const [externa, setExterna] = useState(null);
     const grupo = GRUPO_RENTA[params.get('grupo')] ? params.get('grupo') : null;

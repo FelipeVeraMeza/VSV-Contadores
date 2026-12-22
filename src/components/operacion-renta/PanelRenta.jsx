@@ -14,13 +14,14 @@ import {
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { Boton, EtiquetaEstado, PanelLateral, Pildoras, Seccion, clp, fechaCorta, fechaHora, inputCls } from '@/components/declaraciones/comunes';
-import { ESTADO_RENTA, GRUPO_RENTA, TIPO_EVENTO_RENTA, anioDeLaRenta, filaExcelRenta, mensajeRenta } from '@/lib/rentaFormulario';
+import { ESTADO_RENTA, GRUPO_RENTA, TIPO_EVENTO_RENTA, anioDeLaRenta, filaExcelRenta, mensajeCuentaRenta, mensajeRenta } from '@/lib/rentaFormulario';
 import { formatRut } from '@/lib/rut';
 import { numeroParaWhatsapp } from '@/lib/whatsapp';
 import { FRONTEND_URL } from '../../../config.js';
 import {
     agregarNovedadRentaApi, clavesAFichaRentaApi, clavesRentaApi, clienteRentaApi, panelRentaApi, respuestasRentaApi, revisadoRentaApi,
 } from '@/services/rentaService';
+import { CuentaRenta } from './CuentaRenta';
 import { AgregarEmpresa, BotonRecordatorios, EtiquetaServicio, ModalLinksBloque, SeccionServicio, useCuentaServicio } from './ServicioRenta';
 
 // Siempre el link de producción: es el que se le manda al cliente, también
@@ -43,7 +44,8 @@ const copiarSuEnlace = (cliente) => copiarTexto(enlaceDe(cliente), cliente?.link
 const linkWhatsapp = (mensaje, telefono) => `https://wa.me/${numeroParaWhatsapp(telefono || '') || ''}?text=${encodeURIComponent(mensaje)}`;
 const primerCorreo = (c) => String(c || '').split(/[;,\s]+/).find((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) || '';
 const linkCorreo = (mensaje, correo, anio) => `mailto:${primerCorreo(correo)}?subject=${encodeURIComponent(`Operación Renta ${anioDeLaRenta(anio)} · formulario`)}&body=${encodeURIComponent(mensaje)}`;
-const mensajeDe = (anio, cliente) => mensajeRenta({ anio, enlace: enlaceDe(cliente), razonSocial: cliente?.razonSocial });
+// Ya respondió y solo falta la cuenta: se le pide eso, no el formulario entero.
+const mensajeDe = (anio, cliente) => (cliente?.faltaCuenta ? mensajeCuentaRenta : mensajeRenta)({ anio, enlace: enlaceDe(cliente), razonSocial: cliente?.razonSocial });
 
 export const usePanelRenta = (sid, anio) => useQuery({
     queryKey: ['renta-panel', anio], queryFn: () => panelRentaApi(sid, anio), enabled: !!sid,
@@ -206,6 +208,8 @@ export const DashboardRenta = ({ sid, data, anio, onAbrir, onIr, onAbrirExterna 
         .sort((a, b) => String(a.enviadoAt).localeCompare(String(b.enviadoAt)));
     const seguimiento = data.clientes.filter((c) => c.estado === 'abierto')
         .sort((a, b) => String(a.abiertoAt).localeCompare(String(b.abiertoAt)));
+    const sinCuenta = data.clientes.filter((c) => c.faltaCuenta)
+        .sort((a, b) => String(a.enviadoAt).localeCompare(String(b.enviadoAt)));
     const repetidos = data.clientes.filter((c) => c.version > 1).length;
     const N = 6;
 
@@ -260,6 +264,16 @@ export const DashboardRenta = ({ sid, data, anio, onAbrir, onIr, onAbrirExterna 
                             acciones={<BotonIcono titulo="Recordarle por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>} />
                     ))} />
             </div>
+
+            {sinCuenta.length > 0 && (
+                <ListaTrabajo titulo="Respondieron, pero falta la cuenta bancaria" total={sinCuenta.length} vacio=""
+                    onVerTodas={() => onIr('clientes', { estado: 'falta_cuenta' })}
+                    filas={sinCuenta.slice(0, N).map((c) => (
+                        <FilaTrabajo key={c.id} titulo={c.razonSocial} onClick={() => onAbrir(c)}
+                            detalle={`Enviado el ${fechaCorta(c.enviadoAt)}`}
+                            acciones={<BotonIcono titulo="Pedirle la cuenta por WhatsApp" href={linkWhatsapp(mensajeDe(anio, c), c.telefono)}><MessageCircle size={15} /></BotonIcono>} />
+                    ))} />
+            )}
 
             {externas.length > 0 && (
                 <ListaTrabajo titulo="Externas por dar de alta" total={externas.length} vacio="" onVerTodas={() => onIr('externas')}
@@ -318,8 +332,9 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
     const [modalLinks, setModalLinks] = useState(false);
     const q = buscar.trim().toLowerCase();
     const cuenta = (id) => data.clientes.filter((c) => c.estado === id).length;
-    const clientes = data.clientes.filter((c) => (!estado || c.estado === estado) && calza(q, c.razonSocial, c.rut))
+    const clientes = data.clientes.filter((c) => (!estado || (estado === 'falta_cuenta' ? c.faltaCuenta : c.estado === estado)) && calza(q, c.razonSocial, c.rut))
         .sort(ORDEN[orden].fn);
+    const sinCuenta = data.clientes.filter((c) => c.faltaCuenta).length;
     const todosMarcados = clientes.length > 0 && clientes.every((c) => sel.has(c.id));
     const marcarTodos = () => setSel((s) => {
         const n = new Set(s);
@@ -337,6 +352,7 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                 <Pildoras valor={estado || 'todos'} onChange={(id) => onEstado(id === 'todos' ? null : id)} opciones={[
                     { id: 'todos', label: 'Todos', n: data.clientes.length },
                     ...Object.entries(ESTADO_RENTA).map(([id, info]) => ({ id, label: info.label, n: cuenta(id) })),
+                    ...(sinCuenta || estado === 'falta_cuenta' ? [{ id: 'falta_cuenta', label: 'Falta la cuenta', n: sinCuenta }] : []),
                 ]} />
                 <Buscador valor={buscar} onChange={setBuscar} />
                 <select value={orden} onChange={(e) => setOrden(e.target.value)} aria-label="Ordenar por" className={`${inputCls} !w-auto`}>
@@ -386,6 +402,7 @@ export const ClientesRenta = ({ sid, data, anio, estado, onEstado, onAbrir }) =>
                                 <td className="whitespace-nowrap px-4 py-2">
                                     <EtiquetaEstado info={ESTADO_RENTA[c.estado]} />
                                     {c.version > 1 && <span className="ml-2 text-[12px] font-medium text-amber-700">{c.version} envíos</span>}
+                                    {c.faltaCuenta && <span className="mt-0.5 block text-[12px] font-medium text-amber-700">Falta la cuenta bancaria</span>}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-2 text-slate-700">
                                     {c.enviadoAt ? fechaCorta(c.enviadoAt) : <span className="text-slate-400">—</span>}
@@ -562,12 +579,6 @@ const Respuestas = ({ datos: d, empresa }) => {
                 {d.pagaArriendo && <Dato label="RUT del propietario">{formatRut(d.rutPropietario)}</Dato>}
             </>)}
             <Dato label="Gastos no facturados">{clp(d.gastosNoFacturados)}</Dato>
-            {d.datosBancarios && (<>
-                <p className="pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Datos bancarios de la empresa (devolución)</p>
-                <Dato label="Banco">{d.datosBancarios.banco}</Dato>
-                <Dato label="Tipo de cuenta">{d.datosBancarios.tipoCuenta}</Dato>
-                <Dato label="N° de cuenta">{d.datosBancarios.numeroCuenta}</Dato>
-            </>)}
         </>
     );
 };
@@ -609,7 +620,7 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
         });
     };
     // El detalle le crea la clave si le faltaba: su link sirve aunque la lista aún no se refresque.
-    const conLink = { ...cliente, linkCliente: cliente.linkCliente || data?.contrato?.linkCliente || null };
+    const conLink = { ...cliente, faltaCuenta: data ? Boolean(data.formularios[0]) && !data.formularios[0].datos.datosBancarios : cliente.faltaCuenta, linkCliente: cliente.linkCliente || data?.contrato?.linkCliente || null };
     const mensaje = mensajeDe(anio, conLink);
 
     return (
@@ -666,6 +677,10 @@ export const DetalleRenta = ({ sid, cliente, anio, onCerrar }) => {
                             </div>
                         )}
                         <Respuestas datos={f.datos} empresa={data.empresa} />
+                        <CuentaRenta key={f.id} sid={sid} formularioId={f.id} cuenta={f.datos.datosBancarios} editable={esUltimo}
+                            onGuardado={() => Promise.all([
+                                qc.invalidateQueries({ queryKey: ['renta-cliente', cliente.id] }), qc.invalidateQueries({ queryKey: ['renta-panel'] }),
+                            ])} />
                     </Seccion>
                 )}
                 {data && (

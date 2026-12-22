@@ -16,7 +16,7 @@ import { empresaPermitida, empresasVisibles } from '../utils/scope.js';
 import { organizacionDelSistema } from '../utils/credencialesFacturacion.js';
 import { registrar } from '../utils/bitacora.js';
 import {
-    anioTributarioActual, anioTributarioValido, aniosTributarios, estadoRenta, taparCorreo, taparRut, validarRenta,
+    anioTributarioActual, anioTributarioValido, aniosTributarios, estadoRenta, taparCorreo, taparRut, validarCuenta, validarRenta,
 } from '../lib/rentaFormulario.js';
 import { correosDe, MARCA_BIENVENIDA, validarExterna } from '../lib/rentaServicio.js';
 import { hoyChile } from '../lib/hoyChile.js';
@@ -137,8 +137,10 @@ export const buscarEmpresaRenta = async (req, res) => {
         const { anio } = acceso;
         const anios = aniosPagados(acceso);
         const { rows: enviados } = await pool.query(
-            `SELECT anio_tributario, max(created_at) AS enviado_at FROM renta_formulario
-              WHERE empresa_id = $1 AND anio_tributario = ANY($2::int[]) GROUP BY anio_tributario`, [e.id, [anio, ...anios]]);
+            `SELECT DISTINCT ON (anio_tributario) anio_tributario, created_at AS enviado_at,
+                    datos->'datosBancarios' IS NULL AS sin_cuenta
+               FROM renta_formulario
+              WHERE empresa_id = $1 AND anio_tributario = ANY($2::int[]) ORDER BY anio_tributario, version DESC`, [e.id, [anio, ...anios]]);
         const envios = Object.fromEntries(enviados.map((r) => [r.anio_tributario, r.enviado_at]));
         // Buscar el RUT ya NO anota «lo abrió» (09-12-2026): lo hace cualquiera
         // que tenga el RUT, también el equipo probando. Eso lo anota /abrio, cuando
@@ -152,6 +154,8 @@ export const buscarEmpresaRenta = async (req, res) => {
             correo: taparCorreo(e.email_corporativo),
             rutRepresentante: taparRut(decrypt(e.rut_rep_encrypted)),
             enviadoAt: envios[anio] || null,
+            // 21-12-2026: los años ya enviados a los que solo les falta la cuenta bancaria.
+            faltaCuenta: enviados.filter((r) => r.sin_cuenta).map((r) => r.anio_tributario),
             // Entró con su clave: para corregir no se le pide el código del correo.
             conClave: acceso.estado === 'ok',
         });
@@ -316,6 +320,13 @@ export const enviarFormularioRenta = async (req, res) => {
                 await c.query('ROLLBACK');
                 return res.status(409).json({ success: false, yaEnviado: true, message: 'Este formulario ya fue enviado.' });
             }
+            // Corrigió desde la página anterior (sin la pregunta): la cuenta que ya dio no se pierde.
+            if (ultima && !datos.datosBancarios) {
+                const { rows: [antes] } = await c.query(
+                    `SELECT datos->'datosBancarios' AS cuenta FROM renta_formulario
+                      WHERE empresa_id = $1 AND anio_tributario = $2 AND version = $3`, [e.id, anio, ultima]);
+                if (antes?.cuenta) datos.datosBancarios = antes.cuenta;
+            }
             // Corregir reemplaza lo que usa el equipo: ya entró con su clave de acceso.
             await c.query(
                 `INSERT INTO renta_formulario (organizacion_id, empresa_id, anio_tributario, version, datos, claves_encrypted)
@@ -330,6 +341,50 @@ export const enviarFormularioRenta = async (req, res) => {
         return res.status(201).json({ success: true });
     } catch (error) {
         return fallo(res, error, 'No pudimos guardar tus respuestas. Intenta de nuevo.');
+    }
+};
+
+/**
+ * COMPLETAR SOLO LA CUENTA BANCARIA · 21-12-2026. Ya envió el formulario antes
+ * de que la preguntáramos: la agrega al mismo envío, sin tocar sus respuestas,
+ * sus claves ni la revisión. Si ya hay una, no se cambia por acá: se corrige.
+ */
+export const completarCuentaRenta = async (req, res) => {
+    try {
+        const e = await empresaDelRut(req.body?.rut);
+        if (!e) return res.status(404).json({ success: false, message: NO_ESTA });
+        const acceso = await accesoDe(e, req);
+        if (!entra(acceso)) return sinAcceso(res, acceso);
+        const anio = anioPedido(acceso, req.body?.anio);
+        if (!anio) return res.status(403).json({ success: false, message: NO_PAGADO });
+        const { errores, datosBancarios } = validarCuenta(req.body?.cuenta);
+        if (Object.keys(errores).length) {
+            return res.status(400).json({ success: false, message: 'Faltan datos por completar.', errores });
+        }
+        const c = await pool.connect();
+        try {
+            await c.query('BEGIN');
+            // El mismo candado del envío: una corrección a la vez no se cruza.
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`renta:${e.id}:${anio}`]);
+            const { rows: [f] } = await c.query(
+                `SELECT id, datos->'datosBancarios' IS NULL AS sin_cuenta FROM renta_formulario
+                  WHERE empresa_id = $1 AND anio_tributario = $2 ORDER BY version DESC LIMIT 1 FOR UPDATE`, [e.id, anio]);
+            if (!f || !f.sin_cuenta) {
+                await c.query('ROLLBACK');
+                return res.status(409).json({ success: false, ...(f ? { yaTiene: true } : {}), message: f
+                    ? 'Ya tenemos la cuenta de tu empresa. Si cambió, usa «Corregir y enviar de nuevo».'
+                    : 'Primero completa y envía el formulario.' });
+            }
+            await c.query(`UPDATE renta_formulario SET datos = datos || jsonb_build_object('datosBancarios', $2::jsonb) WHERE id = $1`, [f.id, JSON.stringify(datosBancarios)]);
+            await anotar(c, { organizacionId: e.organizacion_id, empresaId: e.id, anio, tipo: 'novedad', texto: 'El cliente agregó la cuenta bancaria de la empresa' });
+            await c.query('COMMIT');
+        } catch (error) {
+            await c.query('ROLLBACK').catch(() => {});
+            throw error;
+        } finally { c.release(); }
+        return res.json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No pudimos guardar la cuenta. Intenta de nuevo.');
     }
 };
 
@@ -563,6 +618,44 @@ export const marcarRevisadoRenta = async (req, res) => {
         return res.json({ success: true });
     } catch (error) {
         return fallo(res, error, 'No se pudo guardar la revisión.');
+    }
+};
+
+/**
+ * El equipo anota (o corrige) la cuenta bancaria que el cliente dijo por otro
+ * lado. Solo en el último envío. En el historial va el banco y el final del
+ * número, nunca el número entero.
+ */
+export const cuentaDelEquipoRenta = async (req, res) => {
+    try {
+        const f = await formularioPermitido(req);
+        if (!f) return res.status(404).json({ success: false, message: 'Ese formulario no existe.' });
+        const { errores, datosBancarios } = validarCuenta(req.body);
+        if (Object.keys(errores).length) {
+            return res.status(400).json({ success: false, message: Object.values(errores).join(' '), errores });
+        }
+        const { rowCount } = await pool.query(
+            `UPDATE renta_formulario f SET datos = f.datos || jsonb_build_object('datosBancarios', $2::jsonb)
+              WHERE f.id = $1 AND NOT EXISTS (
+                SELECT 1 FROM renta_formulario x
+                 WHERE x.anio_tributario = f.anio_tributario AND x.version > f.version
+                   AND ( x.empresa_id = f.empresa_id
+                      OR (f.empresa_id IS NULL AND x.empresa_id IS NULL AND x.rut_hash = f.rut_hash
+                          AND x.organizacion_id IS NOT DISTINCT FROM f.organizacion_id)))`,
+            [f.id, JSON.stringify(datosBancarios)]);
+        if (!rowCount) return res.status(409).json({ success: false, message: 'El cliente mandó un envío más nuevo. Ábrelo de nuevo y anótala ahí.' });
+        const texto = `${f.datos?.datosBancarios ? 'Cambió' : 'Anotó'} la cuenta bancaria de la empresa (${datosBancarios.banco}, termina en ${datosBancarios.numeroCuenta.slice(-4)})`;
+        // Una externa sin ficha no tiene historial todavía (renta_evento exige empresa).
+        if (f.empresa_id) await anotar(pool, {
+            organizacionId: f.organizacion_id, empresaId: f.empresa_id, anio: f.anio_tributario, tipo: 'novedad', texto, usuario: req.user,
+        });
+        await registrar(req, {
+            modulo: 'renta', accion: 'cuenta_bancaria', entidad: f.empresa_id ? 'empresa' : 'renta_formulario', entidadId: f.empresa_id || f.id,
+            descripcion: `${texto} · renta ${f.anio_tributario - 1}`,
+        });
+        return res.json({ success: true });
+    } catch (error) {
+        return fallo(res, error, 'No se pudo guardar la cuenta.');
     }
 };
 

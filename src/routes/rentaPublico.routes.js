@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
-  buscarEmpresaRenta, enviarFormularioExterna, pedirClaveRenta, enviarFormularioRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
+  buscarEmpresaRenta, enviarFormularioExterna, pedirClaveRenta, enviarFormularioRenta, completarCuentaRenta, marcarAperturaRenta, pedirCodigoRenta, verificarCodigoRenta,
 } from '../controllers/rentaFormulario.controllers.js';
 import { chatRenta } from '../controllers/rentaChat.controllers.js';
 
@@ -22,6 +22,8 @@ const router = Router();
 router.post('/empresa', limite(15), buscarEmpresaRenta);
 router.post('/abrio', limite(30), marcarAperturaRenta);
 router.post('/enviar', limite(20), enviarFormularioRenta);
+// Ya respondió y solo le falta la cuenta bancaria (21-12-2026).
+router.post('/cuenta', limite(20), completarCuentaRenta);
 // Un RUT que no está en el CRM (externa): el mismo link, el formulario largo.
 router.post('/enviar-externa', limite(10), enviarFormularioExterna);
 router.post('/codigo', limite(10), pedirCodigoRenta);

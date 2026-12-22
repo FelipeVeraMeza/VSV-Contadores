@@ -21,6 +21,18 @@ export const BANCOS = [
   'Falabella', 'Ripley', 'Internacional', 'Consorcio', 'Coopeuch', 'Tenpo', 'Mercado Pago', 'Otro',
 ];
 export const TIPOS_CUENTA = ['Cuenta corriente', 'Cuenta vista / CuentaRUT', 'Cuenta de ahorro'];
+/** La cuenta sola: la usan el formulario entero, el cliente que solo debe la cuenta y el equipo. */
+export const validarCuenta = (f) => {
+  const x = f && typeof f === 'object' ? f : {};
+  const errores = {};
+  const banco = BANCOS.includes(x.banco) ? x.banco : null;
+  if (!banco) errores.banco = 'Elige el banco.';
+  const tipoCuenta = TIPOS_CUENTA.includes(x.tipoCuenta) ? x.tipoCuenta : null;
+  if (!tipoCuenta) errores.tipoCuenta = 'Elige el tipo de cuenta.';
+  const numeroCuenta = String(x.numeroCuenta ?? '').replace(/[\s.\-]/g, '');
+  if (!/^\d{4,20}$/.test(numeroCuenta)) errores.numeroCuenta = 'Escribe el número de cuenta (solo números).';
+  return { errores, datosBancarios: { banco, tipoCuenta, numeroCuenta: numeroCuenta || null } };
+};
 const pesosCL = (n) => `$${Number(n || 0).toLocaleString('es-CL')}`;
 /** El texto para el Excel y el equipo: «Socio 2 (12345678-5): Sueldo $9.600.000, Arriendos $2.400.000». */
 export const detalleIngresos = (socios = []) => socios
@@ -214,13 +226,9 @@ export const validarRenta = (entrada = {}, ficha = {}) => {
   // de la página anterior (sin la pregunta) se acepta como antes, sin el dato.
   let datosBancarios = null;
   if ('banco' in f || 'tipoCuenta' in f || 'numeroCuenta' in f) {
-    const banco = BANCOS.includes(f.banco) ? f.banco : null;
-    if (!banco) e.banco = 'Elige el banco.';
-    const tipoCuenta = TIPOS_CUENTA.includes(f.tipoCuenta) ? f.tipoCuenta : null;
-    if (!tipoCuenta) e.tipoCuenta = 'Elige el tipo de cuenta.';
-    const numeroCuenta = texto(f.numeroCuenta, 30).replace(/[\s.\-]/g, '');
-    if (!/^\d{4,20}$/.test(numeroCuenta)) e.numeroCuenta = 'Escribe el número de cuenta (solo números).';
-    datosBancarios = { banco, tipoCuenta, numeroCuenta: numeroCuenta || null };
+    const cuenta = validarCuenta(f);
+    Object.assign(e, cuenta.errores);
+    ({ datosBancarios } = cuenta);
   }
 
   const claves = { ...clavesSocios };
@@ -287,6 +295,16 @@ export const mensajeRenta = ({ anio, enlace, razonSocial = null }) => [
   // 16-12-2026: un cliente sin clave en el link no entra; que sepa cuál es.
   ...(/[?&]clave=/.test(String(enlace)) ? [] : ['Si ya contrataste tu renta con nosotros, te pedirá la clave de acceso que te llegó por correo. Si no la encuentras, respóndenos por aquí y te la mandamos.']),
   'Toma unos 5 minutos. Si tienes dudas, respóndenos por aquí.',
+  'Equipo Simple Pyme',
+].join('\n\n');
+
+/** A quien ya respondió y solo le falta la cuenta (21-12-2026): no se le pide llenar todo de nuevo. */
+export const mensajeCuentaRenta = ({ anio, enlace, razonSocial = null }) => [
+  'Hola, ¿cómo estás?',
+  `Ya recibimos tus respuestas de la Operación Renta ${anio - 1}${razonSocial ? ` de ${razonSocial}` : ''}. Solo nos falta la cuenta bancaria de la empresa, donde el SII deposita la devolución si corresponde.`,
+  'Entra a este link y completa el banco, el tipo y el número de cuenta. No tienes que llenar el formulario de nuevo:',
+  enlace,
+  'La cuenta tiene que estar a nombre de la empresa. Si tienes dudas, respóndenos por aquí.',
   'Equipo Simple Pyme',
 ].join('\n\n');
 

@@ -1193,6 +1193,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
             e.email_corporativo AS correo, COALESCE(NULLIF(e.whatsapp, ''), e.telefono_corporativo) AS telefono,
             e.contrato_renta, ${SQL_CLIENTE_MENSUAL} AS cliente_mensual,
             f.version, f.created_at AS enviado_at, f.revisado_at, f.revisado_por,
+            (f.version IS NOT NULL AND f.sin_cuenta) AS falta_cuenta,
             COALESCE(a.n, 0)::int AS aperturas, a.primera AS abierto_at,
             h.tipo AS ultimo_tipo, h.texto AS ultimo_texto, h.created_at AS ultimo_at,
             rc.id AS contrato_id, rc.estado AS contrato_estado, rc.via, rc.precio_neto, rc.precio_base, rc.link_enviado_at, rc.pagado_at, rc.contratada_at,
@@ -1210,7 +1211,7 @@ export async function filasPanel({ organizacionId, anio, visibles }) {
              WHERE x.empresa_id = e.id AND x.anio_tributario < $2 AND x.precio_neto IS NOT NULL
              ORDER BY x.anio_tributario DESC LIMIT 1) ant ON true
        LEFT JOIN LATERAL (
-            SELECT version, created_at, revisado_at, revisado_por FROM renta_formulario
+            SELECT version, created_at, revisado_at, revisado_por, datos->'datosBancarios' IS NULL AS sin_cuenta FROM renta_formulario
              WHERE empresa_id = e.id AND anio_tributario = $2 ORDER BY version DESC LIMIT 1) f ON true
        LEFT JOIN LATERAL (
             SELECT count(*) AS n, min(created_at) AS primera FROM renta_evento

@@ -27,6 +27,8 @@ export const respuestasExternasApi = (sid, anio) => leer(fetchWithAuth(`/renta/e
 export const clienteRentaApi = (sid, empresaId, anio) => leer(fetchWithAuth(`/renta/clientes/${empresaId}?anio=${anio}`, sid));
 export const agregarNovedadRentaApi = (sid, empresaId, data) => leer(fetchWithAuth(`/renta/clientes/${empresaId}/novedades`, sid, { method: 'POST', body: data }));
 export const revisadoRentaApi = (sid, id, revisado) => leer(fetchWithAuth(`/renta/formularios/${id}/revisado`, sid, { method: 'POST', body: { revisado } }));
+// La cuenta bancaria que el cliente dijo por otro lado (21-12-2026).
+export const cuentaRentaApi = (sid, id, data) => post(`/renta/formularios/${id}/cuenta`, sid, data);
 export const clavesRentaApi = (sid, id) => leer(fetchWithAuth(`/renta/formularios/${id}/claves`, sid, { method: 'POST' }));
 export const clavesAFichaRentaApi = (sid, id) => leer(fetchWithAuth(`/renta/formularios/${id}/claves/a-ficha`, sid, { method: 'POST' }));
 

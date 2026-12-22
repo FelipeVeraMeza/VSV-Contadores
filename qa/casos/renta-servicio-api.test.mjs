@@ -1067,6 +1067,73 @@ describe('La clave de acceso al formulario', () => {
     assert.equal((await pg.sql(`SELECT max(version)::int v FROM renta_formulario WHERE empresa_id = $1`, [ids.transf]))[0].v, 2);
   });
 
+  // LA CUENTA BANCARIA · 21-12-2026: los que enviaron antes de la pregunta la
+  // agregan sin llenar todo de nuevo; el equipo también la puede anotar.
+  const cuenta = { banco: 'BancoEstado', tipoCuenta: 'Cuenta corriente', numeroCuenta: '12.345.678' };
+  const enBase = async () => (await pg.sql(`SELECT * FROM renta_formulario WHERE empresa_id = $1 ORDER BY version DESC`, [ids.transf]))[0];
+  const enPanel = async () => (await S.filasPanel({ organizacionId: ORG, anio, visibles: null })).find((x) => x.id === ids.transf);
+  const mandar = (body) => llamar(FC.completarCuentaRenta, { body: { rut: '76171717-0', clave, cuenta, ...body }, usuario: null });
+
+  test('cuenta: el panel y el formulario dicen que falta', async () => {
+    assert.equal((await enPanel()).falta_cuenta, true);
+    const r = await llamar(FC.buscarEmpresaRenta, { body: { rut: '76171717-0', clave }, usuario: null });
+    assert.deepEqual(r.body.faltaCuenta, [anio]);
+  });
+
+  test('cuenta: sin clave, con datos malos o de un año no pagado no se guarda', async () => {
+    assert.equal((await mandar({ clave: undefined })).statusCode, 403);
+    assert.equal((await mandar({ anio: anio - 3 })).statusCode, 403);
+    const mala = await mandar({ cuenta: { ...cuenta, numeroCuenta: 'abc' } });
+    assert.equal(mala.statusCode, 400);
+    assert.deepEqual(Object.keys(mala.body.errores), ['numeroCuenta']);
+    assert.equal((await enBase()).datos.datosBancarios, undefined);
+  });
+
+  test('cuenta: el cliente la agrega a su envío y lo demás queda igual', async () => {
+    const [marca] = await pg.sql(`UPDATE renta_formulario SET claves_encrypted = 'qa', revisado_at = now() WHERE id = $1 RETURNING *`, [(await enBase()).id]);
+    assert.equal((await mandar({})).statusCode, 200);
+    const f = await enBase();
+    const { datosBancarios, ...resto } = f.datos;
+    assert.deepEqual(datosBancarios, { ...cuenta, numeroCuenta: '12345678' });
+    assert.deepEqual(resto, marca.datos);
+    assert.equal(f.version, marca.version);
+    assert.equal(f.claves_encrypted, 'qa');
+    assert.ok(f.revisado_at);
+    assert.equal((await enPanel()).falta_cuenta, false);
+    assert.ok((await eventos(ids.transf)).some((e) => e.texto === 'El cliente agregó la cuenta bancaria de la empresa'));
+    await pg.sql(`UPDATE renta_formulario SET claves_encrypted = NULL WHERE id = $1`, [f.id]);
+  });
+
+  test('cuenta: si ya hay una, por ahí no se reemplaza', async () => {
+    const r = await mandar({ cuenta: { ...cuenta, numeroCuenta: '99999999' } });
+    assert.equal(r.statusCode, 409);
+    assert.equal(r.body.yaTiene, true);
+    assert.equal((await enBase()).datos.datosBancarios.numeroCuenta, '12345678');
+  });
+
+  test('cuenta: corregir desde la página anterior no la borra', async () => {
+    const r = await llamar(FC.enviarFormularioRenta, { body: { rut: '76171717-0', clave, corregir: true, respuestas }, usuario: null });
+    assert.equal(r.statusCode, 201);
+    const f = await enBase();
+    assert.equal(f.version, 3);
+    assert.equal(f.datos.datosBancarios.numeroCuenta, '12345678');
+  });
+
+  test('cuenta: el equipo la cambia en el último envío, sin el número entero en el historial', async () => {
+    const f = await enBase();
+    const ok = await llamar(FC.cuentaDelEquipoRenta, { params: { id: f.id }, body: { ...cuenta, banco: 'Santander', numeroCuenta: '555566667777' } });
+    assert.equal(ok.statusCode, 200);
+    assert.equal((await enBase()).datos.datosBancarios.banco, 'Santander');
+    const textos = (await eventos(ids.transf)).map((e) => e.texto || '');
+    assert.ok(textos.some((t) => /Cambió la cuenta bancaria.*Santander, termina en 7777/.test(t)));
+    assert.ok(!textos.some((t) => t.includes('555566667777')));
+    const [viejo] = await pg.sql(`SELECT id FROM renta_formulario WHERE empresa_id = $1 AND version = 1`, [ids.transf]);
+    assert.equal((await llamar(FC.cuentaDelEquipoRenta, { params: { id: viejo.id }, body: cuenta })).statusCode, 409);
+    assert.equal((await llamar(FC.cuentaDelEquipoRenta, { params: { id: f.id }, body: {} })).statusCode, 400);
+    const otra = await llamar(FC.cuentaDelEquipoRenta, { params: { id: f.id }, body: cuenta, usuario: { ...user, organizacionId: OTRA_ORG } });
+    assert.equal(otra.statusCode, 404);
+  });
+
   // 16-12-2026: entraron al formulario de un cliente con solo su RUT (público).
   // Una empresa sin ninguna renta con clave se abría «como antes». Ya no.
   test('sin clave no entra NADIE: tampoco una empresa sin renta con clave (ni contrato)', async () => {

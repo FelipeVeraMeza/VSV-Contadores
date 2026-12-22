@@ -17,7 +17,7 @@ import { API_BASE_URL } from '../../../config.js';
 import ChatRenta from './ChatRenta';
 import { cleanRut, formatRut, validateRut } from '@/lib/rut';
 import {
-  BANCOS, MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_CUENTA, TIPOS_INGRESO, ayudaRenta, leerMonto, validarRenta,
+  BANCOS, MAX_ARRIENDOS, MAX_INGRESOS, MAX_SOCIOS, TIPOS_CUENTA, TIPOS_INGRESO, ayudaRenta, leerMonto, validarCuenta, validarRenta,
 } from '@/lib/rentaFormulario';
 import { REGIMENES, TIPOS_CONTABILIDAD, claveLegible, leerClaveAcceso, validarExterna } from '@/lib/rentaServicio';
 
@@ -69,6 +69,7 @@ const paraOtroAnio = (f) => ({
   socios: (f.socios || []).map((s) => ({ rut: s.rut || '' })),
   razonSocial: f.razonSocial, contabilidadSimplePyme: f.contabilidadSimplePyme, fechaInicioActividades: f.fechaInicioActividades,
   tipoContabilidad: f.tipoContabilidad, regimenTributario: f.regimenTributario,
+  banco: f.banco, tipoCuenta: f.tipoCuenta, numeroCuenta: f.numeroCuenta,
 });
 
 const llamar = async (ruta, cuerpo) => {
@@ -83,7 +84,7 @@ const llamar = async (ruta, cuerpo) => {
     throw Object.assign(new Error(d.message || 'Algo falló. Intenta de nuevo.'), {
       yaEnviado: d.yaEnviado, errores: d.errores, externa: d.externa, anio: d.anio, enviadoAt: d.enviadoAt, esCliente: d.esCliente,
       codigoInvalido: d.codigoInvalido, pideClave: d.pideClave, claveInvalida: d.claveInvalida,
-      anios: d.anios, envios: d.envios, otroAnio: d.otroAnio,
+      yaTiene: d.yaTiene, anios: d.anios, envios: d.envios, otroAnio: d.otroAnio,
     });
   }
   return d;
@@ -148,6 +149,49 @@ const Conocido = ({ label, valor, abierto, onCambiar, onDejar, children }) => (a
       className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50">Cambiar</button>
   </div>
 ));
+
+// SOLO FALTA LA CUENTA · 21-12-2026: respondió antes de que la preguntáramos.
+// Se agrega a lo que ya envió; no llena el formulario de nuevo.
+const CompletarCuenta = ({ onGuardar }) => {
+  const [c, setC] = useState({ banco: '', tipoCuenta: '', numeroCuenta: '' });
+  const [errores, setErrores] = useState({});
+  const [aviso, setAviso] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const poner = (campo) => (e) => {
+    const { value } = e.target;
+    setC((x) => ({ ...x, [campo]: value }));
+    setErrores(({ [campo]: _, ...resto }) => resto);
+  };
+  const guardar = async (ev) => {
+    ev.preventDefault();
+    const r = validarCuenta(c);
+    if (Object.keys(r.errores).length) { setErrores(r.errores); return; }
+    setAviso(''); setOcupado(true);
+    try { await onGuardar(r.datosBancarios); } catch (e) {
+      if (e.errores) setErrores(e.errores); else setAviso(e.message);
+      setOcupado(false);
+    }
+  };
+  const lista = (campo, label, opciones) => (
+    <Campo id={campo} label={label} error={errores[campo]}>
+      <select id={campo} value={c[campo]} onChange={poner(campo)} className={CAMPO}>
+        <option value="">Elige una opción</option>
+        {opciones.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </Campo>
+  );
+  return (
+    <form onSubmit={guardar} noValidate className="space-y-4">
+      {lista('banco', 'Banco', BANCOS)}
+      {lista('tipoCuenta', 'Tipo de cuenta', TIPOS_CUENTA)}
+      <Campo id="numeroCuenta" label="Número de cuenta" error={errores.numeroCuenta}>
+        <input id="numeroCuenta" value={c.numeroCuenta} onChange={poner('numeroCuenta')} inputMode="numeric" autoComplete="off" placeholder="12345678" maxLength={30} className={CAMPO} />
+      </Campo>
+      {aviso && <p className="text-[14px] text-red-600" role="alert">{aviso}</p>}
+      <button type="submit" disabled={ocupado} className={BOTON}>{ocupado && <Loader2 size={17} className="animate-spin" />} Guardar la cuenta</button>
+    </form>
+  );
+};
 
 // LOS AÑOS QUE DECLARA · 16-12-2026: lista desplegable, uno o varios. Cada año
 // marcado se llena y se envía aparte. Los no pagados (clientes del CRM) no se marcan.
@@ -341,6 +385,20 @@ export default function FormularioRenta() {
     } finally { setOcupado(false); }
   };
 
+  // Agrega la cuenta al envío que ya hizo. Si ya la teníamos, deja de pedirla.
+  const guardarCuenta = async (cuenta) => {
+    const { anio } = abierta;
+    try {
+      await llamar('/cuenta', { rut, clave: leerClaveAcceso(acceso) || undefined, anio, cuenta });
+      setHecho('Guardamos la cuenta bancaria de tu empresa. ¡Gracias!');
+    } catch (e) {
+      if (e.pideClave) { setEmpresa(null); setPideClave(true); setAviso(e.message); return; }
+      if (!e.yaTiene) throw e;
+      setHecho(e.message);
+    }
+    setEmpresa((x) => ({ ...x, faltaCuenta: (x.faltaCuenta || []).filter((a) => a !== anio) }));
+  };
+
   const mostrarErrores = (e) => {
     setErrores(e);
     setAviso(FALTAN);
@@ -361,6 +419,8 @@ export default function FormularioRenta() {
         anio: abierta.anio,
       });
       borrarBorrador(rut, abierta.anio);
+      // Lo que acaba de enviar ya trae la cuenta.
+      setAbierta((x) => ({ ...x, faltaCuenta: (x.faltaCuenta || []).filter((n) => n !== abierta.anio) }));
       const envios = { ...abierta.envios, [abierta.anio]: new Date().toISOString() };
       const siguiente = seleccion.find((a) => !envios[a]);
       if (siguiente) {
@@ -463,6 +523,7 @@ export default function FormularioRenta() {
 
   const anioComercial = abierta?.anio ? abierta.anio - 1 : null;
   const enviadoAt = empresa?.enviadoAt || externa?.enviadoAt || null;
+  const faltaCuenta = Boolean(empresa?.faltaCuenta?.includes(empresa.anio));
   const opciones = (campo, label, lista) => (
     <Campo id={campo} label={label} error={errores[campo]}>
       <select id={campo} value={f[campo]} onChange={(e) => poner(campo, e.target.value)} className={CAMPO}>
@@ -585,9 +646,13 @@ export default function FormularioRenta() {
         {abierta?.anio && enviadoAt && !corregir && !listo && (
           <div className={`space-y-4 ${TARJETA}`}>
             <div>
-              <h2 className="text-[17px] font-semibold">Este formulario ya fue enviado</h2>
-              <p className="mt-1 text-[15px] text-slate-600">Lo recibimos el {fecha(enviadoAt)}. No necesitas hacer nada más.</p>
+              <h2 className="text-[17px] font-semibold">{faltaCuenta ? 'Solo nos falta la cuenta bancaria' : 'Este formulario ya fue enviado'}</h2>
+              <p className="mt-1 text-[15px] text-slate-600">
+                {faltaCuenta ? <>Recibimos tus respuestas el {fecha(enviadoAt)}. Agrega la cuenta <strong>de la empresa</strong> (a su nombre y con su RUT): si tu renta tiene devolución de impuestos, la plata se deposita ahí.</>
+                  : <>Lo recibimos el {fecha(enviadoAt)}. No necesitas hacer nada más.</>}
+              </p>
             </div>
+            {faltaCuenta && <CompletarCuenta key={abierta.anio} onGuardar={guardarCuenta} />}
             {empresa?.conClave ? (
               // Entró con su clave de acceso: corrige directo, sin código.
               <button type="button" onClick={() => setCorregir(true)} className={`${ENLACE} inline-flex items-center gap-1.5`}>Corregir y enviar de nuevo</button>
@@ -772,9 +837,9 @@ export default function FormularioRenta() {
               {monto('gastosNoFacturados', 'Gastos sin factura', 'Gastos de la empresa que pagaste sin recibir factura. Si no hubo, pon 0.')}
             </Seccion>
 
-            <Seccion titulo="Datos bancarios para transferencia">
+            <Seccion titulo="Cuenta de la empresa para la devolución de impuestos">
               <p className="text-[14px] leading-relaxed text-slate-600">
-                La cuenta bancaria <strong>de la empresa</strong> (a nombre de la empresa, con su RUT). Si tu renta tiene devolución de impuestos, la plata se deposita en esta cuenta.
+                Si tu renta tiene devolución de impuestos, la plata se transfiere a esta cuenta. Tiene que ser <strong>de la empresa</strong> (a su nombre y con su RUT), no la personal de un socio.
               </p>
               {opciones('banco', 'Banco', BANCOS)}
               {opciones('tipoCuenta', 'Tipo de cuenta', TIPOS_CUENTA)}

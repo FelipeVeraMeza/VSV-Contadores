@@ -213,6 +213,20 @@ describe('Datos bancarios para transferencia', async () => {
     assert.deepEqual(datos.datosBancarios, { banco: 'BancoEstado', tipoCuenta: 'Cuenta vista / CuentaRUT', numeroCuenta: '12345678' });
     assert.ok(L.BANCOS.includes('BancoEstado') && L.TIPOS_CUENTA.length === 3);
   });
+  test('la cuenta sola se valida igual que en el formulario entero', () => {
+    assert.deepEqual(L.validarCuenta({ banco: 'BancoEstado', tipoCuenta: 'Cuenta corriente', numeroCuenta: '12.345-6' }),
+      { errores: {}, datosBancarios: { banco: 'BancoEstado', tipoCuenta: 'Cuenta corriente', numeroCuenta: '123456' } });
+    for (const v of [null, 'x', [], {}]) assert.deepEqual(Object.keys(L.validarCuenta(v).errores).sort(), ['banco', 'numeroCuenta', 'tipoCuenta']);
+  });
+  test('una externa también la debe poner', async () => {
+    const { validarExterna } = await import('../../src/lib/rentaServicio.js');
+    const e = validarExterna({ ...BASE, banco: '', tipoCuenta: '', numeroCuenta: '' }, '2026-12-21').errores;
+    assert.ok(e.banco && e.tipoCuenta && e.numeroCuenta);
+  });
+  test('el mensaje a quien solo le falta la cuenta lleva el link y no pide todo de nuevo', () => {
+    const m = L.mensajeCuentaRenta({ anio: 2027, enlace: 'https://x/formulario-renta?rut=1-9&clave=ABCD2345', razonSocial: 'ALFA SPA' });
+    assert.match(m, /Renta 2026 de ALFA SPA/); assert.match(m, /clave=ABCD2345/); assert.match(m, /No tienes que llenar el formulario de nuevo/);
+  });
   test('un envío de la página anterior (sin la pregunta) se acepta como antes', () => {
     const { errores: e, datos } = validarRenta(BASE, FICHA);
     assert.deepEqual(e, {});
