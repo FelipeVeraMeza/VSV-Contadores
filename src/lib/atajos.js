@@ -10,7 +10,7 @@
 // `modulo`: la bandera de user.modulos. `otras`: palabras con que la gente lo busca.
 export const ACCIONES = [
   { id: 'factura',       nombre: 'Emitir factura',         icono: 'factura',    ruta: '/facturacion?sub=emision',               modulo: 'puedeVerFacturacion',    otras: 'dte boleta nota credito exenta facturar' },
-  { id: 'cobranza',      nombre: 'Cobranza',               icono: 'cobranza',   ruta: '/facturacion?sub=cobranza',              modulo: 'puedeVerFacturacion',    otras: 'cobrar cobro del mes pagos deuda envio de facturas marcar pagada' },
+  { id: 'cobranza',      nombre: 'Cobranza',               icono: 'cobranza',   ruta: '/facturacion?sub=cobranza',              modulo: 'puedeVerFacturacion',    otras: 'cobrar cobro del mes pagos deuda envio de facturas marcar pagada facturacion mensual facturar el mes masiva' },
   { id: 'vencidas',      nombre: 'Facturas vencidas',      icono: 'vencidas',   ruta: '/facturacion?sub=cobranza&filtro=VENCIDOS', modulo: 'puedeVerFacturacion', otras: 'morosos atrasados deuda recordatorio' },
   { id: 'pagos',         nombre: 'Aprobar pagos',          icono: 'banco',      ruta: '/bancos#pagos',                          modulo: 'puedeVerFacturacion',    otras: 'flow conciliar conciliacion transferencias banco' },
   { id: 'documentos',    nombre: 'Historial de documentos', icono: 'documento', ruta: '/facturacion?sub=documentos',            modulo: 'puedeVerFacturacion',    otras: 'dte emitidos pdf buscar factura' },

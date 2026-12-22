@@ -102,7 +102,7 @@ export async function aplicarPagosPorLink({ organizacionId, ids = null, origen =
           r.aprobados.push({ id: pago.id, folios, monto: pago.monto })
           await bitacora({
             modulo: 'cobros', accion: 'pago_link_automatico', entidad: 'pago_flow', entidadId: pago.id,
-            descripcion: `Pago por link de Flow aprobado solo: factura${folios.length > 1 ? 's' : ''} ${folios.join(', ')} (${pesos(pago.monto)}).`,
+            descripcion: `Automático · Pago por link de Flow aprobado: factura${folios.length > 1 ? 's' : ''} ${folios.join(', ')} (${pesos(pago.monto)}).`,
             detalle: { orden: pago.orden, origen, aplicado: x.aplicado },
           }).catch(() => {})
         } else if (decision.accion === 'ligar') {
@@ -110,7 +110,7 @@ export async function aplicarPagosPorLink({ organizacionId, ids = null, origen =
           r.ligados.push({ id: pago.id, folios: [x.folio], monto: pago.monto })
           await bitacora({
             modulo: 'cobros', accion: 'pago_link_ligado_solo', entidad: 'pago_flow', entidadId: pago.id,
-            descripcion: `Pago por link de Flow ligado solo a la factura ${x.folio}, que ya figuraba pagada (${pesos(pago.monto)}).`,
+            descripcion: `Automático · Pago por link de Flow ligado a la factura ${x.folio}, que ya figuraba pagada (${pesos(pago.monto)}).`,
             detalle: { orden: pago.orden, origen },
           }).catch(() => {})
         } else {

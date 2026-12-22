@@ -27,8 +27,8 @@ import NotaCreditoDebitoModal from '@/components/facturacion/modals/dte/NotaCred
 // lateral (?sub=...), igual que el CRM.
 const TITULOS = {
   dashboard:  { title: 'Resumen',                 sub: 'El mes de un vistazo: cobranza, facturación y deudores' },
-  emision:    { title: 'Emitir DTE',              sub: 'Emisión de documentos tributarios electrónicos' },
-  documentos: { title: 'Historial de documentos', sub: 'Documentos emitidos y recibidos en el SII' },
+  emision:    { title: 'Emitir DTE',              sub: 'La facturación del mes o un documento suelto' },
+  documentos: { title: 'Historial', sub: 'Documentos emitidos y recibidos en el SII' },
   // 21-12-2026: Cobro del Mes y Envío de facturas son una sola pantalla.
   cobranza:   { title: 'Cobranza',                sub: 'Facturar, enviar y cobrar: el pago y el correo de cada factura' },
 };
@@ -163,7 +163,7 @@ const Facturacion = () => {
             desplaza, quedan dos barras anidadas y la tabla se corta a media fila
             con el pie fuera de la vista. Las otras pestañas sí necesitan scroll
             aquí, porque su contenido crece hacia abajo sin límite. */}
-        <div className={`flex-1 min-h-0 ${activeTab === 'dashboard' ? '' : sinCaja ? 'pt-1' : 'p-3 md:p-4'} ${
+        <div className={`flex-1 min-h-0 ${activeTab === 'dashboard' ? '' : sinCaja ? 'pt-1' : 'p-3'} ${
           activeTab === 'cobranza' || activeTab === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
           <AnimatePresence mode="wait">
             <motion.div

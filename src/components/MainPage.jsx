@@ -162,7 +162,7 @@ function MainPage() {
       { id: 'cobranza',  name: 'Cobranza',               icon: Wallet },
     ] : []),
     { id: 'emision',    name: 'Emitir DTE',              icon: FileText },
-    { id: 'documentos', name: 'Historial de documentos', icon: FileText },
+    { id: 'documentos', name: 'Historial', icon: FileText },
   ];
 
   // Oficina virtual · venta online (20-10-2026). Cuelga del permiso del CRM,
@@ -562,7 +562,7 @@ function MainPage() {
               arrastraba a toda la aplicación con scroll horizontal. Ahora los tres
               grupos pueden encogerse (`min-w-0`) y las separaciones son menores en
               pantallas chicas. */}
-          <header className="no-imprimir relative z-30 w-full flex-shrink-0 border-b border-[#efe8dd] bg-white"
+          <header className="barra-app no-imprimir relative z-30 w-full flex-shrink-0 border-b border-[#efe8dd] bg-white"
             style={{ paddingTop: 'var(--sa-arriba)', paddingLeft: 'var(--sa-izq)', paddingRight: 'var(--sa-der)' }}>
            <div className="mx-auto flex h-14 w-full max-w-[1664px] items-center gap-2 px-3 sm:gap-4 sm:px-5 md:h-[60px] lg:px-8">
             <div className="flex flex-shrink-0 items-center lg:hidden">

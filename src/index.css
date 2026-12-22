@@ -144,7 +144,9 @@
    navegador pero sin sus efectos colaterales (el 100vh y los menús flotantes
    siguen calzando). Solo en pantallas de computador: en el teléfono la letra
    base se queda en 16px para que se pueda leer. */
-@media (min-width: 768px) and (max-width: 1600px), (min-width: 768px) and (max-height: 900px) {
+/* 22-12-2026: también en monitores de 1920. Quedaban fuera por ancho y ahí todo se
+   veía un 14 % más grande que en un notebook: en Cobranza cabían 4 facturas. */
+@media (min-width: 768px) and (max-width: 2200px), (min-width: 768px) and (max-height: 900px) {
   html { font-size: 14px; }
 }
 @media (min-width: 768px) and (max-width: 1366px), (min-width: 768px) and (max-height: 780px) {
@@ -528,3 +530,10 @@ table, .tabular-nums { font-variant-numeric: tabular-nums; }
 
 /* Imprimir: solo el contenido, sin menú ni flotantes. */
 @media print { .no-imprimir { display: none !important; } }
+
+/* LAS LISTAS DE LA BARRA DE ARRIBA, SIEMPRE ENCIMA · 22-12-2026
+   El selector de empresas, los avisos y los conectados se abren dentro de la
+   barra (capa 30). Un buscador de la página con capa 50 se dibujaba ENCIMA de
+   la lista de empresas. Con una lista abierta, la barra sube sobre el contenido
+   y sigue debajo de las ventanas (100). */
+.barra-app:has([aria-expanded="true"]) { z-index: 60; }

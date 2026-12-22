@@ -32,6 +32,7 @@ import { exportarCobrosExcel } from '@/components/facturacion/cobranza/utilsCobr
 // COBRANZA · 21-12-2026: Cobro del Mes y Envío de facturas son UNA pantalla.
 import { useCorreosCobranza } from '@/components/facturacion/cobranza/useCorreosCobranza';
 import ConfirmarEnvio from '@/components/facturacion/cobranza/ConfirmarEnvio';
+import FacturacionMensual from '@/components/facturacion/cobranza/FacturacionMensual';
 import FacturasFueraDeCiclo from '@/components/facturacion/cobranza/FacturasFueraDeCiclo';
 import PlanillaCobranza from '@/components/facturacion/cobranza/PlanillaCobranza';
 import WhatsappCobranza from '@/components/facturacion/cobranza/WhatsappCobranza';
@@ -488,6 +489,8 @@ const mesRelativo = (periodo, delta) => {
 // vencimiento al 05-10 de una factura que no va a existir: parecía trabajo
 // pendiente con el mes ya cerrado.
 const noSeFactura = (c) => c.estado === 'POR_EMITIR' && !(Number(c.montoEsperado) > 0);
+// Pagó y nunca se le hizo la factura (22-12-2026): se perdía entre las pagadas.
+const pagadaSinFactura = (c) => c.estado === 'PAGADA' && !c.sinCobro && !String(c.folio || '').trim();
 
 const estiloEstado = (c) => {
   // Anulada por nota de crédito: no se cobra y no cuenta como mora.
@@ -516,20 +519,18 @@ const Kpi = ({ label, value, sub, acento = 'text-slate-900', onClick, activo, ti
     <Tag
       onClick={onClick}
       title={title}
-      className={`text-left bg-white border rounded-lg px-3 py-2 transition-colors ${
-        activo ? 'border-slate-300 ring-1 ring-slate-200' : 'border-[#efe8dd]'
-      } ${onClick ? 'hover:border-slate-300 cursor-pointer' : ''}`}
+      className={`text-left min-w-0 px-3 py-2 transition-colors ${activo ? 'bg-slate-50' : ''} ${onClick ? 'hover:bg-slate-50 cursor-pointer' : ''}`}
     >
-      <p className="text-xs text-slate-500 truncate">{label}</p>
-      {/* Cifra y detalle en la misma línea: apilados gastaban una fila entera
-          por tarjeta para un dato que se lee de un vistazo. */}
-      <div className="flex items-baseline gap-1.5 flex-wrap">
+      {/* Nombre, cifra y detalle en una línea (22-12-2026): las cuatro tarjetas eran
+          una franja alta para cuatro números. En el teléfono, el nombre va arriba. */}
+      <span className="flex flex-wrap items-baseline gap-x-1.5 min-w-0">
+        <span className="w-full lg:w-auto text-xs text-slate-500 truncate">{label}</span>
         {/* Un cero es ausencia de dato, no un dato: en gris no compite con las
             cifras que sí importan. */}
-        <span className={`text-lg font-semibold leading-tight tabular-nums ${
-          Number(String(value).replace(/\D/g, '')) === 0 ? 'text-slate-300' : acento}`}>{value}</span>
-        {sub && <span className="text-xs text-slate-400 tabular-nums truncate">{sub}</span>}
-      </div>
+        <span className={`text-[15px] font-semibold leading-tight tabular-nums ${
+          Number(String(value).replace(/\D/g, '')) === 0 ? 'text-slate-400' : acento}`}>{value}</span>
+        {sub && <span className="text-xs text-slate-500 tabular-nums truncate">{sub}</span>}
+      </span>
     </Tag>
   );
 };
@@ -582,7 +583,7 @@ const CobrosMensuales = () => {
   // dashboard lleva a la lista ya filtrada en lo que muestra.
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'EN_PLAZO', 'VENCIDOS', 'PENDIENTE_RECIBO', 'PAGADA', 'ANULADA', 'EN_CERO', 'CORREO', 'SIN_COBRO'];
+  const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'EN_PLAZO', 'VENCIDOS', 'PENDIENTE_RECIBO', 'PAGADA', 'ANULADA', 'EN_CERO', 'CORREO', 'SIN_COBRO', 'SIN_FACTURA'];
   const filtroUrl = searchParams.get('filtro');
   const [filtro, setFiltro] = useState(FILTROS_VALIDOS.includes(filtroUrl) ? filtroUrl : 'TODOS');
   useEffect(() => {
@@ -813,7 +814,8 @@ const CobrosMensuales = () => {
     return () => { cancelado = true; clearTimeout(t); };
   }, [folioBuscado, user?.sessionId, cobros]);
 
-  const generar = async () => {
+  // `delMes`: viene de «Preparar»; al terminar se muestra lo que quedó por emitir.
+  const generar = async (delMes = false) => {
     setGenerando(true);
     try {
       const res = await generarCobrosApi(user.sessionId);
@@ -824,7 +826,10 @@ const CobrosMensuales = () => {
         toast({ variant: 'destructive', title: 'No se pudo sincronizar con el CRM', description: d?.message || `Error ${res.status}` });
         return;
       }
-      toast({ title: '✅ Cobros sincronizados con el CRM', description: d?.message || '' });
+      if (delMes) {
+        toast({ title: 'Mes preparado', description: `${d?.generados ?? 0} cobros creados. Revisa la lista y después factura: todavía no se emite nada.` });
+        setFiltro('POR_EMITIR');
+      } else toast({ title: '✅ Cobros sincronizados con el CRM', description: d?.message || '' });
       cargar();
     } catch {
       toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron generar los cobros.' });
@@ -1295,6 +1300,7 @@ const CobrosMensuales = () => {
       if (filtro === 'EN_PLAZO') return enPlazo(c);
       if (filtro === 'CORREO') return correoConProblema(c);
       if (filtro === 'SIN_COBRO') return c.sinCobro === true;
+      if (filtro === 'SIN_FACTURA') return pagadaSinFactura(c);
       return c.estado === filtro;
     });
     // ORDENAR POR COLUMNA (27-10-2026). Sin columna elegida, el orden del
@@ -1457,6 +1463,7 @@ const CobrosMensuales = () => {
       EN_CERO: n(noSeFactura, resumen?.enCero),
       CORREO: mes ? mes.filter(correoConProblema).length + sinCobrosMes.filter(correoConProblema).length : undefined,
       SIN_COBRO: sinCobrosMes.length,
+      SIN_FACTURA: n(pagadaSinFactura, resumen?.pagadasSinFactura),
     };
   }, [cobrosMes, periodo, resumen, sinCobrosMes]);
 
@@ -1474,6 +1481,7 @@ const CobrosMensuales = () => {
       { id: 'PENDIENTE_RECIBO', label: 'Pend. recibo' },
       { id: 'ANULADA', label: 'Anuladas' },
       { id: 'EN_CERO', label: 'No se facturan' },
+      { id: 'SIN_FACTURA', label: 'Sin factura', title: 'Pagaron y todavía no se les hace la factura' },
       { id: 'SIN_COBRO', label: 'Sin cobro', title: 'Facturas emitidas este mes que no tienen un cobro que las siga' },
     ].filter(f => filtro === f.id || (conteo[f.id] > 0 && !f.oculta)),
   ];
@@ -1568,6 +1576,8 @@ const CobrosMensuales = () => {
     const suyas = [...new Map([...cobros, ...cobrosMes.lista].filter(x => x.empresaId === c.empresaId && x.estado === 'PENDIENTE_PAGO' && x.folio && (x.vencido || x.id === c.id)).map(x => [x.id, x])).values()];
     return suyas.length ? suyas : [c];
   };
+  const cobrado = resumen?.cobranza || {};
+  const avance = cobrado.emitidoBruto > 0 ? Math.round(Math.min(100, (cobrado.pagado / cobrado.emitidoBruto) * 100)) : null;
   const pestanasVista = (
     <div className="flex items-center gap-1 flex-shrink-0" role="tablist" aria-label="Vistas de Cobranza">
       {[['facturas', 'Facturas'], ['hoy', 'Hoy'], ['control', 'Control']].map(([v, t]) => (
@@ -1608,8 +1618,105 @@ const CobrosMensuales = () => {
           Cifras del mes: la de vencidos filtra al hacer clic, que es lo que uno
           quiere hacer apenas la ve; antes había un banner que explicaba dónde
           estaba el filtro en vez de llevarte a él. */}
-      {pestanasVista}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-shrink-0">
+      {/* ① LAS VISTAS, QUÉ MES SE MIRA y el trabajo del mes, en una sola línea (22-12-2026) */}
+      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+        {pestanasVista}
+        <span className="hidden md:block h-5 w-px bg-[#efe8dd] mx-1" aria-hidden="true" />
+        <div className="flex items-center bg-white border border-[#efe8dd] rounded-lg overflow-hidden flex-shrink-0">
+          <button onClick={() => setPeriodo(mesRelativo(periodo, -1))}
+            aria-label="Mes anterior"
+            className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors">
+            <ChevronLeft size={14} />
+          </button>
+          {/* Es el MES DEL SERVICIO, no el de emisión: la factura de septiembre
+              que se emite en octubre vive acá, en septiembre. Desplegable para
+              saltar a octubre sin apretar la flecha dos veces. */}
+          <label className="flex items-center text-xs text-slate-700" title="Mes del servicio que se cobra (no la fecha de emisión ni de envío)">
+            <span className="text-slate-400 pl-1">Servicio</span>
+            <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Mes del servicio"
+              className="bg-transparent py-1.5 pl-1 pr-1 font-medium text-slate-800 focus:outline-none cursor-pointer">
+              {[...new Set([...Array.from({ length: 18 }, (_, i) => mesRelativo(mesActual(), -i)), periodo])].map(m => (
+                <option key={m} value={m}>{new Date(`${m}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}</option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => setPeriodo(mesRelativo(periodo, 1))}
+            disabled={periodo >= mesActual()}
+            aria-label="Mes siguiente"
+            className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-30 disabled:hover:bg-transparent">
+            <ChevronRight size={14} />
+          </button>
+        </div>
+        {periodo !== mesActual() && (
+          <button onClick={() => setPeriodo(mesActual())}
+            className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 flex-shrink-0">
+            Mes actual
+          </button>
+        )}
+        {/* LAS TRES FECHAS, EN UNA LÍNEA · 30-11-2026. Regla del ciclo: el servicio
+            de un mes se factura a fin de ese mes (o a inicios del siguiente) y
+            vence el 5 del mes siguiente. */}
+        <span className="hidden xl:inline text-xs text-slate-500 whitespace-nowrap flex-shrink-0"
+              title="El servicio de un mes se factura a fin de ese mes (o a inicios del siguiente) y vence el día 5 del mes siguiente.">
+          Se emite a fin de mes · vence el 5 de {new Date(`${mesRelativo(periodo, 1)}-02`).toLocaleDateString('es-CL', { month: 'long' })}
+        </span>
+        <div className="ml-auto flex items-center gap-2 flex-wrap">
+          <button onClick={recargarTodo} disabled={loading} title="Volver a leer pagos y envíos"
+            className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs disabled:opacity-60">
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refrescar
+          </button>
+          <button onClick={() => setVerHerramientas(v => !v)} aria-expanded={verHerramientas}
+            title="Excel, planillas, recordatorios automáticos, enviar por folio y sincronizar"
+            className={`flex items-center gap-1.5 border px-3 py-1.5 rounded-lg text-xs ${verHerramientas ? 'bg-slate-100 border-slate-300 text-slate-800' : 'bg-white hover:bg-slate-50 border-[#efe8dd] text-slate-600'}`}>
+            <Wrench size={13} /> Herramientas
+          </button>
+        </div>
+      </div>
+
+      {/* Lo que se usa de vez en cuando. Se esconde, no se desmonta: así una
+          revisión de Excel abierta no se pierde al plegarlo. */}
+      <div className={`${verHerramientas ? 'flex' : 'hidden'} flex-wrap items-center gap-2 flex-shrink-0 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2`} data-testid="herramientas">
+        <button onClick={() => exportarCobrosExcel(marcadosLista.length ? marcadosLista : filtrados, gestion, `cobranza_${filtro.toLowerCase()}_${periodo}`)}
+          disabled={!filtrados.length}
+          title={marcadosLista.length ? 'Excel de las filas marcadas' : 'Excel de lo que se ve en la lista, con contacto y teléfono'}
+          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs disabled:opacity-40">
+          <Download size={13} /> Excel{marcadosLista.length ? ` (${marcadosLista.length})` : ''}
+        </button>
+        {/* El perfil de solo cobranza no factura ni cambia precios (el servidor lo exige). */}
+        {!soloCobranza && <>
+          <RecordatoriosProgramados sessionId={user.sessionId} />
+          <RevisionExcelCobros sessionId={user.sessionId} periodo={periodo} onAplicado={() => cargar()} />
+          <PlanillaCobranza sessionId={user.sessionId} periodo={periodo} onAplicado={recargarTodo}
+            onSeleccionar={(filas) => { limpiarFiltros(); setFiltro('TODOS'); marcarFilas(filas); }} />
+        </>}
+        <form onSubmit={(e) => { e.preventDefault(); correos.reenviarFolio(folioSuelto); setFolioSuelto(''); }}
+          className="flex items-center bg-white border border-[#efe8dd] rounded-lg overflow-hidden text-xs">
+          <input value={folioSuelto} onChange={(e) => setFolioSuelto(e.target.value.replace(/[^0-9]/g, ''))}
+            placeholder="N° de folio" aria-label="Folio de la factura a enviar" inputMode="numeric"
+            className="w-24 px-2.5 py-1.5 text-slate-800 focus:outline-none" />
+          <button type="submit" disabled={!folioSuelto || correos.ocupado} title="Manda por correo la factura de ese folio, con su PDF"
+            className="px-2.5 py-1.5 border-l border-[#efe8dd] text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-40">
+            <Send size={12} /> Enviar por folio
+          </button>
+        </form>
+        <button onClick={() => generar()} disabled={generando || facturando} hidden={soloCobranza}
+          title="Sincroniza con el CRM: genera el cobro de cada cliente activo y depura los que ya no lo son"
+          className="[&:not([hidden])]:flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-60">
+          {generando ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Sincronizar con CRM
+        </button>
+      </div>
+
+      {/* ② LA FACTURACIÓN DEL MES: en qué paso va y su botón, siempre en el mismo
+          lugar (22-12-2026). El perfil de solo cobranza no factura. */}
+      {!soloCobranza && (
+        <FacturacionMensual resumen={resumen} periodo={periodo}
+          ocupado={generando ? 'Preparando…' : facturando ? 'Facturando…' : preparando ? 'Abriendo la lista…' : ''}
+          onPreparar={() => generar(true)} onFacturar={abrirPreview}
+          onVer={(f) => { setFiltro(f); setBusqueda(''); }} />
+      )}
+
+      <div className="flex flex-shrink-0 flex-col lg:flex-row lg:items-center rounded-xl border border-[#efe8dd] bg-white overflow-hidden">
+      <div className="grid flex-1 min-w-0 grid-cols-2 lg:flex lg:divide-x lg:divide-[#efe8dd]">
         {/* CUATRO TARJETAS, UNA SOLA VARA · 30-09-2026
             Lo que se FACTURA (por emitir, honorarios) va en NETO, como se pacta
             el plan y como viene la planilla. Lo que se COBRA (por cobrar,
@@ -1619,24 +1726,24 @@ const CobrosMensuales = () => {
             Los cobros en $0 (clientes que ese mes no se facturan) no cuentan en
             ninguna: aparecen aparte, en la línea de abajo. */}
         <Kpi label="Por emitir" value={resumen?.porEmitir ?? 0}
-             sub={resumen?.porEmitir > 0 ? `${clp(resumen?.montoPorEmitir)} neto` : 'todo emitido'}
+             sub={resumen?.porEmitir > 0 ? `${clp(resumen?.montoPorEmitir)} neto` : resumen?.sinCrear > 0 ? 'falta preparar el mes' : 'todo emitido'}
              onClick={() => setFiltro('POR_EMITIR')} activo={filtro === 'POR_EMITIR'} />
         {/* Era la única tarjeta sin monto: un «3» suelto entre tres cifras que sí
             decían cuánta plata había detrás, y por eso no se podía comparar con
             ninguna de las otras. */}
-        <Kpi label="Por cobrar · este mes" value={resumen?.pendientePago ?? 0}
-             sub={resumen?.pendientePago > 0 ? `${clp(resumen?.cobranza?.falta)} con IVA` : 'nada por cobrar'}
+        <Kpi label="Por cobrar" value={resumen?.pendientePago ?? 0}
+             sub={resumen?.pendientePago > 0 ? `${clp(resumen?.cobranza?.falta)} c/IVA` : 'nada por cobrar'}
              title="Facturas de este mes de servicio emitidas y todavía sin pagar (en plazo o vencidas)"
              onClick={() => setFiltro('PENDIENTE_PAGO')} activo={filtro === 'PENDIENTE_PAGO'} />
         {/* La mora no se acota al mes elegido: una factura vencida lo está venga del
             período que venga. Acotada al mes, esta cifra marcaba 0 hasta el día 5
             del mes siguiente y escondía lo que se arrastra de meses anteriores. */}
-        <Kpi label="Vencidas · todos los meses" value={resumen?.vencidos ?? 0}
-             sub={resumen?.vencidos > 0 ? `${clp(resumen.faltaVencida ?? resumen.montoVencido)} con IVA` : 'al día'}
+        <Kpi label="Vencidas" value={resumen?.vencidos ?? 0}
+             sub={resumen?.vencidos > 0 ? `${clp(resumen.faltaVencida ?? resumen.montoVencido)} c/IVA` : 'al día'}
              acento={resumen?.vencidos > 0 ? 'text-red-600' : 'text-slate-900'}
              title={resumen?.vencidoMasAntiguo
-               ? `La más antigua venció el ${new Date(resumen.vencidoMasAntiguo).toLocaleDateString('es-CL')}`
-               : undefined}
+               ? `De todos los meses, no solo de este. La más antigua venció el ${new Date(resumen.vencidoMasAntiguo).toLocaleDateString('es-CL')}`
+               : 'De todos los meses, no solo de este'}
              onClick={() => setFiltro('VENCIDOS')} activo={filtro === 'VENCIDOS'} />
         {/* CÓMO SE SUMA (23-10-2026): «$5.474.940 · 107 empresas» junto a «Por
             emitir 99 · $4.829.940» no cuadraba a la vista. Son COBROS (una
@@ -1651,45 +1758,15 @@ const CobrosMensuales = () => {
 `
                + `· ya emitido ${clp(Math.max(0, (Number(resumen?.montoEsperado) || 0) - (Number(resumen?.montoPorEmitir) || 0)))}`} />
       </div>
-
-      {/* UNA LÍNEA EN VEZ DE DOS FRANJAS · 29-09-2026
-          El mostrador de la cobranza y el reparto de lo que está por emitir se
-          mudaron al Resumen de Facturación: en un notebook ocupaban el espacio
-          de la tabla y dejaban fila y media a la vista. Acá queda lo mínimo para
-          trabajar —cuántos se facturan y quién está bloqueado— y el enlace al
-          detalle. */}
-      {resumen && (() => {
-        const bloq = resumen.bloqueadosMora || 0;
-        const enCero = porEmitir.sinPrecio.length;
-        const co = resumen.cobranza || {};
-        const avance = co.emitidoBruto > 0 ? Math.round(Math.min(100, (co.pagado / co.emitidoBruto) * 100)) : null;
-        return (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 px-1 flex-shrink-0">
-            {resumen.porEmitir > 0 && (
-              <span><span className="font-semibold text-slate-900 tabular-nums">{resumen.facturables}</span> listos para facturar</span>
-            )}
-            {bloq > 0 && (
-              <button onClick={() => { setFiltro('VENCIDOS'); setBusqueda(''); }}
-                title="No se les factura hasta que paguen. Si algún pago quedó sin registrar, se está dejando de facturar de más."
-                className="text-amber-700 hover:underline decoration-dotted underline-offset-2">
-                {bloq} bloqueados por deuda · {clp(resumen.montoBloqueadoMora)}
-              </button>
-            )}
-            {enCero > 0 && (
-              <button onClick={() => { setFiltro('EN_CERO'); setBusqueda(''); }}
-                title="Cobros en $0: ese mes no se les factura. Si alguno sí corresponde, ponle el monto."
-                className="text-slate-500 hover:underline decoration-dotted underline-offset-2">
-                {enCero} en $0 · no se facturan
-              </button>
-            )}
-            {avance !== null && <span>cobrado {avance}% de lo emitido</span>}
-            <button onClick={() => navigate('/facturacion?sub=dashboard')}
-              className="ml-auto text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2">
-              Ver resumen del mes
-            </button>
-          </div>
-        );
-      })()}
+        {/* Cuánto se ha cobrado y el enlace al detalle, al final de la misma franja. */}
+        <div className="flex items-center justify-between gap-3 border-t lg:border-t-0 lg:border-l border-[#efe8dd] px-3 py-2 text-xs text-slate-500 whitespace-nowrap">
+          {avance !== null && <span title="De lo emitido este mes, con IVA">cobrado <b className="font-semibold text-slate-800 tabular-nums">{avance}%</b></span>}
+          <button onClick={() => navigate('/facturacion?sub=dashboard')} title="Ver resumen del mes"
+            className="ml-auto text-slate-600 hover:text-slate-900 underline decoration-dotted underline-offset-2">
+            Ver resumen
+          </button>
+        </div>
+      </div>
 
       {/* POR DÓNDE EMPEZAR A REVISAR LA MORA · 16-09-2026
           Al filtrar «Vencidos» aparecían 24 impagos en fila, todos iguales a la
@@ -1784,108 +1861,10 @@ const CobrosMensuales = () => {
 
       <FacturasFueraDeCiclo sessionId={user.sessionId} />
 
-      {/* ① QUÉ MES SE MIRA y el trabajo del mes: facturar */}
-      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
-        <div className="flex items-center bg-white border border-[#efe8dd] rounded-lg overflow-hidden flex-shrink-0">
-          <button onClick={() => setPeriodo(mesRelativo(periodo, -1))}
-            aria-label="Mes anterior"
-            className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors">
-            <ChevronLeft size={14} />
-          </button>
-          {/* Es el MES DEL SERVICIO, no el de emisión: la factura de septiembre
-              que se emite en octubre vive acá, en septiembre. Desplegable para
-              saltar a octubre sin apretar la flecha dos veces. */}
-          <label className="flex items-center text-xs text-slate-700" title="Mes del servicio que se cobra (no la fecha de emisión ni de envío)">
-            <span className="text-slate-400 pl-1">Servicio</span>
-            <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Mes del servicio"
-              className="bg-transparent py-1.5 pl-1 pr-1 font-medium text-slate-800 focus:outline-none cursor-pointer">
-              {[...new Set([...Array.from({ length: 18 }, (_, i) => mesRelativo(mesActual(), -i)), periodo])].map(m => (
-                <option key={m} value={m}>{new Date(`${m}-02`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}</option>
-              ))}
-            </select>
-          </label>
-          <button onClick={() => setPeriodo(mesRelativo(periodo, 1))}
-            disabled={periodo >= mesActual()}
-            aria-label="Mes siguiente"
-            className="px-2 py-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-30 disabled:hover:bg-transparent">
-            <ChevronRight size={14} />
-          </button>
-        </div>
-        {periodo !== mesActual() && (
-          <button onClick={() => setPeriodo(mesActual())}
-            className="text-xs text-slate-500 hover:text-slate-900 underline decoration-dotted underline-offset-2 flex-shrink-0">
-            Mes actual
-          </button>
-        )}
-        {/* LAS TRES FECHAS, EN UNA LÍNEA · 30-11-2026. Regla del ciclo: el servicio
-            de un mes se factura a fin de ese mes (o a inicios del siguiente) y
-            vence el 5 del mes siguiente. */}
-        <span className="text-xs text-slate-500 whitespace-nowrap flex-shrink-0"
-              title="El servicio de un mes se factura a fin de ese mes (o a inicios del siguiente) y vence el día 5 del mes siguiente.">
-          Se emite a fin de mes · vence el 5 de {new Date(`${mesRelativo(periodo, 1)}-02`).toLocaleDateString('es-CL', { month: 'long' })}
-        </span>
-        <div className="ml-auto flex items-center gap-2 flex-wrap">
-          <button onClick={recargarTodo} disabled={loading} title="Volver a leer pagos y envíos"
-            className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs disabled:opacity-60">
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Refrescar
-          </button>
-          <button onClick={() => setVerHerramientas(v => !v)} aria-expanded={verHerramientas}
-            title="Excel, planillas, recordatorios automáticos, enviar por folio y sincronizar"
-            className={`flex items-center gap-1.5 border px-3 py-1.5 rounded-lg text-xs ${verHerramientas ? 'bg-slate-100 border-slate-300 text-slate-800' : 'bg-white hover:bg-slate-50 border-[#efe8dd] text-slate-600'}`}>
-            <Wrench size={13} /> Herramientas
-          </button>
-          {/* El botón solo aparece cuando hay algo que emitir. Deshabilitado y gris
-              no explicaba nada: en un mes ya facturado se veía apagado sin motivo. */}
-          {soloCobranza ? null : porEmitir.n > 0 ? (
-            <button onClick={abrirPreview} disabled={facturando || generando || preparando}
-              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">
-              {(facturando || preparando) ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
-              {facturando ? 'Facturando…' : preparando ? 'Preparando…' : `Facturar ${porEmitir.n}`}
-            </button>
-          ) : (
-            <span className="text-xs text-slate-400 px-2 whitespace-nowrap flex-shrink-0">
-              {(resumen?.total ?? 0) === 0 ? 'Sin cobros este mes' : 'Todo facturado'}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Lo que se usa de vez en cuando. Se esconde, no se desmonta: así una
-          revisión de Excel abierta no se pierde al plegarlo. */}
-      <div className={`${verHerramientas ? 'flex' : 'hidden'} flex-wrap items-center gap-2 flex-shrink-0 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2`} data-testid="herramientas">
-        <button onClick={() => exportarCobrosExcel(marcadosLista.length ? marcadosLista : filtrados, gestion, `cobranza_${filtro.toLowerCase()}_${periodo}`)}
-          disabled={!filtrados.length}
-          title={marcadosLista.length ? 'Excel de las filas marcadas' : 'Excel de lo que se ve en la lista, con contacto y teléfono'}
-          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs disabled:opacity-40">
-          <Download size={13} /> Excel{marcadosLista.length ? ` (${marcadosLista.length})` : ''}
-        </button>
-        {/* El perfil de solo cobranza no factura ni cambia precios (el servidor lo exige). */}
-        {!soloCobranza && <>
-          <RecordatoriosProgramados sessionId={user.sessionId} />
-          <RevisionExcelCobros sessionId={user.sessionId} periodo={periodo} onAplicado={() => cargar()} />
-          <PlanillaCobranza sessionId={user.sessionId} periodo={periodo} onAplicado={recargarTodo}
-            onSeleccionar={(filas) => { limpiarFiltros(); setFiltro('TODOS'); marcarFilas(filas); }} />
-        </>}
-        <form onSubmit={(e) => { e.preventDefault(); correos.reenviarFolio(folioSuelto); setFolioSuelto(''); }}
-          className="flex items-center bg-white border border-[#efe8dd] rounded-lg overflow-hidden text-xs">
-          <input value={folioSuelto} onChange={(e) => setFolioSuelto(e.target.value.replace(/[^0-9]/g, ''))}
-            placeholder="N° de folio" aria-label="Folio de la factura a enviar" inputMode="numeric"
-            className="w-24 px-2.5 py-1.5 text-slate-800 focus:outline-none" />
-          <button type="submit" disabled={!folioSuelto || correos.ocupado} title="Manda por correo la factura de ese folio, con su PDF"
-            className="px-2.5 py-1.5 border-l border-[#efe8dd] text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5 disabled:opacity-40">
-            <Send size={12} /> Enviar por folio
-          </button>
-        </form>
-        <button onClick={generar} disabled={generando || facturando} hidden={soloCobranza}
-          title="Sincroniza con el CRM: genera el cobro de cada cliente activo y depura los que ya no lo son"
-          className="[&:not([hidden])]:flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 border border-[#efe8dd] text-slate-600 px-3 py-1.5 rounded-lg text-xs transition-colors disabled:opacity-60">
-          {generando ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Sincronizar con CRM
-        </button>
-      </div>
-
       {/* ② QUÉ SE VE: pestañas con su número, buscador y filtros */}
       <div className="flex-shrink-0 rounded-xl border border-[#efe8dd] bg-white">
-        <div role="tablist" aria-label="Estado de las facturas" className="flex items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b border-[#efe8dd] px-1.5">
+        <div className="min-[1500px]:flex min-[1500px]:items-center">
+        <div role="tablist" aria-label="Estado de las facturas" className="flex items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b min-[1500px]:border-b-0 border-[#efe8dd] px-1.5">
           {FILTROS.map(f => {
             const on = filtro === f.id;
             const n = conteo[f.id];
@@ -1903,7 +1882,7 @@ const CobrosMensuales = () => {
             );
           })}
         </div>
-        <div className="px-2.5 py-2 flex flex-wrap items-center gap-2">
+        <div className="px-2.5 py-1.5 flex flex-1 flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
             <input
@@ -1941,6 +1920,7 @@ const CobrosMensuales = () => {
           {(nFiltros > 0 || busqueda || soloPromesas || (filtro === 'VENCIDOS' && (filtroTramo || soloSuspender))) && (
             <button onClick={limpiarFiltros} className="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1"><X size={12} /> Limpiar</button>
           )}
+        </div>
         </div>
         {/* Abiertos solos si hay alguno puesto: un filtro activo nunca queda escondido. */}
         {(verFiltros || nFiltros > 0) && (
@@ -2184,11 +2164,11 @@ const CobrosMensuales = () => {
                       </tr>
                     )}
                     <tr className={`border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/60 transition-colors ${marcados.has(c.id) ? 'bg-emerald-50/50' : ''}`}>
-                      <td className="pl-3 pr-0 py-2 align-top">
-                        <input type="checkbox" checked={marcados.has(c.id)} onChange={() => toggleMarcado(c.id)} aria-label={`Marcar ${c.razonSocial}`} className="mt-1" />
+                      <td className="pl-3 pr-0 py-1.5 align-middle">
+                        <input type="checkbox" checked={marcados.has(c.id)} onChange={() => toggleMarcado(c.id)} aria-label={`Marcar ${c.razonSocial}`} className="block" />
                       </td>
-                      <td className="px-2.5 py-2 w-full max-w-0 min-w-[190px]">
-                        <span className="flex items-center gap-x-2 gap-y-0.5 min-w-0 flex-wrap">
+                      <td className="px-2.5 py-1.5 w-full max-w-0 min-w-[190px]">
+                        <span className="flex items-center gap-x-2 gap-y-0.5 min-w-0 flex-wrap min-[1500px]:flex-nowrap">
                           {/* El nombre abre la ficha de cobranza del cliente: todos sus
                               cobros, el seguimiento y los atajos (27-10-2026). */}
                           <button onClick={() => setFichaDe(c.empresaId)}
@@ -2262,6 +2242,13 @@ const CobrosMensuales = () => {
                               {c.rut && <span className="tabular-nums shrink-0">{c.rut}</span>}
                               {/* El plan va acá desde el 21-12-2026: su columna la ocupa el correo. */}
                               <span className="truncate max-w-[150px]" title={c.plan}>{c.rut ? '· ' : ''}{c.plan}</span>
+                              {/* Último contacto, en la misma línea (22-12-2026): iba en una tercera.
+                                  Solo en lo que se está cobrando. Quién fue, en el tooltip. */}
+                              {g.ultimo && c.estado === 'PENDIENTE_PAGO' && (
+                                <span className="shrink-0 text-slate-500" title={[g.ultimo.usuario, g.ultimo.texto].filter(Boolean).join(' · ')}>
+                                  · {g.ultimo.tipo} {new Date(g.ultimo.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' })}
+                                </span>
+                              )}
                               {quien && <span className="text-slate-300">·</span>}
                               {quien && (
                                 <span className="truncate" title={cont?.correo || c.correo || ''}>
@@ -2279,15 +2266,6 @@ const CobrosMensuales = () => {
                               : { leido: 'lo leyó', entregado: 'le llegó', enviado: 'enviado, sin entregar' }[whatsapps[c.empresaId].estado] || 'enviado'}
                           </span>
                         )}
-                        {/* ÚLTIMO CONTACTO · 27-10-2026: cuándo se le habló por
-                            última vez y por dónde. Solo en lo que se está cobrando:
-                            en una pagada no aporta. */}
-                        {g.ultimo && c.estado === 'PENDIENTE_PAGO' && (
-                          <span className="block text-xs text-slate-400 truncate" title={g.ultimo.texto || ''}>
-                            últ. contacto {new Date(g.ultimo.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' })}
-                            {' · '}{g.ultimo.tipo}{g.ultimo.usuario ? ` · ${g.ultimo.usuario}` : ''}
-                          </span>
-                        )}
                       </td>
                       {/* EL MES AL QUE PERTENECE ESTE COBRO · 24-09-2026
                           Cuelga de `variosMeses`, la misma bandera que su <th>.
@@ -2297,7 +2275,7 @@ const CobrosMensuales = () => {
                           '2026-03-01' en zona GMT-3 cae en febrero. Es el mismo
                           cuidado que ya toma `mesRelativo` más arriba. */}
                       {variosMeses && (
-                        <td className="px-2.5 py-2">
+                        <td className="px-2.5 py-1.5">
                           <span className="text-xs text-slate-600 whitespace-nowrap">
                             {c.periodo
                               ? new Date(`${String(c.periodo).slice(0, 7)}-02`)
@@ -2306,7 +2284,7 @@ const CobrosMensuales = () => {
                           </span>
                         </td>
                       )}
-                      <td className="px-2.5 py-2 text-right">
+                      <td className="px-2.5 py-1.5 text-right">
                         {editando === c.id ? (
                           <input
                             autoFocus type="text" value={montoTmp}
@@ -2348,7 +2326,7 @@ const CobrosMensuales = () => {
                           </p>
                         )}
                       </td>
-                      <td className="px-2.5 py-2 text-right">
+                      <td className="px-2.5 py-1.5 text-right">
                         <span className="text-xs text-slate-400 tabular-nums">{c.folio || '—'}</span>
                         {/* Si hay orden de compra o forma de pago, se ven acá.
                             Guardadas sin mostrarse serían datos que nadie sabe
@@ -2386,7 +2364,7 @@ const CobrosMensuales = () => {
                           05-10» obliga a calcular; «faltan 19 días» o «vencida
                           hace 11 días» se entiende sin pensar, que es lo que
                           hace falta con el cliente al teléfono. */}
-                      <td className="px-2.5 py-2 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
                         {(() => {
                           const f = (d) => d ? new Date(d).toLocaleDateString('es-CL',
                             { day: '2-digit', month: '2-digit', year: '2-digit' }) : null;
@@ -2401,7 +2379,7 @@ const CobrosMensuales = () => {
                           return (
                             <>
                               <span className="block text-xs text-slate-600 tabular-nums">
-                                {f(c.fechaEmision) || <span className="text-slate-300">sin emitir</span>}
+                                {f(c.fechaEmision) || <span className={c.estado === 'PAGADA' ? 'text-amber-700' : 'text-slate-500'}>sin emitir</span>}
                                 {vence && <span className="text-slate-300"> → </span>}
                                 {vence && <span className="text-slate-500">{f(c.fechaVencimiento)}</span>}
                               </span>
@@ -2416,17 +2394,13 @@ const CobrosMensuales = () => {
                                     : `faltan ${dias} ${dias === 1 ? 'día' : 'días'}`}
                                 </span>
                               )}
-                              {c.estado === 'PAGADA' && c.fechaPago && (
-                                <span className="block text-xs text-emerald-700 tabular-nums">
-                                  pagada el {f(c.fechaPago)}
-                                </span>
-                              )}
-                              {/* CÓMO SE PAGÓ (23-10-2026): Flow con su orden,
-                                  transferencia, efectivo… y quién lo registró. */}
+                              {/* CUÁNDO Y CÓMO SE PAGÓ, en una línea: Flow con su orden, transferencia,
+                                  efectivo… Quién lo registró y la orden completa, en el tooltip. */}
                               {c.estado === 'PAGADA' && (
-                                <span className={`block text-xs truncate max-w-[130px] min-[1500px]:max-w-[180px] ${c.medioPago ? 'text-slate-500' : 'text-amber-600'}`}
+                                <span className="block text-xs truncate max-w-[150px] min-[1500px]:max-w-[230px]"
                                   title={[comoSePago(c), c.pagoNota].filter(Boolean).join(' · ') || 'Se marcó pagada sin decir cómo (antes del 23-10-2026).'}>
-                                  {comoSePago(c) || 'medio sin registrar'}
+                                  {c.fechaPago && <span className="text-emerald-700 tabular-nums">pagada {f(c.fechaPago)}</span>}
+                                  <span className={c.medioPago ? 'text-slate-500' : 'text-amber-700'}>{c.fechaPago ? ' · ' : ''}{comoSePago(c) || 'medio sin registrar'}</span>
                                 </span>
                               )}
                             </>
@@ -2437,7 +2411,7 @@ const CobrosMensuales = () => {
                           Mientras no se emite no hay nada que cobrar todavía, así
                           que la celda queda vacía en vez de mostrar una deuda que
                           aún no existe. */}
-                      <td className="px-2.5 py-2 text-right whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
                         {c.estado === 'POR_EMITIR' || c.estado === 'ANULADA' ? (
                           <span className="text-xs text-slate-300">—</span>
                         ) : c.falta === 0 ? (
@@ -2460,14 +2434,14 @@ const CobrosMensuales = () => {
                           </>
                         )}
                       </td>
-                      <td className="px-2.5 py-2 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1.5 text-xs ${st.texto} ${st.title ? 'cursor-help' : ''}`} title={st.title}>
                           <span className={`w-1.5 h-1.5 rounded-full ${st.punto}`} />
                           {st.label}
                         </span>
                       </td>
-                      <td className="px-2.5 py-2"><CeldaCorreo c={c} correos={correos} /></td>
-                      <td className={`pl-2 pr-3 py-2 whitespace-nowrap sticky right-0 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.10)] ${marcados.has(c.id) ? 'bg-[#f3fcf8]' : 'bg-white'}`}>
+                      <td className="px-2.5 py-1.5"><CeldaCorreo c={c} correos={correos} /></td>
+                      <td className={`pl-2 pr-3 py-1.5 whitespace-nowrap sticky right-0 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.10)] ${marcados.has(c.id) ? 'bg-[#f3fcf8]' : 'bg-white'}`}>
                         {/* LO DE TODOS LOS DÍAS A LA VISTA, LO DEMÁS EN «⋯» · 21-12-2026
                             Eran hasta 8 botones que solo aparecían al pasar el mouse:
                             ocupaban el ancho igual y en un notebook tapaban la fila. */}
@@ -2533,7 +2507,9 @@ const CobrosMensuales = () => {
                           <button onClick={() => setFiltro('TODOS')} className="underline text-slate-600">Ver en Todos</button></>
                       : folioBuscado
                         ? `No hay ninguna factura con folio ${folioBuscado} en ningún mes, ni empresa o RUT que coincida.`
-                        : 'No hay cobros que coincidan con el filtro.'}
+                        : filtro === 'POR_EMITIR' && !busqueda && periodo === mesActual() && resumen?.sinCrear > 0
+                          ? `Todavía no se preparan los ${resumen.sinCrear} cobros de este mes. Usa el botón «Preparar» de arriba: no emite nada, solo arma la lista.`
+                          : filtro === 'POR_EMITIR' && !busqueda ? 'No queda nada por emitir en este mes.' : 'No hay cobros que coincidan con el filtro.'}
                   </td></tr>
                 )}
               </tbody>

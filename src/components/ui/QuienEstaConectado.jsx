@@ -85,7 +85,7 @@ const QuienEstaConectado = () => {
     return (
         <div className="relative" ref={caja}>
             <button
-                onClick={() => { setAbierta(v => !v); cargar(); }}
+                onClick={() => { setAbierta(v => !v); cargar(); }} aria-expanded={abierta}
                 aria-label={`${enLinea} conectados`}
                 title="Quién está conectado de tu organización"
                 className="flex items-center gap-1.5 text-slate-400 hover:text-slate-700 transition-colors p-1"

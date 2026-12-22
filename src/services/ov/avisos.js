@@ -46,14 +46,20 @@ export const ORIGEN_MADRE_OV = 'oficina_virtual';
 const TITULO_MADRE = { real: 'Oficina virtual · ventas online', prueba: '[PRUEBA] Oficina virtual · pruebas' };
 
 export async function tareaMadreOv(c, organizacionId, { esPrueba = false, responsableId = null } = {}) {
-  // Dos tareas creadas a la vez no pueden crear dos madres.
-  await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`ov_madre:${organizacionId}:${esPrueba}`]);
-  const { rows: [m] } = await c.query(
+  // La madre existe casi siempre: se busca SIN candado. Antes se tomaba siempre, y
+  // quien lo tuviera dejaba esperando a todos: el 22-12-2026 «Enviar al cliente»
+  // no pasó durante 13 minutos. El candado queda solo para crear la primera
+  // (dos tareas creadas a la vez no pueden crear dos madres).
+  const buscar = async () => (await c.query(
     `SELECT id FROM tarea
       WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND origen = $2 AND parent_id IS NULL
         AND archivada_at IS NULL AND es_prueba = $3
-      ORDER BY created_at LIMIT 1`, [organizacionId, ORIGEN_MADRE_OV, esPrueba]);
-  if (m) return m.id;
+      ORDER BY created_at LIMIT 1`, [organizacionId, ORIGEN_MADRE_OV, esPrueba])).rows[0]?.id;
+  let madre = await buscar();
+  if (madre) return madre;
+  await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`ov_madre:${organizacionId}:${esPrueba}`]);
+  madre = await buscar();
+  if (madre) return madre;
   const { rows: [n] } = await c.query(
     `INSERT INTO tarea (organizacion_id, titulo, descripcion, tipo, prioridad, estado, responsable_id, origen, visibilidad, es_prueba)
      VALUES ($1::uuid, $2, $3, 'tarea', 'media', 'en_proceso', $4::uuid, $5, 'proyecto', $6)

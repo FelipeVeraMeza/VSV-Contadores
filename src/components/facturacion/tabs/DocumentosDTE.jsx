@@ -473,20 +473,13 @@ const DocumentosDTE = () => {
 
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 md:bg-white md:p-4 rounded-2xl md:border border-[#efe8dd]">
-        <div className="flex items-center gap-3">
-            <div className="hidden md:block p-3 bg-emerald-50 rounded-xl text-emerald-700">
-                <FileText size={20} />
-            </div>
-            <div>
-                <h2 className="text-slate-900 font-semibold tracking-tight text-lg">Documentos tributarios</h2>
-                <p className="text-xs text-slate-500">
-                    {isModoGlobalActivo ? 'Todas las empresas' : formatDisplay(selectedCompany?.razon_social || selectedCompany?.razonSocial)}
-                </p>
-            </div>
-        </div>
+    // Sin cajas dentro de la caja (22-12-2026): el título ya está arriba, y las tres
+    // tarjetas apiladas dejaban la tabla a media pantalla.
+    <div className="space-y-3 animate-in fade-in duration-500">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
+        <h2 className="min-w-0 truncate text-[15px] font-semibold text-slate-900">
+            {isModoGlobalActivo ? 'Todas las empresas' : formatDisplay(selectedCompany?.razon_social || selectedCompany?.razonSocial)}
+        </h2>
 
         <div className="flex flex-col sm:flex-row gap-3">
             {/* Con la principal el modo global ya está activo, el botón no aplica. */}
@@ -521,12 +514,12 @@ const DocumentosDTE = () => {
         </div>
       </div>
 
-      <div className="barra-filtros grid grid-cols-1 md:grid-cols-4 gap-3 md:bg-white md:p-4 rounded-2xl md:border border-[#efe8dd]">
+      <div className="barra-filtros grid grid-cols-1 md:grid-cols-4 gap-2.5">
         
         {/* ========================================================== */}
         {/* BUSCADOR PROFESIONAL (DISEÑO ULTRA-MODERNO) */}
         {/* ========================================================== */}
-        <div className="relative group z-50">
+        <div className="relative group z-20">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-700 transition-colors" size={15} />
           <input 
             type="text"
@@ -607,7 +600,7 @@ const DocumentosDTE = () => {
         </select>
       </div>
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 md:px-2">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Conteo + TOTALES del filtro (neto / IVA / total) */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-xs font-semibold flex items-center gap-2 text-slate-900">
@@ -785,7 +778,7 @@ const DocumentosDTE = () => {
                           </td>
                           <td data-titulo className="px-5 py-2.5 whitespace-nowrap">
                             <div className="flex flex-col">
-                                <span className="text-xs text-slate-700 font-medium truncate max-w-[200px]" title={nombreContraparte}>
+                                <span className="text-xs text-slate-700 font-medium truncate max-w-[200px] xl:max-w-[360px]" title={nombreContraparte}>
                                     {formatDisplay(nombreContraparte)}
                                 </span>
                                 <span className="text-xs text-slate-400 font-mono">
@@ -830,7 +823,7 @@ const DocumentosDTE = () => {
                               title={bajando === String(dte.folio)
                                 ? 'Buscando el documento en el SII…'
                                 : `Descargar el PDF del folio ${dte.folio} desde el SII`}
-                              className="inline-flex items-center justify-center h-9 w-9 rounded-xl bg-slate-50 text-slate-600 border border-[#efe8dd] hover:bg-white hover:text-black transition-all shadow-lg active:scale-90 disabled:opacity-60 disabled:cursor-wait"
+                              className="inline-flex items-center justify-center h-9 w-9 rounded-xl bg-slate-50 text-slate-600 border border-[#efe8dd] hover:bg-white hover:text-black transition-colors active:scale-95 disabled:opacity-60 disabled:cursor-wait"
                             >
                               {bajando === String(dte.folio)
                                 ? <Loader2 size={16} className="animate-spin text-emerald-700" />
@@ -863,7 +856,7 @@ const DocumentosDTE = () => {
 
         {/* CONTROLES DE PAGINACIÓN */}
         {!loading && documentosFiltrados.length > 0 && (
-          <div className="flex items-center justify-between px-5 py-2.5 bg-white border-t border-[#efe8dd] relative z-30">
+          <div className="flex items-center justify-between px-5 py-2.5 bg-white border-t border-[#efe8dd]">
             <div className="text-xs text-slate-400 font-medium">
               Mostrando {(currentPage - 1) * ITEMS_PER_PAGE + 1} - {Math.min(currentPage * ITEMS_PER_PAGE, documentosFiltrados.length)} de {documentosFiltrados.length}
             </div>

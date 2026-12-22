@@ -120,7 +120,7 @@ const FacturacionDashboard = () => {
         <div className="h-full min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pb-2">
             {/* Las cuatro cifras del mes. Cada una lleva a la lista filtrada. */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <Cifra label="Por emitir" valor={resumen?.porEmitir ?? 0} detalle={clp(resumen?.montoPorEmitir)} onClick={() => ir('POR_EMITIR')} />
+                <Cifra label="Por emitir" valor={resumen?.porEmitir ?? 0} detalle={resumen?.sinCrear > 0 ? `faltan ${resumen.sinCrear} por preparar` : clp(resumen?.montoPorEmitir)} onClick={() => ir('POR_EMITIR')} />
                 <Cifra label="Pendiente de pago" valor={resumen?.pendientePago ?? 0} detalle={clp(resumen?.montoPendiente)} onClick={() => ir('PENDIENTE_PAGO')} />
                 <Cifra label="Vencidos" valor={resumen?.vencidos ?? 0} detalle={clp(resumen?.montoVencido)}
                     tono={resumen?.vencidos > 0 ? 'text-red-600' : 'text-slate-900'} onClick={() => ir('VENCIDOS')} />
@@ -151,7 +151,13 @@ const FacturacionDashboard = () => {
                 </Tarjeta>
 
                 {/* Lo que está por emitir y qué pasa con cada parte. */}
-                <Tarjeta titulo="Facturación del mes" accion="Ir a facturar" onAccion={() => ir('POR_EMITIR')}>
+                <Tarjeta titulo="Facturación mensual" accion="Ir a facturar" onAccion={() => ir('POR_EMITIR')}>
+                    {resumen?.sinCrear > 0 && (
+                        <p className="mb-3 text-[13px] text-slate-700">
+                            <b className="font-semibold text-slate-900">Falta preparar {resumen.sinCrear} cobro{resumen.sinCrear === 1 ? '' : 's'}</b> · {clp(resumen.montoSinCrear)} neto.
+                            Se preparan en Cobranza y después se facturan.
+                        </p>
+                    )}
                     {resumen?.porEmitir > 0 ? (
                         <>
                             <div className="flex h-2 rounded-full overflow-hidden bg-slate-100 gap-px">
@@ -177,8 +183,8 @@ const FacturacionDashboard = () => {
                                 </p>
                             )}
                         </>
-                    ) : (
-                        <p className="text-xs text-slate-400">No queda nada por emitir este mes.</p>
+                    ) : resumen?.sinCrear > 0 ? null : (
+                        <p className="text-xs text-slate-500">No queda nada por emitir este mes.</p>
                     )}
                 </Tarjeta>
             </div>

@@ -8,6 +8,7 @@
 import { pool } from '../database/db.js';
 import { hoyChile } from '../lib/hoyChile.js';
 import { hayPlan } from './cobranza/plan.js';
+import { cobrosSinCrear } from './cobrosPorPlan.js';
 import { anioTributarioActual } from '../lib/rentaFormulario.js';
 import { diasHasta, nombrePeriodo, periodoQueToca, sumarMesesPeriodo } from '../lib/declaraciones.js';
 import { fechasDeRenta, proximaDelMes } from '../lib/fechasOficina.js';
@@ -71,6 +72,10 @@ async function leerF29(org) {
   } catch (e) { console.warn('⚠️  Dashboard · F29:', e.message); return {}; }
 }
 
+// Los cobros del mes que todavía no se crean: sin ellos el mes parecía al día (22-12-2026).
+const faltanDelMes = (org, hoy) => cobrosSinCrear(pool, { organizacionId: org, mes: `date_trunc('month', '${hoy}'::date)::date` })
+  .then((r) => r.n).catch((e) => { console.error('⚠️  Dashboard, cobros sin crear:', e.message); return 0; });
+
 /**
  * LAS PRÓXIMAS FECHAS · 22-12-2026: ya corridas al día hábil, con la cuenta real de cada una.
  * [{ clave, titulo, fecha, corrida, detalle }] en orden.
@@ -82,6 +87,7 @@ export async function fechasQueVienen(org, hoy = hoyChile()) {
   const periodo = sumarMesesPeriodo(f29.fecha.slice(0, 7), -1);
   const PROPIOS = 'organizacion_id IS NOT DISTINCT FROM $1::uuid AND es_prueba IS NOT TRUE';
   const uno = async (sql, params) => (await pool.query(sql, params)).rows[0];
+  const sinCrear = await faltanDelMes(org, hoy);
   const [lote, facturas, declaran, previred, renta] = await Promise.all([
     uno(`SELECT count(*)::int AS n FROM cobro_mensual WHERE ${PROPIOS} AND estado = 'POR_EMITIR' AND periodo = date_trunc('month', $2::date)`, [org, hoy]),
     // La fecha de verdad: la del próximo grupo de facturas que vence.
@@ -97,7 +103,7 @@ export async function fechasQueVienen(org, hoy = hoyChile()) {
     renta: { titulo: `Declaración de renta ${at}`, detalle: renta ? `${renta.sin_formulario} contratada${s(renta.sin_formulario)} sin formulario` : 'Formulario 22' },
   };
   return [
-    { clave: 'lote', titulo: 'Emitir el lote del mes', ...proximaDelMes(28, hoy, fer), detalle: `${lote.n} cobro${s(lote.n)} por emitir` },
+    { clave: 'lote', titulo: 'Emitir el lote del mes', ...proximaDelMes(28, hoy, fer), detalle: `${lote.n + sinCrear} cobro${s(lote.n + sinCrear)} por emitir` },
     ...(facturas.fecha ? [{ clave: 'vencen', titulo: 'Vencen facturas', fecha: facturas.fecha, corrida: null, detalle: `${facturas.n} por cobrar en plazo` }] : []),
     { clave: 'previred', titulo: 'Cotizaciones Previred', ...proximaDelMes(13, hoy, fer), detalle: `${previred.n} empresa${s(previred.n)} con trabajadores` },
     { clave: 'f29', titulo: 'Declaración F29', ...f29, detalle: declaran.total ? `${declaran.n} por declarar de ${nombrePeriodo(periodo)}` : `Período de ${nombrePeriodo(periodo)}` },
@@ -109,6 +115,7 @@ export async function fechasQueVienen(org, hoy = hoyChile()) {
 export async function pendientesDeHoy({ org, usuarioId, cobranza = null, oficinas = null }) {
   const hoy = hoyChile();
   const PROPIOS = 'organizacion_id IS NOT DISTINCT FROM $1::uuid AND es_prueba IS NOT TRUE';
+  const sinCrear = Number(hoy.slice(8, 10)) >= 26 ? await faltanDelMes(org, hoy) : 0;
   const [flow, emitir, venc, correos, tareas, wa, casos, banco, renta, f29] = await Promise.all([
     leer(`SELECT count(*) FILTER (WHERE cobro_id IS NOT NULL)::int AS n, COALESCE(sum(monto) FILTER (WHERE cobro_id IS NOT NULL), 0)::float8 AS m,
                  count(*) FILTER (WHERE cobro_id IS NULL)::int AS sin, COALESCE(sum(monto) FILTER (WHERE cobro_id IS NULL), 0)::float8 AS msin FROM pago_flow WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid AND estado = 'pagado' AND revision = 'por_revisar'`, [org]),
@@ -138,7 +145,7 @@ export async function pendientesDeHoy({ org, usuarioId, cobranza = null, oficina
     banco: banco.actualizado ? { saldo: banco.saldo ?? null, actualizado: banco.actualizado, error } : null,
     pendientes: armarPendientes({
       dia: Number(hoy.slice(8, 10)), waCaido: wa.n, bancoError: error, pagosPorAprobar: flow.n, montoPorAprobar: flow.m, pagosSinFactura: flow.sin, montoSinFactura: flow.msin, comprobantes: casos.comprobantes, porAprobar: casos.aprobar,
-      vencidas: venc.n, montoVencido: cobranza?.vencido, porEmitir: emitir.mes, porEmitirAtrasadas: emitir.antes, mesAtrasado: emitir.cual, misTareas: tareas.n, correosFallidos: correos.n, oficinasVencidas: oficinas?.vencidas, rentaPorRevisar: renta.revisar, rentaSinCuenta: renta.sin_cuenta,
+      vencidas: venc.n, montoVencido: cobranza?.vencido, porEmitir: (Number(emitir.mes) || 0) + sinCrear, porEmitirAtrasadas: emitir.antes, mesAtrasado: emitir.cual, misTareas: tareas.n, correosFallidos: correos.n, oficinasVencidas: oficinas?.vencidas, rentaPorRevisar: renta.revisar, rentaSinCuenta: renta.sin_cuenta,
       f29Preparar: f29.preparar, f29Vencidos: f29.vencidos, f29Dias: diasHasta(f29.vence), sinClaveSii: f29.sinClave,
     }),
   };

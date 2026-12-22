@@ -68,9 +68,9 @@ describe('Cobro del Mes · tarjetas', () => {
   test('las tarjetas dicen si el monto es neto o con IVA', async () => {
     const ui = await leer('components/facturacion/tabs/CobrosMensuales.jsx');
     assert.match(ui, /label="Honorarios del mes"[\s\S]{0,120}neto ·/);
-    assert.match(ui, /cobranza\?\.falta\)\} con IVA/);
-    assert.match(ui, /faltaVencida \?\? resumen\.montoVencido\)\} con IVA/);
-    assert.match(ui, /en \$0 · no se facturan/);
+    assert.match(ui, /cobranza\?\.falta\)\} c\/IVA/);
+    assert.match(ui, /faltaVencida \?\? resumen\.montoVencido\)\} c\/IVA/);
+    assert.match(await leer("components/facturacion/cobranza/FacturacionMensual.jsx"), /en \$0 · no se facturan/);
   });
 });
 

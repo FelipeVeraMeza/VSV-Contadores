@@ -16,7 +16,7 @@ const FacturasFueraDeCiclo = ({ sessionId }) => {
   }, [sessionId]);
   if (!(d?.total > 0)) return null;
   return (
-    <details className="group flex-shrink-0 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5">
+    <details className="group flex-shrink-0 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1">
       <summary className="cursor-pointer list-none flex items-center gap-2 min-w-0 text-[12px] text-amber-900">
         <AlertTriangle size={14} className="text-amber-600 shrink-0" />
         <span className="truncate"><b>{d.total} factura{d.total === 1 ? '' : 's'} fuera del ciclo de cobro</b> · <b className="tabular-nums">{clp(d.monto)}</b></span>

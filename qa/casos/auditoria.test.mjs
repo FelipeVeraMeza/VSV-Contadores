@@ -68,7 +68,9 @@ describe('Los registros existentes sirven para auditar', () => {
       'cargar_planilla_noviembre', 'marcar_pagadas_junio_2026']);
     // Lo que corre solo (la sincronización de Flow por horario) no tiene usuario:
     // vale si lo dice en la descripción. Revisado el 01-12-2026.
-    const esAutomatico = (r) => String(r.descripcion || '').startsWith('Autom');   // «Automático · …»
+    // Los primeros pagos por link (22-12-2026) no llevaban ese comienzo: lo dice su acción.
+    const esAutomatico = (r) => String(r.descripcion || '').startsWith('Autom')
+      || ['pago_link_automatico', 'pago_link_ligado_solo'].includes(r.accion);
     for (const r of rows) {
       if (!r.usuario_id && (MANTENIMIENTOS.has(r.accion) || esAutomatico(r))) continue;
       assert.ok(r.usuario_id, `un registro de "${r.accion}" no dice quién lo hizo`);

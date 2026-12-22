@@ -250,7 +250,7 @@ const GlobalCompanySelector = () => {
             ) : (
                 <>
                     <div className="fixed inset-0 z-40" onClick={cerrar} />
-                    <div className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-[#e5ddd0] bg-white p-1.5 shadow-xl shadow-black/[0.08]">
+                    <div className="absolute left-0 top-full z-50 mt-2 w-[26rem] max-w-[calc(100vw-2rem)] rounded-xl border border-[#e5ddd0] bg-white p-1.5 shadow-xl shadow-black/[0.08]">
                         {lista(false)}
                     </div>
                 </>

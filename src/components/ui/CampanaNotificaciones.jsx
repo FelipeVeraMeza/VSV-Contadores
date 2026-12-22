@@ -237,7 +237,7 @@ const CampanaNotificaciones = () => {
     return (
         <div className="relative" ref={caja}>
             <button
-                onClick={() => setAbierta(v => !v)}
+                onClick={() => setAbierta(v => !v)} aria-expanded={abierta}
                 aria-label={pendientes ? `${pendientes} avisos sin leer` : 'Avisos'}
                 title={pendientes ? `${pendientes} sin leer` : 'Sin avisos nuevos'}
                 className="flex h-11 w-10 md:h-10 items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"

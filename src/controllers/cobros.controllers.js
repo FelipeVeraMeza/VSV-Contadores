@@ -12,7 +12,7 @@ import { reservarLote33, liberarLote33, progresoLoteController } from './dte.con
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 import { mesDe } from '../lib/vencimiento.js';
 import { esFechaValida, hoyChile, mesChile, diaDe } from '../lib/hoyChile.js';
-import { SQL_PRECIO_PLAN, generarCobrosDelMes, sincronizarFicha } from '../services/cobrosPorPlan.js';
+import { SQL_PRECIO_PLAN, cobrosSinCrear, generarCobrosDelMes, sincronizarFicha } from '../services/cobrosPorPlan.js';
 import { errorDePagoManual } from '../lib/pagoDeCobro.js';
 import { avisarPagoAlCliente, avisarCorreccionPago } from '../utils/avisoPagoCliente.js';
 
@@ -397,6 +397,8 @@ export const resumenCobros = async (req, res) => {
                                    )), 0)                                  AS monto_bloqueado_mora,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO')          AS pendiente_pago,
                 COUNT(*) FILTER (WHERE estado = 'PAGADA')                  AS pagada,
+                -- Pagó y nunca se le hizo la factura (22-12-2026).
+                COUNT(*) FILTER (WHERE estado = 'PAGADA' AND COALESCE(TRIM(folio), '') = '') AS pagadas_sin_factura,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_RECIBO')        AS pendiente_recibo,
                 COUNT(*) FILTER (WHERE estado = 'PENDIENTE_PAGO'
                                    AND fecha_vencimiento < (now() AT TIME ZONE 'America/Santiago')::date)   AS vencidos,
@@ -538,6 +540,15 @@ export const resumenCobros = async (req, res) => {
         // Día y mes de Chile, no del servidor (UTC en Railway).
         const diaDelMes = Number(hoyChile().slice(8, 10));
         const porEmitir = parseInt(r.por_emitir) || 0;
+        // LOS QUE FALTA CREAR · 22-12-2026. Solo del mes en curso: el resumen
+        // contaba lo ya creado, y con el mes sin preparar decía «todo facturado»
+        // y el aviso del día 26 no salía. Si la cuenta falla, el resumen igual sirve.
+        const esMesEnCurso = !per || per.slice(0, 7) === mesChile();
+        const falta = esMesEnCurso
+            ? await cobrosSinCrear(pool, { organizacionId, mes: MES_EN_CURSO_SQL })
+                .catch((e) => { console.error('⚠️  Cobros sin crear:', e.message); return null; })
+            : null;
+        const sinCrear = falta?.n || 0;
         // Cuántos días faltan para la fecha de facturación (0 = ya toca)
         const diasParaFacturar = diaDelMes >= DIA_AVISO_FACTURACION ? 0 : DIA_AVISO_FACTURACION - diaDelMes;
 
@@ -546,6 +557,8 @@ export const resumenCobros = async (req, res) => {
             periodo: per || `${mesChile()}-01`,
             total: parseInt(r.total) || 0,
             porEmitir,
+            sinCrear, montoSinCrear: falta?.monto || 0, sinCrearConFactura: falta?.conFactura || 0,
+            pagadasSinFactura: parseInt(r.pagadas_sin_factura) || 0,
             // Los que de verdad se emitirían (sin los $0 ni los que están en mora)
             facturables: parseInt(r.facturables) || 0,
             // Y los que NO, por arrastrar deuda: la diferencia entre «Por emitir»
@@ -589,7 +602,7 @@ export const resumenCobros = async (req, res) => {
             },
             formaPagoDefault: org?.forma_pago_default || null,
             // Aviso: desde el día 26 y mientras queden facturas por emitir
-            avisoFacturacion: diaDelMes >= DIA_AVISO_FACTURACION && porEmitir > 0,
+            avisoFacturacion: diaDelMes >= DIA_AVISO_FACTURACION && (porEmitir + sinCrear) > 0,
             diaFacturacion: DIA_AVISO_FACTURACION,  // día del mes en que toca facturar
             diasParaFacturar                        // cuenta regresiva
         });

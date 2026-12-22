@@ -17,7 +17,7 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pedir, pool, cerrar, alTerminar, sesionDe } from '../arnes.mjs';
-import { generarCobrosDelMes, darDeBajaPlan } from '../../src/services/cobrosPorPlan.js';
+import { cobrosSinCrear, generarCobrosDelMes, darDeBajaPlan } from '../../src/services/cobrosPorPlan.js';
 
 after(cerrar);
 
@@ -84,8 +84,12 @@ describe('Cobro por plan: cada plan vigente genera su cobro', () => {
         await contratar(emp, go.id, 30000);
         await contratar(emp, ov.id, 70000, { principal: false });
 
+        // Lo que la pantalla promete («Falta preparar 2») es lo que el botón crea (22-12-2026).
+        const contar = () => cobrosSinCrear(pool, { organizacionId: s.organizacion_id, mes: MES('2031-05'), empresaIds: [emp] });
+        assert.deepEqual(await contar(), { n: 2, monto: 100000, conFactura: 0 });
         const r = await generar(s.organizacion_id, emp, MES('2031-05'));
         assert.equal(r.generados, 2);
+        assert.equal((await contar()).n, 0, 'después de crearlos no falta ninguno');
         const [mensual, anual] = await cobrosDe(emp, MES('2031-05'));
         assert.equal(mensual.monto, 30000);
         assert.equal(mensual.desde, null, 'la mensualidad no lleva rango');

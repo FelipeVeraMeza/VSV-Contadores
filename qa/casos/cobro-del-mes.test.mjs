@@ -154,11 +154,12 @@ describe('Los cobros que no ve nadie', () => {
     // Facturación y el Cobro del Mes queda con una línea: cuántos se facturan
     // y cuántos están bloqueados por deuda. Lo que se vigila no cambia: que el
     // «94» de arriba y el «88» del botón tengan explicación a la vista.
-    const cobros = readFileSync(new URL(
-      '../../src/components/facturacion/tabs/CobrosMensuales.jsx', import.meta.url), 'utf8');
+    // Desde el 22-12-2026 esa línea es la franja «Facturación mensual».
+    const cobros = readFileSync(new URL('../../src/lib/facturacionMensual.js', import.meta.url), 'utf8')
+      + readFileSync(new URL('../../src/components/facturacion/cobranza/FacturacionMensual.jsx', import.meta.url), 'utf8');
     const dash = readFileSync(new URL(
       '../../src/components/facturacion/tabs/FacturacionDashboard.jsx', import.meta.url), 'utf8');
-    assert.ok(/listos para facturar/.test(cobros) && /bloqueados por deuda/.test(cobros),
+    assert.ok(/ para facturar/.test(cobros) && /bloqueados por deuda/.test(cobros),
       'el Cobro del Mes dejó de explicar la diferencia: vuelven a quedar «94» ' +
       'arriba y «88» en el botón sin nada que la explique');
     assert.ok(/flexGrow: t\.n/.test(dash),

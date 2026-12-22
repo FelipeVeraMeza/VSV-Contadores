@@ -50,6 +50,15 @@ export async function abrirTransaccion() {
     await c.query(readFileSync(fileURLToPath(new URL('../src/DatabaseThings/migrations/2026-10-23_pagos_prueba_prospectos.sql', import.meta.url)), 'utf8'));
   }
 
+  // LOS CANDADOS, CON OTRO NOMBRE · 22-12-2026. Esta transacción dura lo que dura
+  // la suite (hasta 7 minutos) y sus candados, hasta el ROLLBACK. Con los mismos
+  // nombres de producción, «Enviar al cliente» de un contrato real quedó esperando
+  // a las pruebas. Con prefijo propio, nadie de afuera los espera.
+  const aislar = (texto, params) => (typeof texto === 'string' && /pg_(try_)?advisory/i.test(texto) && Array.isArray(params)
+    ? params.map((x) => (typeof x === 'string' ? `qa:${process.pid}:${x}` : x)) : params);
+  // Y si algo de producción tiene tomada una fila, la prueba falla: no se queda en la cola.
+  await c.query(`SET LOCAL lock_timeout = '8s'`);
+
   const original = { query: pool.query.bind(pool), connect: pool.connect.bind(pool) };
   let n = 0;
   // Las consultas van de a una por la misma conexión, en orden.
@@ -58,7 +67,7 @@ export async function abrirTransaccion() {
   const suelta = (texto, params) => enCola(async () => {
     const sp = `q${++n}`;
     await c.query(`SAVEPOINT ${sp}`);
-    try { const r = await c.query(texto, params); await c.query(`RELEASE SAVEPOINT ${sp}`); return r; }
+    try { const r = await c.query(texto, aislar(texto, params)); await c.query(`RELEASE SAVEPOINT ${sp}`); return r; }
     catch (e) { await c.query(`ROLLBACK TO SAVEPOINT ${sp}`); throw e; }
   });
   pool.query = (texto, params) => suelta(texto, params);
@@ -70,7 +79,7 @@ export async function abrirTransaccion() {
         if (sql === 'BEGIN') return enCola(() => c.query(`SAVEPOINT ${sp}`));
         if (sql === 'COMMIT') return enCola(() => c.query(`RELEASE SAVEPOINT ${sp}`));
         if (sql === 'ROLLBACK') return enCola(() => c.query(`ROLLBACK TO SAVEPOINT ${sp}`).then(() => c.query(`RELEASE SAVEPOINT ${sp}`)));
-        return enCola(() => c.query(texto, params));
+        return enCola(() => c.query(texto, aislar(texto, params)));
       },
       release: () => {},
     };

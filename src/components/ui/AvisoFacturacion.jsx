@@ -38,6 +38,8 @@ const AvisoFacturacion = () => {
   if (!esAdmin || !resumen) return null;
 
   const avisoFacturar = !!resumen.avisoFacturacion;   // día ≥ 26 y quedan por emitir
+  // Con los que todavía no se crean: con el mes sin preparar decía 0 (22-12-2026).
+  const porFacturar = (Number(resumen.porEmitir) || 0) + (Number(resumen.sinCrear) || 0);
   const vencidos = resumen.vencidos || 0;
   const totalAvisos = (avisoFacturar ? 1 : 0) + (vencidos > 0 ? 1 : 0);
 
@@ -46,7 +48,7 @@ const AvisoFacturacion = () => {
   return (
     <div className="relative">
       <button
-        onClick={() => setAbierto(v => !v)}
+        onClick={() => setAbierto(v => !v)} aria-expanded={abierto}
         className="relative h-10 w-10 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors"
         title="Facturación del mes"
       >
@@ -76,8 +78,8 @@ const AvisoFacturacion = () => {
                       <CalendarClock size={12} /> Toca facturar
                     </p>
                     <p className="text-slate-600 text-xs mt-1 leading-relaxed">
-                      Quedan <span className="font-semibold text-slate-900">{resumen.porEmitir}</span> empresas por facturar
-                      este mes ({clp(resumen.montoPorEmitir)}).
+                      Quedan <span className="font-semibold text-slate-900">{porFacturar}</span> cobros por facturar
+                      este mes ({clp((Number(resumen.montoPorEmitir) || 0) + (Number(resumen.montoSinCrear) || 0))} neto).
                     </p>
                   </button>
                 )}
@@ -94,19 +96,19 @@ const AvisoFacturacion = () => {
                 )}
 
                 {/* Cuenta regresiva: siempre visible cuando aún no toca facturar */}
-                {!avisoFacturar && resumen.porEmitir > 0 && (
+                {!avisoFacturar && porFacturar > 0 && (
                   <button onClick={irACobros} className="w-full text-left p-3 rounded-xl bg-slate-50 border border-[#efe8dd] hover:bg-slate-100 transition-colors">
                     <p className="flex items-center gap-1.5 text-emerald-600 font-semibold text-xs">
                       <CalendarClock size={12} /> Próxima facturación: día {resumen.diaFacturacion}
                     </p>
                     <p className="text-slate-500 text-xs mt-1 leading-relaxed">
                       Faltan <span className="font-semibold text-slate-900">{resumen.diasParaFacturar}</span> días ·
-                      {' '}<span className="font-semibold text-slate-900">{resumen.porEmitir}</span> empresas por facturar.
+                      {' '}<span className="font-semibold text-slate-900">{porFacturar}</span> cobros por facturar.
                     </p>
                   </button>
                 )}
 
-                {totalAvisos === 0 && resumen.porEmitir === 0 && (
+                {totalAvisos === 0 && porFacturar === 0 && (
                   <p className="p-4 text-center text-slate-400 text-xs font-medium">
                     Todo al día ✓
                   </p>

@@ -19,6 +19,7 @@
 import cron from 'node-cron';
 import { pool } from '../database/db.js';
 import { notificar } from './notificaciones.js';
+import { cobrosSinCrear } from '../services/cobrosPorPlan.js';
 
 export const HORARIO = '0 9 28 * *';
 export const TIPO = 'lote_mensual';
@@ -27,9 +28,14 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
     'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 /** El texto del aviso para el mes de servicio 'AAAA-MM' y la cantidad por emitir. */
-export const textoAviso = (periodo, porEmitir) => ({
+export const textoAviso = (periodo, porEmitir, sinCrear = 0) => ({
     titulo: `Hoy toca emitir el lote de ${MESES[Number(periodo.slice(5, 7)) - 1]}`,
-    descripcion: porEmitir > 0
+    // Con el mes sin preparar decía «no quedan cobros por emitir» el mismo día
+    // en que faltaban todos (22-12-2026).
+    descripcion: sinCrear > 0
+        ? `Falta preparar ${sinCrear} cobro(s) del servicio de ${MESES[Number(periodo.slice(5, 7)) - 1]} ${periodo.slice(0, 4)}. `
+          + 'Entra a Facturación → Cobranza, prepara la facturación mensual, revisa los precios y emite.'
+        : porEmitir > 0
         ? `Quedan ${porEmitir} cobro(s) por emitir del servicio de ${MESES[Number(periodo.slice(5, 7)) - 1]} ${periodo.slice(0, 4)}. `
           + 'Revisa la planilla de precios y emite desde Facturación → Cobranza.'
         : `No quedan cobros por emitir del servicio de ${MESES[Number(periodo.slice(5, 7)) - 1]}: revisa que el lote esté completo.`,
@@ -44,7 +50,7 @@ let corriendo = false;
 
 /** Una pasada. Nunca lanza. Dependencias cambiables para la prueba. */
 export async function pasadaAvisoLote({
-    db = pool, avisar = notificar, ahora = () => new Date(),
+    db = pool, avisar = notificar, ahora = () => new Date(), contarSinCrear = cobrosSinCrear,
 } = {}) {
     if (corriendo) return { omitida: 'ya hay una pasada en curso' };
     corriendo = true;
@@ -66,7 +72,9 @@ export async function pasadaAvisoLote({
                                      WHERE n.usuario_id = u.id AND n.tipo = $2
                                        AND n.entidad_id IS NOT DISTINCT FROM NULL AND n.titulo LIKE $3)`,
                 [o.organizacion_id, TIPO, `%${MESES[Number(periodo.slice(5, 7)) - 1]}%`]);
-            const { titulo, descripcion } = textoAviso(periodo, o.por_emitir);
+            const falta = await contarSinCrear(db, { organizacionId: o.organizacion_id, mes: `'${periodo}-01'::date` })
+                .catch((e) => { console.error('⚠️  Aviso del lote, cobros sin crear:', e.message); return { n: 0 }; });
+            const { titulo, descripcion } = textoAviso(periodo, o.por_emitir, falta.n);
             for (const a of admins) {
                 await avisar({ para: a.id, tipo: TIPO, prioridad: 'alta', organizacionId: o.organizacion_id,
                     titulo, descripcion, entidad: 'cobro_mensual' });

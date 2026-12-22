@@ -65,6 +65,42 @@ export const sqlPlanToca = (mes) => `(
     ))`;
 
 /**
+ * LOS PLANES A LOS QUE LES FALTA SU COBRO DEL MES. Una sola regla para crearlos
+ * (generarCobrosDelMes) y para contarlos (cobrosSinCrear): si fueran dos, la
+ * pantalla prometería un número y el botón crearía otro.
+ */
+const sqlFaltaCobro = (mes) => `
+           FROM empresa_plan ep
+           JOIN empresa e ON e.id = ep.empresa_id
+           JOIN plan p ON p.id = ep.plan_id
+          WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
+            AND ($2::uuid[] IS NULL OR e.id = ANY($2::uuid[]))
+            AND ${SQL_EMPRESA_FACTURABLE}
+            AND ep.fecha_termino IS NULL
+            AND ep.fecha_inicio < (${mes} + INTERVAL '1 month')
+            -- FREE o en $0: el cliente sigue activo, pero no hay nada que cobrar.
+            AND ${SQL_PRECIO_PLAN} > 0
+            AND ${sqlPlanToca(mes)}
+            -- Ya tiene su cobro de este mes (emitido o no): no se toca.
+            AND NOT EXISTS (SELECT 1 FROM cobro_mensual c WHERE c.empresa_plan_id = ep.id AND c.periodo = ${mes})`;
+
+/**
+ * Cuántos cobros del mes faltan por crear y cuánto suman (neto). Solo lee.
+ * `conFactura`: los que ya tienen otra factura este mes; conviene mirarlos antes
+ * de emitir para no cobrar dos veces lo mismo.
+ */
+export async function cobrosSinCrear(cliente, { organizacionId = null, mes, empresaIds = null }) {
+    const { rows: [r] } = await cliente.query(
+        `SELECT COUNT(*)::int AS n, COALESCE(SUM(${SQL_PRECIO_PLAN}), 0)::float8 AS monto,
+                COUNT(*) FILTER (WHERE EXISTS (
+                    SELECT 1 FROM cobro_mensual o WHERE o.empresa_id = e.id AND o.periodo = ${mes}
+                       AND o.estado::text NOT IN ('ANULADA', 'POR_EMITIR')))::int AS con_factura
+         ${sqlFaltaCobro(mes)}`,
+        [organizacionId, empresaIds]);
+    return { n: r?.n || 0, monto: r?.monto || 0, conFactura: r?.con_factura || 0 };
+}
+
+/**
  * Crea los cobros del mes (uno por plan vigente al que le toque) y depura los
  * por emitir que ya no corresponden. Idempotente.
  * @param {object} cliente  pg client (idealmente en una transacción)
@@ -86,19 +122,7 @@ export async function generarCobrosDelMes(cliente, { organizacionId = null, mes,
                 CASE WHEN COALESCE(${SQL_MESES}, 1) > 1 THEN ${mes} END,
                 CASE WHEN COALESCE(${SQL_MESES}, 1) > 1
                      THEN (${mes} + make_interval(months => ${SQL_MESES} - 1))::date END
-           FROM empresa_plan ep
-           JOIN empresa e ON e.id = ep.empresa_id
-           JOIN plan p ON p.id = ep.plan_id
-          WHERE ($1::uuid IS NULL OR e.organizacion_id = $1)
-            AND ($2::uuid[] IS NULL OR e.id = ANY($2::uuid[]))
-            AND ${SQL_EMPRESA_FACTURABLE}
-            AND ep.fecha_termino IS NULL
-            AND ep.fecha_inicio < (${mes} + INTERVAL '1 month')
-            -- FREE o en $0: el cliente sigue activo, pero no hay nada que cobrar.
-            AND ${SQL_PRECIO_PLAN} > 0
-            AND ${sqlPlanToca(mes)}
-            -- Ya tiene su cobro de este mes (emitido o no): no se toca.
-            AND NOT EXISTS (SELECT 1 FROM cobro_mensual c WHERE c.empresa_plan_id = ep.id AND c.periodo = ${mes})
+         ${sqlFaltaCobro(mes)}
          ON CONFLICT DO NOTHING`,
         [organizacionId, empresaIds]);
 

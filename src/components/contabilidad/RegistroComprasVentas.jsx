@@ -369,7 +369,7 @@ const RegistroComprasVentas = ({ empresaId: propEmpresaId, onGuardarSuperficial 
               </table>
             </div>
             
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-50 border-t border-[#efe8dd] relative z-30">
+            <div className="flex items-center justify-between px-6 py-4 bg-slate-50 border-t border-[#efe8dd]">
               <div className="text-xs text-slate-400 font-medium">
                 MOSTRANDO {(currentPage - 1) * ITEMS_PER_PAGE + 1} - {Math.min(currentPage * ITEMS_PER_PAGE, documentosActivos.length)} DE {documentosActivos.length}
               </div>
