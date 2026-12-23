@@ -104,7 +104,7 @@ const Cronometro = ({ desde }) => {
 // tarde ya nadie escribe nada. Se puede saltar: obligar a escribir para poder
 // seguir usando el sistema sería peor. Vive acá y no en la pantalla de
 // Reuniones porque ahora se puede colgar desde cualquier módulo.
-const NotaFinalModal = ({ reunion, onListo, onSaltar }) => {
+const NotaFinalModal = ({ reunion, onListo, onSaltar, onVolver }) => {
     const [notas, setNotas] = useState('');
     const [guardando, setGuardando] = useState(false);
     const cerrar = async () => {
@@ -137,6 +137,10 @@ const NotaFinalModal = ({ reunion, onListo, onSaltar }) => {
                         Guardar y cerrar
                     </button>
                 </div>
+                <button onClick={onVolver} disabled={guardando}
+                    className="w-full mt-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 rounded-lg py-2 flex items-center justify-center gap-1.5">
+                    <Video size={13} /> ¿Se cortó o saliste sin querer? Volver a la llamada
+                </button>
             </div>
         </div>
     );
@@ -383,10 +387,10 @@ export const LlamadaProvider = ({ children }) => {
     // convocó — al invitado que se va antes no le corresponde cerrar nada.
     const colgar = useCallback(async () => {
         const actual = llamadaRef.current?.reunion;
-        // Jitsi avisa el colgado DOS veces (`readyToClose` y
-        // `videoConferenceLeft`), seguidas. La ref se actualizaba recién tras el
-        // redibujo, así que la segunda veía la reunión todavía viva: dos
-        // salidas registradas y la lista leída dos veces. Se suelta acá mismo.
+        // Colgar puede llegar dos veces seguidas (el botón «Salir» y el aviso de
+        // Jitsi). La ref se actualizaba recién tras el redibujo, así que la
+        // segunda veía la reunión todavía viva: dos salidas registradas y la
+        // lista leída dos veces. Se suelta acá mismo.
         llamadaRef.current = null;
         setLlamada(null);
         setModo('dock');
@@ -550,6 +554,7 @@ export const LlamadaProvider = ({ children }) => {
                     reunion={pedirNota}
                     onListo={() => { setPedirNota(null); setCambios((n) => n + 1); }}
                     onSaltar={() => { setPedirNota(null); setCambios((n) => n + 1); }}
+                    onVolver={() => { const r = pedirNota; setPedirNota(null); entrar(r); }}
                 />
             )}
         </LlamadaContext.Provider>

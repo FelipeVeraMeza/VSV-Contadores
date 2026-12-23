@@ -31,7 +31,7 @@ import * as flowApi from './flowApi.js'
 import { ErrorFlow } from './flowApi.js'
 import * as pf from './pagosFlow.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
-import { decidirCargo, bloqueoPorEstado, ordenDeCargo } from '../../lib/cargoTarjeta.js'
+import { decidirCargo, bloqueoPorEstado, ordenDeCargo, topeDeCargo } from '../../lib/cargoTarjeta.js'
 import { bancoConRobot } from '../../lib/cartola.js'
 import { hoyChile, sumarDias } from '../../lib/hoyChile.js'
 
@@ -44,6 +44,7 @@ const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`
 export const cargoEncendido = (env = process.env) => env.FLOW_CARGO_AUTOMATICO === '1'
 export const modoPrueba = (env = process.env) => env.FLOW_CARGO_MODO_PRUEBA !== '0'
 export const limiteDiario = (env = process.env) => Math.max(1, Number(env.FLOW_CARGO_LIMITE_DIARIO) || 40)
+export const tope = (env = process.env) => topeDeCargo(env.FLOW_CARGO_TOPE)
 
 export const urlEnlaceTarjeta = (token) => `${PUBLIC_API}/flow/tarjeta/${token}`
 export const urlRetornoTarjeta = () => `${PUBLIC_API}/flow/tarjeta-retorno`
@@ -79,6 +80,14 @@ const SQL_COBROS = `
          COALESCE((SELECT SUM(a.monto) FROM cobro_abono a WHERE a.cobro_id = cm.id), 0) AS abonado,
          EXISTS (SELECT 1 FROM pago_flow p WHERE p.cobro_id = cm.id AND p.estado = 'pagado'
                    AND p.revision = 'por_revisar') AS "pagadoPorFlow",
+         -- Lo que pagó normalmente: el mayor de sus últimos 6 meses del mismo plan (el
+         -- cobro mismo no sirve de comparación, siempre calza consigo).
+         (SELECT max(x.monto_esperado) FROM (SELECT h.monto_esperado FROM cobro_mensual h
+            WHERE h.empresa_id = cm.empresa_id AND h.id <> cm.id AND h.es_prueba IS NOT TRUE
+              AND h.empresa_plan_id IS NOT DISTINCT FROM cm.empresa_plan_id
+              AND h.estado <> 'ANULADA' AND h.periodo < cm.periodo
+            ORDER BY h.periodo DESC LIMIT 6) x) AS "habitual",
+         (cm.empresa_plan_id IS NULL) AS "puntual",
          e.razon_social AS empresa, e.email_corporativo, e.es_principal AS "esPrincipal",
          (e.en_cartera IS NOT FALSE AND e.activo IS NOT FALSE) AS "enCartera",
          fc.estado AS "tarjetaEstado", fc.customer_id AS "customerId", fc.tarjeta_ultimos AS "tarjetaUltimos",
@@ -93,7 +102,7 @@ const SQL_COBROS = `
                              AND fc.organizacion_id IS NOT DISTINCT FROM cm.organizacion_id`
 
 /** Lo que decidirCargo recibe, a partir de una fila de SQL_COBROS. */
-export function entradaDeFila(f, transferidos = new Set()) {
+export function entradaDeFila(f, senales = { cobros: new Set(), sueltos: [] }) {
   const base = {
     estado: f.estado, montoEsperado: Number(f.monto_esperado) || 0,
     montoFacturado: f.monto_facturado === null ? null : Number(f.monto_facturado),
@@ -103,19 +112,23 @@ export function entradaDeFila(f, transferidos = new Set()) {
     cobroId: f.cobroId, empresaId: f.empresaId, empresa: f.empresa,
     estado: f.estado, folio: f.folio, esPrueba: Boolean(f.esPrueba),
     saldo: saldoDeCobro(base).falta,
-    // Lo que paga normalmente: el precio pactado con IVA (para el tope del doble).
-    referencia: montosDeCobro({ montoEsperado: base.montoEsperado, tipoDte: f.tipo_dte }).bruto,
+    // Lo que paga normalmente, con IVA (para el tope del doble). Sin historia, su precio pactado.
+    referencia: montosDeCobro({ montoEsperado: Number(f.habitual) || base.montoEsperado, tipoDte: f.tipo_dte }).bruto,
+    puntual: Boolean(f.puntual),
     vence: f.vence, periodo: f.periodo, emitida: f.emitida,
-    pagadoPorFlow: Boolean(f.pagadoPorFlow), transferido: transferidos.has(f.cobroId),
+    pagadoPorFlow: Boolean(f.pagadoPorFlow), transferido: senales.cobros.has(f.cobroId),
+    pagoSinLigar: sueltoDe(senales.sueltos, f),
     enCartera: f.enCartera !== false,
     tarjeta: { estado: f.tarjetaEstado || null, pausaMes: f.pausaMes || null, ultimos: f.tarjetaUltimos || null },
     intentos: Array.isArray(f.intentos) ? f.intentos : (typeof f.intentos === 'string' ? JSON.parse(f.intentos) : []),
   }
 }
 
-async function transferidosDe(organizacionId) {
-  try { return await pf.cobrosConTransferencia(organizacionId) } catch { return new Set() }
-}
+// Un pago del cliente sin factura, del día de la emisión en adelante (con 5 días
+// de margen: hay quien paga antes de recibir la factura). Uno más viejo es de otra cosa.
+const DIAS_ANTES_DE_EMITIR = 5
+const sueltoDe = (sueltos, f) => sueltos.find((s) => s.empresaId === f.empresaId
+  && (!f.emitida || !s.dia || s.dia >= sumarDias(f.emitida, -DIAS_ANTES_DE_EMITIR))) || null
 
 async function cobroConDatos(cobroId, organizacionId) {
   const { rows: [f] } = await pool.query(
@@ -255,10 +268,19 @@ async function aplicarRespuesta({ cargoId, orden, monto, organizacionId }, r) {
  * intento: 0 al inscribir · 1 día 3 · 2 reintento · 3+ a mano.
  * Devuelve { estado: 'pagado'|'rechazado'|'dudoso'|'error'|'saltado', motivo, monto, asunto }.
  */
-export async function cobrarCobro({ organizacionId, cobroId, intento, origen = 'automatico', usuario = null }, { api = flowApi } = {}) {
+export async function cobrarCobro({ organizacionId, cobroId, intento, origen = 'automatico', usuario = null, senales = null }, { api = flowApi, leerSenales = pf.senalesDePago } = {}) {
   const f = await cobroConDatos(cobroId, organizacionId)
   if (!f) throw new pf.ErrorPago('No existe esa factura.', 404)
-  const c = entradaDeFila(f, await transferidosDe(organizacionId))
+  // La corrida pasa las señales que acaba de leer; los demás las leen acá. Si no
+  // se pueden leer, NO se cobra: no se sabe si el cliente ya pagó.
+  let vistas = senales
+  if (!vistas) {
+    try { vistas = await leerSenales(organizacionId) } catch (e) {
+      console.error('❌ [CARGO TARJETA] No se pudo revisar si ya pagó:', e.message)
+      return { estado: 'saltado', motivo: 'no se pudo revisar si ya pagó por otra vía: no se cobró' }
+    }
+  }
+  const c = entradaDeFila(f, vistas)
   if (c.tarjeta.estado !== 'inscrita' || !f.customerId) return { estado: 'saltado', motivo: 'no tiene tarjeta inscrita' }
   // Las mismas razones de estado que el día 3 (ya pagó, transfirió, cargo sin
   // confirmar...). Las de fecha y topes las aplica quien decide cuándo cobrar.
@@ -348,7 +370,7 @@ export async function resolverDudosos(organizacionId, { api = flowApi } = {}) {
 // Vista previa y corrida del día
 // ---------------------------------------------------------------------------
 /** A quién se le cobraría hoy, cuánto, y quién queda fuera y por qué (RQ-47). */
-export async function vistaPrevia({ organizacionId, hoy = hoyChile(), soloPrincipal = modoPrueba() }) {
+export async function vistaPrevia({ organizacionId, hoy = hoyChile(), soloPrincipal = modoPrueba(), senales = null }) {
   const { rows } = await pool.query(
     `${SQL_COBROS}
       WHERE cm.organizacion_id IS NOT DISTINCT FROM $1::uuid
@@ -356,11 +378,12 @@ export async function vistaPrevia({ organizacionId, hoy = hoyChile(), soloPrinci
         AND cm.estado IN ('POR_EMITIR', 'PENDIENTE_PAGO')
         AND ($2::boolean IS NOT TRUE OR e.es_principal)
       ORDER BY e.razon_social, cm.periodo`, [organizacionId || null, soloPrincipal])
-  const transferidos = await transferidosDe(organizacionId)
+  if (!rows.length) return []
+  const vistas = senales || await pf.senalesDePago(organizacionId)
   return rows.map((f) => {
-    const c = entradaDeFila(f, transferidos)
+    const c = entradaDeFila(f, vistas)
     return { cobroId: c.cobroId, empresaId: c.empresaId, empresa: c.empresa, folio: c.folio, periodo: c.periodo,
-             monto: Math.round(c.saldo), ultimos: c.tarjeta.ultimos, ...decidirCargo(c, hoy) }
+             monto: Math.round(c.saldo), ultimos: c.tarjeta.ultimos, ...decidirCargo(c, hoy, { topeAbsoluto: tope() }) }
   })
 }
 
@@ -383,6 +406,9 @@ async function tomarCorrida(organizacionId, hoy) {
     `INSERT INTO cargo_corrida (organizacion_id, dia) VALUES ($1::uuid, $2::date)
      ON CONFLICT (organizacion_id, dia) DO UPDATE SET estado = 'corriendo', updated_at = now()
         WHERE cargo_corrida.estado = 'fallida'
+           -- El servidor se reinició a mitad de camino: otra pasada la termina. Cada
+           -- factura tiene su intento reservado, así que lo ya cobrado no se repite.
+           OR (cargo_corrida.estado = 'corriendo' AND cargo_corrida.updated_at < now() - interval '1 hour')
      RETURNING id`, [organizacionId, hoy])
   return f?.id || null
 }
@@ -396,14 +422,19 @@ const cerrarCorrida = (id, estado, resultado) => pool.query(
  */
 export async function corridaDelDia({
   organizacionId, hoy = hoyChile(), api = flowApi,
-  sincronizar = pf.sincronizar, banco = bancoAlDia,
+  sincronizar = pf.sincronizar, banco = bancoAlDia, leerSenales = pf.senalesDePago,
   avisar = async () => {}, encendido = cargoEncendido(), soloPrincipal = modoPrueba(), limite = limiteDiario(),
 } = {}) {
   if (!encendido) return { omitida: 'cargo automático apagado (FLOW_CARGO_AUTOMATICO)' }
   if (!api.flowConfigurado()) return { omitida: 'Flow no está configurado' }
   if (!organizacionId) return { omitida: 'sin organización' }
   const corrida = await tomarCorrida(organizacionId, hoy)
-  if (!corrida) return { omitida: 'ya corrió hoy' }
+  if (!corrida) {
+    // Las pasadas de las 12:00 y 15:00 no cobran, pero sí aclaran los cargos que
+    // quedaron sin confirmar: antes esperaban hasta el día siguiente (23-12-2026).
+    const dudososResueltos = await resolverDudosos(organizacionId, { api }).catch(() => null)
+    return { omitida: 'ya corrió hoy', dudososResueltos }
+  }
 
   const r = { dia: hoy, cobrados: [], rechazados: [], dudosos: [], revisar: [], esperan: 0, saltados: 0, porLimite: 0 }
   try {
@@ -427,13 +458,20 @@ export async function corridaDelDia({
 
     // 4. A cobrar.
     let hechos = 0
-    for (const v of await vistaPrevia({ organizacionId, hoy, soloPrincipal })) {
+    // Quién ya pagó, leído recién. Si falla, se corta acá: la corrida queda fallida.
+    let senales
+    try { senales = await leerSenales(organizacionId) } catch (e) {
+      await cerrarCorrida(corrida, 'fallida', { motivo: `no se pudo revisar quién ya pagó: ${e.message}` })
+      await avisar({ prioridad: 'alta', titulo: 'Hoy no se cobró a las tarjetas', descripcion: 'No se pudo revisar quién ya pagó por otra vía. Se reintenta en la próxima pasada.' })
+      return { fallida: e.message }
+    }
+    for (const v of await vistaPrevia({ organizacionId, hoy, soloPrincipal, senales })) {
       if (v.accion === 'saltar') { r.saltados++; continue }
       if (v.accion === 'esperar') { r.esperan++; continue }
       if (v.accion === 'revisar') { r.revisar.push({ empresa: v.empresa, folio: v.folio, motivo: v.motivo }); continue }
       if (hechos >= limite) { r.porLimite++; continue }
       hechos++
-      const x = await cobrarCobro({ organizacionId, cobroId: v.cobroId, intento: v.intento, origen: 'automatico' }, { api })
+      const x = await cobrarCobro({ organizacionId, cobroId: v.cobroId, intento: v.intento, origen: 'automatico', senales }, { api })
       const linea = { empresa: v.empresa, folio: v.folio, monto: x.monto ?? v.monto, motivo: x.motivo || null }
       if (x.estado === 'pagado') r.cobrados.push(linea)
       else if (x.estado === 'rechazado' || x.estado === 'error') r.rechazados.push(linea)

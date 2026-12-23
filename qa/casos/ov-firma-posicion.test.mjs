@@ -211,27 +211,39 @@ describe('Nombre del contrato con el cliente', async () => {
   });
 });
 
-// «OFV-» + RAZÓN SOCIAL (16-12-2026, Felipe): en MiGrup se ve de quién es.
-test('N10 «OFV-» + razón social + número, en 20 caracteres con el .pdf', async () => {
-  const { nombreOfvMigrup, esNombreOfvDe } = await import('../../src/lib/ovNombreArchivo.js');
+// «OFV-» + RAZÓN SOCIAL COMPLETA (22-12-2026, Felipe): en MiGrup se ve de quién es.
+test('N10 «OFV-» + razón social completa + número', async () => {
+  const { nombreOfvMigrup, esNombreOfvDe, LARGO_MAX_OFV } = await import('../../src/lib/ovNombreArchivo.js');
   const casos = {
-    'FERNANDO FERRUZOLA CONSTRUCCIONES SPA': /^OFV-FERNAND 2837\.pdf$/,
-    'TRANSPORTES MPC SPA': /^OFV-.+ 2837\.pdf$/,
-    'MR. PASTA SPA': /^OFV-MR 2837\.pdf$/,
+    'FERNANDO FERRUZOLA CONSTRUCCIONES SPA': 'OFV-FERNANDO FERRUZOLA CONSTRUCCIONES SPA 2837.pdf',
+    'INGENIERÍA Y CONSTRUCCIÓN ANDES SpA': 'OFV-INGENIERÍA Y CONSTRUCCIÓN ANDES SPA 2837.pdf',
+    'MR. PASTA SPA': 'OFV-MR. PASTA SPA 2837.pdf',
+    'R&R PEÑALOLÉN S.P.A.': 'OFV-R&R PEÑALOLÉN S.P.A. 2837.pdf',
+    'Bim computacion servicios integrales limitada': 'OFV-BIM COMPUTACION SERVICIOS INTEGRALES LIMITADA 2837.pdf',
+    'A/B: "C"\n*?<>|': 'OFV-A B C 2837.pdf',
   };
-  for (const [cliente, forma] of Object.entries(casos)) {
+  for (const [cliente, esperado] of Object.entries(casos)) {
     const n = nombreOfvMigrup('OV-2026-2837', cliente);
-    assert.ok(n.length <= 20, `${n} pasa de 20`); assert.match(n, forma);
+    assert.equal(n, esperado);
     assert.ok(esNombreOfvDe('OV-2026-2837', n));
     assert.ok(!esNombreOfvDe('OV-2026-0837', n) && !esNombreOfvDe('OV-2026-28370', n));
   }
+  // La más larga de la oficina (69 letras) entra entera, también corregida.
+  const larga = 'SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL PRUEBA PRUEBAS E.I.R.L.';
+  assert.equal(nombreOfvMigrup('OV-2026-2648', larga, { version: 2 }), `OFV-${larga} 2648B.pdf`);
+  // Solo una mucho más larga se corta, por palabra entera y sin perder el número.
+  const n = nombreOfvMigrup('OV-2026-2837', 'PALABRA '.repeat(20));
+  assert.ok(n.length <= LARGO_MAX_OFV); assert.match(n, /^OFV-(PALABRA )+2837\.pdf$/);
+  assert.ok(nombreOfvMigrup('OV-2026-2837', 'X'.repeat(200)).length <= LARGO_MAX_OFV);
   // Corregido: una letra por versión, y sigue siendo del mismo contrato.
-  const v2 = nombreOfvMigrup('OV-2026-2837', 'FERNANDO FERRUZOLA CONSTRUCCIONES SPA', { version: 2 });
-  assert.match(v2, /^OFV-.+ 2837B\.pdf$/); assert.ok(v2.length <= 20); assert.ok(esNombreOfvDe('OV-2026-2837', v2));
-  // Persona natural: por apellido. Sin cliente: solo el número. Prueba: «P».
-  assert.match(nombreOfvMigrup('OV-2026-2837', 'MARIA TERESA CASTRO NUÑEZ', { persona: true }), /^OFV-CASTRO.* 2837\.pdf$/);
+  const v2 = nombreOfvMigrup('OV-2026-2837', 'TRANSPORTES MPC SPA', { version: 2 });
+  assert.equal(v2, 'OFV-TRANSPORTES MPC SPA 2837B.pdf'); assert.ok(esNombreOfvDe('OV-2026-2837', v2));
+  // Persona natural: su nombre completo. Sin cliente: solo el número. Prueba: «P».
+  assert.equal(nombreOfvMigrup('OV-2026-2837', 'Maria Teresa Castro Nuñez'), 'OFV-MARIA TERESA CASTRO NUÑEZ 2837.pdf');
   assert.equal(nombreOfvMigrup('OV-2026-2837', ''), 'OFV-2837.pdf');
   assert.match(nombreOfvMigrup('PRUEBA-2026-0601', 'TRANSPORTES MPC SPA'), / P0601\.pdf$/);
   // Una renovación del mismo cliente no se llama igual.
   assert.notEqual(nombreOfvMigrup('OV-2026-2837', 'MR. PASTA SPA'), nombreOfvMigrup('OV-2027-9120', 'MR. PASTA SPA'));
+  // Los abreviados que ya están en MiGrup se siguen reconociendo.
+  for (const viejo of ['OFV-FERNAND 2837.pdf', 'OFV-Y 2837.pdf', 'OFV-PROFES 2837B.pdf']) assert.ok(esNombreOfvDe('OV-2026-2837', viejo), viejo);
 });

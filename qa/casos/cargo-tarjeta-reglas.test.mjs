@@ -9,7 +9,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    decidirCargo, bloqueoPorEstado, vencimientoDe, ordenDeCargo, sumarDias, TOPE_ABSOLUTO,
+    decidirCargo, bloqueoPorEstado, vencimientoDe, ordenDeCargo, sumarDias, TOPE_ABSOLUTO, TOPE_MAXIMO, topeDeCargo,
 } from '../../src/lib/cargoTarjeta.js';
 
 // Factura de noviembre: emitida el 28-11, vence el 05-12, cliente con tarjeta.
@@ -124,6 +124,16 @@ describe('Lo que no se cobra solo', () => {
     });
     test('RQ-15 P · justo el doble todavía se cobra', () => {
         assert.equal(accion(base({ saldo: 143990, referencia: 71995 }), '2026-12-03'), 'cobrar');
+    });
+    test('C · el tope parte en los $250.000 de Flow y nunca pasa de $500.000', () => {
+        assert.equal(TOPE_ABSOLUTO, 250000);
+        assert.equal(topeDeCargo(undefined), 250000);
+        assert.equal(topeDeCargo('400000'), 400000);
+        assert.equal(topeDeCargo('9000000'), TOPE_MAXIMO);
+    });
+    test('C · factura puntual o cliente con un pago sin ligar → revisar', () => {
+        assert.equal(accion(base({ puntual: true }), '2026-12-03'), 'revisar');
+        assert.equal(accion(base({ pagoSinLigar: { monto: 70000, dia: '2026-12-01' } }), '2026-12-03'), 'revisar');
     });
     test('RQ-15 C · sobre el tope absoluto → revisar aunque no haya referencia', () => {
         assert.equal(accion(base({ saldo: TOPE_ABSOLUTO + 1, referencia: 0 }), '2026-12-03'), 'revisar');

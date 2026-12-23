@@ -104,7 +104,7 @@ MiGrup (https://www.migrup.cl, «Powered by ecert») es una aplicación Angular 
   - `ProcesoFirma/TraerComentarios`.
 - **Límites:**
   - solo PDF (`accept="application/pdf"`), de 10 MB como máximo;
-  - **`doctoNombre` admite como máximo 20 caracteres**. «Contrato_PRUEBA-2026-0594.pdf» falla; usa algo como `OV-2026-0594.pdf`;
+  - (22-12-2026: **esto resultó falso**, hay documentos de hasta 87 caracteres en la cuenta) **`doctoNombre` admite como máximo 20 caracteres**. «Contrato_PRUEBA-2026-0594.pdf» falla; usa algo como `OV-2026-0594.pdf`;
   - cuando la página sube el PDF no llama a la API: no se crea nada hasta `ProcesoFirmaDocumentos`.
 - **TLS:** Node rechaza el certificado de migrup.cl (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, cadena incompleta), incluso con `--use-system-ca`. El navegador sí lo acepta. Hay dos opciones:
   - **(recomendada)** puppeteer: entras con el formulario y haces las llamadas con `page.evaluate(fetch…)` desde la misma página. Es lo que hace hoy el robot del SII (`puppeteer-extra` con el plugin stealth), y en Railway va oculto (`headless` en producción o sin `DISPLAY`);

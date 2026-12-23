@@ -123,8 +123,9 @@ async function aTareaManual(id, motivo, { aviso }) {
 }
 
 // El nombre con que el contrato va (y se busca) en MiGrup.
-// 16-12-2026: «OFV-» + la razón social + el número («OFV-FERNAND 2837.pdf»),
-// pedido de Felipe: con el puro código no se sabía de quién era. El 03-12 se
+// «OFV-» + la razón social COMPLETA + el número («OFV-FERNANDO FERRUZOLA
+// CONSTRUCCIONES SPA 2837.pdf»), pedido de Felipe (16 y 22-12-2026): con el puro
+// código, o abreviada, no se sabía de quién era. El 03-12 se
 // había vuelto al código por un 500 de MiGrup con el cliente en el nombre, pero
 // después hubo 500 con el puro código (OV-2026-2509, 2555, 2837): no era el
 // nombre. MIGRUP_NOMBRE_CODIGO=1 vuelve al código si hiciera falta.
@@ -132,7 +133,7 @@ async function aTareaManual(id, motivo, { aviso }) {
 // el id se busca por el nombre, y con el mismo tomaría el documento ya anulado.
 export const nombreEnMigrup = (s, version) => (process.env.MIGRUP_NOMBRE_CODIGO === '1'
   ? (Number(version) > 1 ? nombreDocumento(`${s.codigo}-${version}`) : nombreDocumento(s.codigo))
-  : nombreOfvMigrup(s.codigo, nombreDelClienteFila(s), { persona: s.tipo_cliente === 'persona', version }));
+  : nombreOfvMigrup(s.codigo, nombreDelClienteFila(s), { version }));
 
 const NADA_SALIO = 'No se envió nada: sigue la tarea manual.';
 const REVISAR_MIGRUP = 'Revisa en MiGrup si alcanzó a salir ANTES de enviarlo a mano: Matías pudo haber firmado.';

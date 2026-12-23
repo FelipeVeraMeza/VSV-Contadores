@@ -53,6 +53,15 @@ import { Loader2, AlertTriangle, ExternalLink } from 'lucide-react';
 // «rechazó la conexión» dentro de esta ventana.
 const DOMINIO_RESPALDO = 'jitsi.riot.im';
 
+// SE CORTÓ ≠ COLGÓ (22-12-2026, «se me ha caído 4 veces»).
+// Cuando falla el servidor de video, Jitsi recarga SU ventana y vuelve a entrar
+// solo. Al recargarse manda `videoConferenceLeft`, el mismo aviso que al colgar,
+// y acá se tomaba como colgado: se cerraba la llamada justo cuando se estaba
+// recuperando. Lo que distingue a colgar es `readyToClose`, que solo llega ahí.
+const ESPERA_AVISO = 1500;      // al colgar, los dos avisos llegan casi juntos: que no parpadee
+const ESPERA_VOLVER = 25000;    // lo que se le da a Jitsi para volver por su cuenta
+const MAX_REINTENTOS = 3;       // después de eso decide la persona
+
 // El script se carga UNA vez POR DOMINIO. Cargarlo en cada reunión deja copias
 // colgando y Jitsi empieza a pelearse consigo mismo.
 const promesasScript = new Map();
@@ -86,6 +95,12 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
     // no entró a la conferencia, se le ofrece abrirla en otra pestaña, que
     // funciona aunque incrustar no funcione.
     const [atascado, setAtascado] = useState(false);
+    // null · 'volviendo' (se cortó y está entrando de nuevo) · 'fallo' (no pudo)
+    const [corte, setCorte] = useState(null);
+    // Subirlo vuelve a armar la sala desde cero. Solo cambia tras un corte.
+    const [intento, setIntento] = useState(0);
+    const seguidos = useRef(0);
+    const reintentar = () => { seguidos.current = 0; setCorte('volviendo'); setIntento((n) => n + 1); };
 
     // Lo que puede cambiar sin que la llamada tenga que reiniciarse, guardado en
     // refs para dejarlo fuera de las dependencias del efecto. Ver el aviso de
@@ -95,6 +110,19 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
 
     useEffect(() => {
         let vivo = true;
+        let tAviso = null, tVolver = null;
+        const soltarEsperas = () => { clearTimeout(tAviso); clearTimeout(tVolver); };
+        const esperarVuelta = () => {
+            clearTimeout(tVolver);
+            tVolver = setTimeout(() => {
+                if (!vivo) return;
+                if (seguidos.current >= MAX_REINTENTOS) { setCorte('fallo'); return; }
+                seguidos.current += 1;
+                setIntento((n) => n + 1);
+            }, ESPERA_VOLVER);
+        };
+        // Se armó de nuevo por un corte: si tampoco entra, se prueba otra vez.
+        if (intento > 0) esperarVuelta();
         // Sala nueva, entrada nueva: si quedaba en `true` de la anterior, el
         // aviso «¿No carga la sala?» nunca salía aunque esta no abriera.
         entro.current = false;
@@ -171,6 +199,9 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
                         SHOW_JITSI_WATERMARK: false,
                         SHOW_BRAND_WATERMARK: false,
                         SHOW_POWERED_BY: false,
+                        // Con la página de despedida Jitsi NO manda `readyToClose`,
+                        // y sin ese aviso colgar parecería un corte.
+                        SHOW_PROMOTIONAL_CLOSE_PAGE: false,
                         SHOW_CHROME_EXTENSION_BANNER: false,
                         MOBILE_APP_PROMO: false,
                         HIDE_INVITE_MORE_HEADER: true,
@@ -188,10 +219,21 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
 
                 // Colgar desde adentro tiene que enterar a la pantalla: es lo
                 // que dispara la pregunta por la nota de la reunión.
-                api.current.addEventListener('readyToClose', () => datos.current.onColgar?.());
-                api.current.addEventListener('videoConferenceLeft', () => datos.current.onColgar?.());
+                // SOLO `readyToClose`: ver «SE CORTÓ ≠ COLGÓ» arriba.
+                api.current.addEventListener('readyToClose', () => { soltarEsperas(); datos.current.onColgar?.(); });
+                api.current.addEventListener('videoConferenceLeft', () => {
+                    if (!vivo || !entro.current) return;
+                    soltarEsperas();
+                    tAviso = setTimeout(() => { if (vivo) setCorte('volviendo'); }, ESPERA_AVISO);
+                    esperarVuelta();
+                });
+                // Queda en la consola del navegador para saber por qué se cortó.
+                api.current.addEventListener('errorOccurred', (e) => console.warn('[video]', e?.error?.name || e, e?.error?.isFatal ? '(se reconecta)' : ''));
                 api.current.addEventListener('videoConferenceJoined', () => {
                     entro.current = true;
+                    seguidos.current = 0;
+                    soltarEsperas();
+                    if (vivo) setCorte(null);
                     if (vivo) { setCargando(false); setAtascado(false); }
                 });
                 // Por si el evento de entrada no llega (pasa en redes lentas):
@@ -202,13 +244,15 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
 
         return () => {
             vivo = false;
+            soltarEsperas();
             // Sin esto la cámara sigue encendida al cerrar la ventana: el
             // objeto de Jitsi se queda con el micrófono tomado.
             try { api.current?.dispose(); } catch { /* ya estaba cerrado */ }
             api.current = null;
         };
         // Solo la sala, el servidor y el token. Todo lo demás va por `datos`.
-    }, [sala, DOMINIO, jwt]);
+        // `intento` es de acá adentro y solo sube cuando la llamada YA se cortó.
+    }, [sala, DOMINIO, jwt, intento]);
 
     return (
         <div className="relative w-full h-full bg-slate-950 overflow-hidden">
@@ -219,6 +263,17 @@ const SalaJitsi = ({ sala, dominio, jwt, titulo, nombreUsuario, correoUsuario, o
                     <Loader2 className="animate-spin" size={28} />
                     <span className="text-xs font-semibold">Conectando la sala…</span>
                     <span className="text-xs text-slate-500">El navegador va a pedirte permiso de cámara y micrófono</span>
+                </div>
+            )}
+
+            {corte && !error && (
+                <div role="status" className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[94%] flex items-center gap-3 bg-slate-800/95 border border-slate-700 rounded-xl px-4 py-2.5 shadow-xl">
+                    {corte === 'volviendo'
+                        ? <><Loader2 size={14} className="animate-spin text-emerald-400 shrink-0" /><span className="text-xs text-slate-200">Se cortó la conexión. Volviendo a entrar…</span></>
+                        : <><AlertTriangle size={14} className="text-amber-400 shrink-0" /><span className="text-xs text-slate-200">No se pudo volver a entrar.</span></>}
+                    <button onClick={reintentar} className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 shrink-0">
+                        Entrar ahora
+                    </button>
                 </div>
             )}
 

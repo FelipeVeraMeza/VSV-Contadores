@@ -195,12 +195,21 @@ export function proponer(pago = {}, { cobros = [], correos = new Map(), yaPagada
         const [r] = pagadasDelMomento(new Set([empresaId]))
         if (r) return res('registrado', `${avisoOrden}${quien}; ${pagadaLaExplica(r, c)}`, [{ cobroId: r.id, monto }], { candidatas: propias })
       }
+      // 22-12-2026 (un cliente, dos pagos del 29-10 a una factura del 28-11): si
+      // ya había facturas suyas por ese monto, pagadas a mano y sin pago ligado, se
+      // ofrecen para elegir. No se liga sola: no se sabe cuál es.
+      const sinPagoLigado = posterior(c) ? [] : yaPagadas
+        .filter((y) => y.empresaId === empresaId && igual(y.monto, monto) && posterior(y))
+        .sort(masAntigua)
+      const ofrece = sinPagoLigado.length
+        ? ` Antes de ese pago ya tenía ${sinPagoLigado.length === 1 ? 'esta factura' : 'estas facturas'} por el mismo monto, marcada${sinPagoLigado.length === 1 ? '' : 's'} a mano y sin pago asociado: ${sinPagoLigado.map((y) => y.folio || 's/folio').join(', ')}. Puede ser de ahí.`
+        : ''
       const laMasAntigua = c.id === propias[0].id
       let conf = laMasAntigua ? 'alta' : 'media'
       if (!posterior(c)) conf = bajar[conf]
       return res(tope(conf),
-        `${avisoOrden}${quien} y su ${etiqueta(c)} tiene ese saldo${laMasAntigua ? '' : ' (no es la más antigua: revisa)'}${posterior(c) ? '' : ' · ojo: el pago es anterior a la factura'}.`,
-        aplicarTodo([c]), { candidatas: propias })
+        `${avisoOrden}${quien} y su ${etiqueta(c)} tiene ese saldo${laMasAntigua ? '' : ' (no es la más antigua: revisa)'}${posterior(c) ? '' : ' · ojo: el pago es anterior a la factura'}.${ofrece}`,
+        aplicarTodo([c]), { candidatas: [...sinPagoLigado, ...propias] })
     }
 
     // Varias facturas seguidas, de la más antigua en adelante.

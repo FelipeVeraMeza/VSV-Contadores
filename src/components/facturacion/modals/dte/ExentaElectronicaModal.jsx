@@ -11,7 +11,7 @@ import {
   Search, CheckCircle2, UserPlus, UploadCloud, AlertCircle, FileText, Plus, X,
   ChevronLeft, ChevronRight, Receipt
 } from "lucide-react";
-import { cleanRut } from "@/lib/rut.js";
+import { cleanRut, rutBuscado } from "@/lib/rut.js";
 import { campoMonto } from "@/components/facturacion/utils/montos.js";
 import BotonDescargarFolio from "./BotonDescargarFolio.jsx";
 
@@ -235,7 +235,7 @@ export default function ExentaElectronicaModal({ isOpen, setIsOpen }) {
   const filteredSuggestions = useMemo(() => {
     if (!searchTerm || String(searchTerm).trim() === "") return [];
     const termStr = cleanStr(searchTerm);
-    const termRut = String(searchTerm).replace(/[^0-9kK]/gi, '').toLowerCase();
+    const termRut = rutBuscado(searchTerm);
 
     return allClientes.filter(c => {
       const rs = cleanStr(c.razon_social || c.razonSocial || "");

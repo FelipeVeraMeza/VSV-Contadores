@@ -164,14 +164,14 @@ describe('El envío', () => {
     assert.equal(m.envios.length, 1); assert.equal(m.cierres, 1);
     assert.match(await eventos(s.id), /enviado a firma en MiGrup \(automático\)/);
   });
-  test('R04 manda el PDF ACEPTADO, con nombre corto, firmantes y posiciones', async () => {
+  test('R04 manda el PDF ACEPTADO, con la razón social completa, firmantes y posiciones', async () => {
     const s = await aceptada();
     const m = migrup();
     await enviarAFirma(s.id, robot(m));
     const e = m.envios[0];
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.equal(sha256(e.pdf), doc.sha256);
-    assert.ok(e.nombre.length <= 20); assert.match(e.nombre, /^OFV-.+ \d{4,}\.pdf$/); assert.equal(e.nombre, nombreDe(s));
+    assert.match(e.nombre, /^OFV-.+ \d{4,}\.pdf$/); assert.ok(e.nombre.includes(s.razon_social.toLocaleUpperCase('es-CL')), e.nombre); assert.equal(e.nombre, nombreDe(s));
     assert.equal(e.claveFirma, CLAVES.claveFirma);
     assert.ok(e.simplePyme.x < e.cliente.x);
     assert.equal(e.simplePyme.y, e.cliente.y);
@@ -590,12 +590,12 @@ describe('El cliente de MiGrup, contra respuestas de mentira', () => {
       await assert.rejects(c.enviarAFirma(ENVIO), (e) => e.antesDeEnviar === false);
     }
   });
-  test('R78 nombre de más de 20, PDF de más de 10 MB o sin PDF: rechaza sin llamar', async () => {
+  test('R78 nombre de más de 87, PDF de más de 10 MB o sin PDF: rechaza sin llamar', async () => {
     const s = servidor({ ...LOGIN });
     const c = clienteMigrup(s);
     await c.entrar({ run: '1-9', clave: 'c' });
     const n = s.pedidos.length;
-    for (const malo of [{ nombre: 'Contrato_PRUEBA-2026-0594.pdf' }, { pdf: Buffer.alloc(10 * 1024 * 1024 + 1) }, { pdf: Buffer.alloc(0) }, { claveFirma: '' }, { contactoId: null }]) {
+    for (const malo of [{ nombre: `Contrato_${'X'.repeat(80)}.pdf` }, { pdf: Buffer.alloc(10 * 1024 * 1024 + 1) }, { pdf: Buffer.alloc(0) }, { claveFirma: '' }, { contactoId: null }]) {
       await assert.rejects(c.enviarAFirma({ ...ENVIO, ...malo }), (e) => e.antesDeEnviar === true);
     }
     assert.equal(s.pedidos.length, n);
@@ -615,7 +615,7 @@ describe('Prueba de verdad en MiGrup (MIGRUP_EN_PRUEBA=1)', () => {
     assert.equal(m.aperturas, 1); assert.equal(m.envios.length, 1);
     const e = m.envios[0];
     // Desde el 16-12-2026 el nombre es «OFV-» + cliente; la P antes del número dice que es de prueba.
-    assert.match(e.nombre, /^OFV-.+ P\d+\.pdf$/); assert.ok(e.nombre.length <= 20, e.nombre);
+    assert.match(e.nombre, /^OFV-.+ P\d+\.pdf$/); assert.ok(e.nombre.length <= 87, e.nombre);
     const { rows: [doc] } = await q(`SELECT sha256 FROM ov_documento WHERE solicitud_id = $1 AND tipo = 'aceptado'`, [s.id]);
     assert.notEqual(sha256(e.pdf), doc.sha256, 'no se envía el contrato limpio');
     const pag = await leerUltimaPagina(e.pdf);
@@ -803,6 +803,16 @@ describe('El cliente de MiGrup: id, estado y descarga', () => {
     });
     assert.equal((await c.enviarAFirma(ENVIO)).id, 'tarde');
     assert.equal(vueltas, 2);
+  });
+  test('R81d nombre largo con tildes: se envía entero, y si el filtro no lo trae se mira la lista completa', async () => {
+    const nombre = 'OFV-SERVICIOS PROFESIONALES DE ASESORÍA COMERCIAL PEÑALOLÉN & CÍA. E.I.R.L. 0001.pdf';
+    const { s, c } = await conectado({
+      'ProcesoFirma/ProcesoFirmaDocumentos': { codigo: 200, documentos: [{}] },
+      'Dashboard/ListadoDocumentosConFiltros': (q) => ({ paginatedList: q?.nombreDocumento ? [] : [{ idDocumento: 'largo', nombre: nombre.normalize('NFD'), estadoDocumentoId: 3 }] }),
+    });
+    assert.equal((await c.enviarAFirma({ ...ENVIO, nombre })).id, 'largo');
+    assert.equal(s.pedidos.find((p) => p.ruta === 'ProcesoFirma/ProcesoFirmaDocumentos').cuerpo.documentos[0].doctoNombre, nombre);
+    await assert.rejects(() => c.enviarAFirma({ ...ENVIO, nombre: `${'X'.repeat(90)}.pdf` }), /máximo 87/);
   });
   test('R81c el resumen de la respuesta trae los mensajes y NUNCA el PDF ni la clave de firma', async () => {
     const b64 = Buffer.from('%PDF-1.7 contenido firmado secreto').toString('base64');

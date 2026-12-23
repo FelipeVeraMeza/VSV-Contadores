@@ -173,14 +173,15 @@ describe('Pagos que ya estaban registrados a mano', () => {
 });
 
 describe('En bloque', () => {
-    test('D11/D26 aprueba las exactas; dos pagos a la misma factura: el segundo se salta', async () => {
+    // 22-12-2026: mismo correo y monto con minutos de diferencia es posible pago
+    // doble: ninguno de los dos va en bloque, los mira una persona.
+    test('D11/D26 dos pagos iguales a la misma factura no van en bloque', async () => {
         const c = await nuevoCobro();
         const p1 = await nuevoPago({ monto: 35700, cobroId: c.id });
         const p2 = await nuevoPago({ monto: 35700, cobroId: c.id });
         const r = await pf.aprobarEnBloque({ organizacionId: ORG, usuario, ids: [p1, p2] });
-        assert.equal(r.aprobados, 1);
-        assert.equal(r.saltados.length, 1);
-        assert.equal((await estadoCobro(c.id)).estado, 'PAGADA');
+        assert.equal(r.aprobados, 0);
+        assert.equal((await estadoCobro(c.id)).estado, 'PENDIENTE_PAGO');
     });
 });
 

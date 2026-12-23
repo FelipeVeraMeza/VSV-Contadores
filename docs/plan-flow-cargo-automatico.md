@@ -1,6 +1,6 @@
 # Plan · Cobro automático con tarjeta inscrita (Flow «Cargo Automático»)
 
-09-12-2026 · Estado: **propuesta**. Antes de programar faltan las confirmaciones de la fase 0 y las decisiones D1–D7.
+09-12-2026 · **El motor ya está hecho y apagado.** Estado al día y lista de 100 requerimientos: [cobro-automatico-100-requerimientos.md](cobro-automatico-100-requerimientos.md) (23-12-2026). Este documento conserva las decisiones D1–D7 y la matriz de pruebas.
 
 ## Objetivo
 

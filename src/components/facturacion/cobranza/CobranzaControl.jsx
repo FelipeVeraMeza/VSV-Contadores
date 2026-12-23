@@ -25,7 +25,7 @@ const CobranzaControl = ({ sessionId, soloCobranza, onFicha }) => {
   const [c, setC] = useState(null);
   const [cfg, setCfg] = useState(null);
   const [plan, setPlan] = useState(null);
-  const [sug, setSug] = useState(null);
+  const [sug, setSug] = useState([]);   // ids de los pagos que calzan
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
@@ -36,7 +36,7 @@ const CobranzaControl = ({ sessionId, soloCobranza, onFicha }) => {
       setC(a); setCfg(b); setPlan(b.plan);
     } catch (e) { setError(e.message); }
     // Los pagos que calzan se miran aparte: si fallan, el resto se ve igual.
-    getSugerenciasPagoApi(sessionId).then((r) => r.json()).then((d) => { if (d?.success) setSug(new Set(Object.values(d.porCobro || {}).flat().filter((x) => ['exacta', 'alta'].includes(x.confianza)).map((x) => x.id)).size); }).catch(() => {});
+    getSugerenciasPagoApi(sessionId).then((r) => r.json()).then((d) => { if (d?.success) setSug([...new Set(Object.values(d.porCobro || {}).flat().filter((x) => x.enBloque).map((x) => x.id))]); }).catch(() => {});
   }, [sessionId]);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -48,9 +48,9 @@ const CobranzaControl = ({ sessionId, soloCobranza, onFicha }) => {
     setGuardando(false);
   };
   const aprobarExactos = async () => {
-    if (!window.confirm(`Se aprueban los ${sug} pagos que calzan con su factura y esas facturas quedan pagadas. ¿Continuar?`)) return;
+    if (!window.confirm(`Se aprueban los ${sug.length} pagos que calzan con su factura y esas facturas quedan pagadas. ¿Continuar?`)) return;
     try {
-      const d = await (await aprobarEnBloqueApi(sessionId)).json();
+      const d = await (await aprobarEnBloqueApi(sessionId, 'aprobables', sug)).json();
       if (!d?.success) throw new Error(d?.message || 'Intenta de nuevo.');
       toast({ title: `${d.aprobados ?? 0} pagos aprobados`, description: d.saltados?.length ? `${d.saltados.length} quedaron para revisar a mano en Bancos.` : undefined });
       cargar();
@@ -70,7 +70,7 @@ const CobranzaControl = ({ sessionId, soloCobranza, onFicha }) => {
         <p className="text-[24px] font-semibold tabular-nums text-slate-900">{c.meta.pct === null ? 'Sin facturas que venzan' : `${pct} %`} <span className="text-[13px] font-normal text-slate-500">{clp(c.meta.cobrado)} de {clp(c.meta.porCobrar)}</span></p>
         <div className="relative mt-2 h-2 rounded-full bg-slate-100"><div className={`h-2 rounded-full ${pct >= c.meta.objetivo ? 'bg-emerald-600' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, pct)}%` }} /><span className="absolute -top-1 h-4 w-0.5 bg-slate-700" style={{ left: `${c.meta.objetivo}%` }} title={`Meta: ${c.meta.objetivo} %`} /></div>
         <p className="mt-2 text-[12.5px] text-slate-600">{c.meta.faltaParaMeta > 0 ? `Faltan ${clp(c.meta.faltaParaMeta)} para la meta de ${c.meta.objetivo} %.` : `Meta de ${c.meta.objetivo} % cumplida.`}</p>
-        {sug > 0 && !soloCobranza && <button onClick={aprobarExactos} className="mt-3 text-[12.5px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md px-3 py-1.5">Aprobar {sug} {sug === 1 ? 'pago que calza' : 'pagos que calzan'}</button>}
+        {sug.length > 0 && !soloCobranza && <button onClick={aprobarExactos} className="mt-3 text-[12.5px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md px-3 py-1.5">Aprobar {sug.length} {sug.length === 1 ? 'pago que calza' : 'pagos que calzan'}</button>}
       </Bloque>
 
       <Bloque titulo="Qué aviso funciona" ayuda="De los avisos de los últimos 4 meses, cuántos se pagaron dentro de 7 días. Es una pista: algunos habrían pagado igual.">

@@ -15,7 +15,7 @@ import {
   Search, CheckCircle2, UserPlus, UploadCloud, AlertCircle, FileText, Plus, X,
   ChevronLeft, ChevronRight
 } from "lucide-react";
-import { cleanRut } from "@/lib/rut.js";
+import { cleanRut, rutBuscado } from "@/lib/rut.js";
 import { campoMonto, soloDigitos } from "@/components/facturacion/utils/montos.js";
 
 
@@ -455,7 +455,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
   const filteredSuggestions = useMemo(() => {
     if (!searchTerm || String(searchTerm).trim() === "") return [];
     const termStr = cleanStr(searchTerm);
-    const termRut = String(searchTerm).replace(/[^0-9kK]/gi, '').toLowerCase();
+    const termRut = rutBuscado(searchTerm);
 
     return allClientes.filter(c => {
       const rs = cleanStr(c.razon_social || c.razonSocial || "");
@@ -1245,7 +1245,7 @@ export default function FacturaElectronicaModal({ isOpen, setIsOpen }) {
                                       <div className="absolute top-[calc(100%-4px)] left-4 w-[350px] bg-white border-2 border-blue-500 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] z-[9999] overflow-hidden animate-in fade-in slide-in-from-top-2">
                                         {(() => {
                                            const term = cleanStr(row.searchQuery !== undefined ? row.searchQuery : row.rut);
-                                           const termRut = String(row.searchQuery !== undefined ? row.searchQuery : row.rut).replace(/[^0-9kK]/gi, '').toLowerCase();
+                                           const termRut = rutBuscado(row.searchQuery !== undefined ? row.searchQuery : row.rut);
                                            const matches = allClientes.filter(c => {
                                               const rs = cleanStr(c.razon_social || c.razonSocial || "");
                                               const rutPuro = String(c.rut || c.rut_encrypted || "").replace(/[^0-9kK]/gi, '').toLowerCase();

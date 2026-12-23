@@ -14,6 +14,7 @@ import BotonWhatsappFactura from '@/components/facturacion/modals/dte/BotonWhats
 import DetalleDocumento from '@/components/facturacion/modals/dte/DetalleDocumento';
 import { API_BASE_URL } from '../../../../config.js';
 import { hoyChile } from '@/lib/hoyChile';
+import { rutBuscado } from '@/lib/rut.js';
 
 const NOMBRES_DTE = {
   33: "Factura Electrónica",
@@ -283,7 +284,7 @@ const DocumentosDTE = () => {
     
     // Normalizamos lo que el usuario escribe (ej. "A", "ae", "7")
     const termText = normalizeText(searchTerm);
-    const termRut = cleanRutForSearch(searchTerm);
+    const termRut = rutBuscado(searchTerm);
     
     // Filtramos la lista
     const coincidencias = entidadesUnicas.filter(ent => {
@@ -308,7 +309,7 @@ const DocumentosDTE = () => {
     return documentos.filter(doc => {
       const fecha = partesFecha(doc.fecha_emision);
       const termText = normalizeText(searchTerm);
-      const termRut = cleanRutForSearch(searchTerm);
+      const termRut = rutBuscado(searchTerm);
       
       const razonSocialDoc = normalizeText(tipoVista === 'VENTAS' ? doc.razon_social : doc.razon_social_proveedor);
       const rutOriginal = tipoVista === 'VENTAS' ? doc.rut_cliente : doc.rut_proveedor;

@@ -94,6 +94,13 @@ export const accionDe = (it) => {
   return seguro && !raro ? 'aprobar' : 'revisar';
 };
 
+/**
+ * ¿Se puede aprobar sin abrirlo? (22-12-2026) Los mismos que en la fila dicen
+ * «Aprobar» y no «Revisar». La usan la pantalla y el servidor: antes cada uno
+ * tenía su regla y el servidor no miraba el posible pago doble de Flow.
+ */
+export const vaEnBloque = (it) => !it?.contratos && accionDe(it) === 'aprobar' && (it.propuesta?.aplicaciones?.length || 0) > 0;
+
 /** Cómo supo el sistema de quién era el pago, en una frase. */
 export const pistaDe = (it) => {
   const m = String(it?.propuesta?.motivo || '');

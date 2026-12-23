@@ -20,7 +20,15 @@
 
 export const DIA_CARGO = 3
 export const MONTO_MINIMO = 350          // el mínimo de Flow (flowApi.MONTO_MINIMO_FLOW)
-export const TOPE_ABSOLUTO = 500_000     // sobre esto, nunca sin una persona (RQ-15)
+// Flow, por omisión, no deja cargar más de $250.000 de una vez (ni $500.000 al día
+// por cliente): https://web.flow.cl/en-cl/preguntas-frecuentes/cargo-automatico/
+// Si Flow sube el límite, FLOW_CARGO_TOPE lo sube acá, nunca sobre TOPE_MAXIMO.
+export const TOPE_ABSOLUTO = 250_000     // sobre esto, nunca sin una persona (RQ-15)
+export const TOPE_MAXIMO = 500_000
+export const topeDeCargo = (pedido) => {
+  const n = Math.round(Number(pedido) || 0)
+  return n > 0 ? Math.min(n, TOPE_MAXIMO) : TOPE_ABSOLUTO
+}
 export const VECES_REFERENCIA = 2        // ni sobre el doble de lo que paga normalmente
 export const INTENTOS_AUTOMATICOS = [1, 2]
 
@@ -56,6 +64,8 @@ const revisar = (motivo) => ({ accion: 'revisar', motivo })
  *   estado, folio, esPrueba, saldo (con IVA), referencia (lo que paga normalmente,
  *   con IVA), vence 'AAAA-MM-DD', periodo 'AAAA-MM', emitida 'AAAA-MM-DD',
  *   pagadoPorFlow, transferido, enCartera,
+ *   pagoSinLigar: { monto, dia, origen } | null  (pago del cliente aún sin factura),
+ *   puntual: true si no es la factura de su plan mensual,
  *   tarjeta: { estado, pausaMes 'AAAA-MM' | null },
  *   intentos: [{ intento, estado, dia 'AAAA-MM-DD' }]
  * @param {string} hoy 'AAAA-MM-DD' en Chile
@@ -76,6 +86,11 @@ export function bloqueoPorEstado(c) {
   if (c.esPrueba) return saltar('es un cobro de prueba')
   if (c.pagadoPorFlow) return saltar('ya pagó por Flow; falta el visto bueno')
   if (c.transferido) return saltar('ya transfirió; falta el visto bueno')
+  // Pagó por el botón de la web o transfirió, y el pago todavía no se liga a una
+  // factura (23-12-2026): podría ser esta. Cobrarle sería cobrar dos veces.
+  if (c.pagoSinLigar) {
+    return revisar(`tiene un pago sin ligar por $${Math.round(Number(c.pagoSinLigar.monto) || 0).toLocaleString('es-CL')} en «Pagos por aprobar»`)
+  }
   const intentos = Array.isArray(c.intentos) ? c.intentos : []
   if (intentos.some((i) => i.estado === 'pagado')) return saltar('ya se cobró con la tarjeta; falta el visto bueno')
   if (intentos.some((i) => i.estado === 'creando' || i.estado === 'dudoso')) {
@@ -127,6 +142,8 @@ export function decidirCargo(c, hoy, { topeAbsoluto = TOPE_ABSOLUTO } = {}) {
   // Los topes van al final: solo importan si de verdad se iba a cobrar.
   if (saldo < MONTO_MINIMO) return revisar(`el saldo ($${saldo}) es menor al mínimo de Flow`)
   if (c.enCartera === false) return revisar('la empresa está fuera de cartera')
+  // El cliente autorizó su mensualidad, no un trámite suelto (23-12-2026).
+  if (c.puntual) return revisar('es una factura puntual, no la de su plan mensual')
   if (saldo > topeAbsoluto) return revisar(`el monto supera el tope de $${topeAbsoluto.toLocaleString('es-CL')}`)
   const referencia = Math.round(Number(c.referencia) || 0)
   if (referencia > 0 && saldo > referencia * VECES_REFERENCIA) {

@@ -135,7 +135,7 @@ export default function SolicitudesOv() {
                     <span className="text-[13px] font-medium tabular-nums text-slate-900">{s.codigo}</span>
                     <EstadoOv estado={s.estado} />
                   </span>
-                  <span className="mt-0.5 block truncate text-[13px] text-slate-700">{s.razonSocial || s.correo}</span>
+                  <span className="mt-0.5 block break-words leading-snug text-[13px] text-slate-700">{s.razonSocial || s.correo}</span>
                   <span className="mt-0.5 flex justify-between gap-2 text-xs text-slate-500">
                     <span className="truncate">{s.canal} · {fechaHora(s.createdAt)}</span>
                     <span className="tabular-nums">{s.plan && s.plan !== 'Anual' ? `${s.plan} · ` : ''}{clp(s.monto)}</span>
@@ -163,7 +163,7 @@ export default function SolicitudesOv() {
                   <tr key={s.id} onClick={() => abrir(s.id)} className={`cursor-pointer border-b border-[#f5f0e8] last:border-0 hover:bg-slate-50/70 ${abierta === s.id ? 'bg-slate-50' : ''}`}>
                     <td className="whitespace-nowrap py-2.5 pl-4 pr-2 text-[13px] font-medium tabular-nums text-slate-900">{s.codigo}</td>
                     <td className="max-w-[220px] px-3 py-2.5">
-                      <span className="block truncate text-[13px] text-slate-800" title={s.razonSocial || ''}>{s.razonSocial || <span className="text-slate-400">Sin datos aún</span>}</span>
+                      <span className="block break-words leading-snug text-[13px] text-slate-800" title={s.razonSocial || ''}>{s.razonSocial || <span className="text-slate-400">Sin datos aún</span>}</span>
                       {s.tipoCliente && <span className="block text-xs text-slate-500">{s.tipoCliente === 'persona' ? 'Persona natural' : 'Empresa'}{s.altaAt ? ' · en el CRM' : ''}</span>}
                     </td>
                     <td className="max-w-[200px] truncate px-3 py-2.5 text-[13px] text-slate-600" title={s.correo}>{s.correo}</td>

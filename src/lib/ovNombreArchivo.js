@@ -5,9 +5,7 @@
 // («OV-2026-0594.pdf») y en la lista de MiGrup no había cómo saber de quién era.
 //
 // Ahora todo archivo del contrato lleva el nombre del cliente:
-//   · en MiGrup:            «TRANSP MPC 0594.pdf»  (MiGrup acepta 20 caracteres
-//                            como máximo, con el «.pdf» incluido; ver
-//                            src/services/migrup/cliente.js)
+//   · en MiGrup:            «OFV-TRANSPORTES MPC SPA 0594.pdf» (nombreOfvMigrup)
 //   · descargas y adjuntos: «TRANSPORTES MPC SPA - Contrato oficina virtual
 //                            OV-2026-0594 (firmado).pdf»
 //
@@ -19,6 +17,8 @@
 // Archivo puro: lo usan el servidor y la pantalla.
 // ============================================================================
 
+// Solo para RECONOCER los documentos subidos entre el 02 y el 04-12-2026
+// («TRANSP MPC 0594.pdf»). Los nuevos llevan la razón social completa.
 export const LARGO_MAX_NOMBRE_MIGRUP = 20;
 
 /** El nombre con que se reconoce al cliente: la razón social, o el nombre si es persona natural. */
@@ -97,7 +97,7 @@ function numeroCorto(codigo) {
 }
 
 /**
- * El nombre del documento en MiGrup: cliente abreviado + número, en 20
+ * NOMBRE ANTIGUO del documento en MiGrup: cliente abreviado + número, en 20
  * caracteres como máximo con el «.pdf». Sin cliente queda como antes (el código).
  */
 export function nombreDocumentoMigrup(codigo, cliente = '', { persona = false } = {}) {
@@ -117,27 +117,37 @@ export function nombreDocumentoMigrup(codigo, cliente = '', { persona = false } 
 }
 
 // ---------------------------------------------------------------------------
-// «OFV-» + RAZÓN SOCIAL (16-12-2026). «El nombre del documento no debe ser OV,
-// debe ser el nombre de la razón social… es muy difícil ver a quién pertenece;
-// su derivado OFV- razón social» (Felipe). En MiGrup: «OFV-FERNAND 2837.pdf».
-//   · 20 caracteres como máximo con el «.pdf» (lo dice MiGrup en su página):
-//     la razón social va abreviada (sin SPA/LTDA, «CONSTRUCCIONES» → «CONST»…);
+// «OFV-» + RAZÓN SOCIAL COMPLETA (22-12-2026). «En los contratos aún no coloca
+// el nombre de la razón social, debe colocarlo completo» (Felipe). En MiGrup:
+// «OFV-FERNANDO FERRUZOLA CONSTRUCCIONES SPA 2837.pdf».
+//   · Entre el 16 y el 22-12 iba abreviada a 20 caracteres y salían nombres que
+//     no decían nada («OFV-Y 3374.pdf»). Ese tope NO existe: viene de una frase
+//     de ayuda en un mensaje de error de MiGrup, su página no lo revisa, y en la
+//     cuenta 70 de 85 documentos lo pasan (hasta 87, con tildes, «&» y puntos).
+//     El buscador de MiGrup los encuentra igual (comprobado ese día).
+//   · se corta, por palabra entera, solo si pasa de lo ya visto en la cuenta;
 //   · el número del contrato se queda: una renovación del mismo cliente no
 //     puede llamarse igual que su contrato anterior, porque el robot busca por
 //     el nombre exacto el documento recién subido;
 //   · un contrato corregido lleva una letra (2.ª versión «2837B», 3.ª «2837C»).
 // ---------------------------------------------------------------------------
 export const PREFIJO_OFV = 'OFV-';
+export const LARGO_MAX_OFV = 87;
 const letraDeVersion = (v) => (Number(v) > 1 ? (Number(v) <= 26 ? String.fromCharCode(64 + Number(v)) : `-${Number(v)}`) : '');
 
-export function nombreOfvMigrup(codigo, cliente = '', { persona = false, version = 1 } = {}) {
-  const ext = '.pdf';
-  const num = `${numeroCorto(codigo)}${letraDeVersion(version)}`;
-  const cabe = LARGO_MAX_NOMBRE_MIGRUP - PREFIJO_OFV.length - 1 - num.length - ext.length;
-  const candidatos = candidatosCliente(cliente, persona).filter(Boolean);
-  if (!candidatos.length || cabe < 3) return `${PREFIJO_OFV}${num}${ext}`.slice(-LARGO_MAX_NOMBRE_MIGRUP);
-  const nombre = candidatos.find((c) => c.length <= cabe) || candidatos[candidatos.length - 1].slice(0, cabe).trim();
-  return `${PREFIJO_OFV}${nombre} ${num}${ext}`;
+// Solo los signos que ya hay en documentos de la cuenta; el resto, espacio.
+const paraMigrup = (s) => String(s || '').normalize('NFC').toLocaleUpperCase('es-CL')
+  .replace(/[^\p{L}\p{N} .,&()_-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+export function nombreOfvMigrup(codigo, cliente = '', { version = 1 } = {}) {
+  const final = `${numeroCorto(codigo)}${letraDeVersion(version)}.pdf`;
+  const cabe = LARGO_MAX_OFV - PREFIJO_OFV.length - 1 - final.length;
+  let nombre = paraMigrup(cliente);
+  if (nombre.length > cabe) {
+    const corte = nombre.slice(0, cabe + 1);
+    nombre = (corte.includes(' ') ? corte.slice(0, corte.lastIndexOf(' ')) : corte.slice(0, cabe)).trim();
+  }
+  return nombre ? `${PREFIJO_OFV}${nombre} ${final}` : `${PREFIJO_OFV}${final}`;
 }
 
 /** ¿Este nombre de MiGrup («OFV-… 2837.pdf», «OFV-… 2837B.pdf») es del contrato `codigo`? */

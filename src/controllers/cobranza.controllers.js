@@ -22,6 +22,7 @@ import { decrypt } from '../utils/crypto.js';
 import { normalizarDias, indicadoresDe, diasEntre } from '../lib/cobranza.js';
 import { cobroConAbonos, ajustarEstadoPorAbonos } from './cobros.controllers.js';
 import * as pf from '../services/flow/pagosFlow.js';
+import { vaEnBloque } from '../lib/bandejaPagos.js';
 import { hayPlan } from '../services/cobranza/plan.js';
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -303,6 +304,7 @@ export const sugerenciasDePago = async (req, res) => {
             for (const a of p.aplicaciones || []) {
                 (porCobro[a.cobroId] ||= []).push({
                     origen: it.origen, id: it.id, monto: it.monto, fecha: it.fecha, confianza: p.confianza,
+                    enBloque: vaEnBloque(it),   // lo que «Aprobar N pagos» de Control aprueba de verdad
                     detalle: it.pagadorNombre || it.pagador || it.detalle || '',
                 });
             }

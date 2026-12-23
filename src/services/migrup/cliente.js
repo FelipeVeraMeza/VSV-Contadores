@@ -19,7 +19,9 @@
 const INICIO = 'https://www.migrup.cl/';
 const API = 'https://www.migrup.cl/ApiGatewayGrup/api/';
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
-const LARGO_MAX_NOMBRE_DOC = 20;
+// No es un tope de MiGrup (su página no revisa el largo): es lo más largo que ya
+// hay en la cuenta. Hasta el 22-12-2026 acá decía 20. Ver ovNombreArchivo.js.
+const LARGO_MAX_NOMBRE_DOC = 87;
 const MODO_SECUENCIAL = 1;
 
 // 05-11-2026, leído en el código de la página de MiGrup (chunk del panel):
@@ -138,7 +140,7 @@ export function clienteMigrup({ llamar, esperar = dormir }) {
     async enviarAFirma({ pdf, nombre, claveFirma, contactoId, simplePyme, cliente, pagina }) {
       if (!Buffer.isBuffer(pdf) || !pdf.length) throw new ErrorMigrup('Falta el PDF del contrato.');
       if (pdf.length > MAX_PDF_BYTES) throw new ErrorMigrup('El PDF pesa más de 10 MB: MiGrup no lo acepta.');
-      if (String(nombre || '').length > LARGO_MAX_NOMBRE_DOC) throw new ErrorMigrup(`MiGrup no acepta el nombre «${nombre}»: máximo 20 caracteres.`);
+      if (String(nombre || '').length > LARGO_MAX_NOMBRE_DOC) throw new ErrorMigrup(`MiGrup no acepta el nombre «${nombre}»: máximo ${LARGO_MAX_NOMBRE_DOC} caracteres.`);
       if (!usuarioId || !contactoId) throw new ErrorMigrup('Falta el usuario o el contacto para firmar.');
       if (!claveFirma) throw new ErrorMigrup('Falta la clave del certificado de firma.');
       let r;
@@ -188,11 +190,20 @@ export function clienteMigrup({ llamar, esperar = dormir }) {
       return new Map(r.paginatedList.map(normalDoc).filter((d) => d.id).map((d) => [d.id, d]));
     },
 
-    /** El documento más nuevo con ese nombre exacto, o null. */
+    /**
+     * El documento más nuevo con ese nombre exacto, o null. Si el filtro de
+     * MiGrup no lo trae, se mira la lista completa antes de decir que no está:
+     * darlo por perdido es arriesgar un segundo contrato firmado.
+     */
     async buscarDocumento(nombre) {
-      const r = await pedir('Dashboard/ListadoDocumentosConFiltros', filtroDocumentos(usuarioId, nombre));
-      if (!Array.isArray(r?.paginatedList)) throw new ErrorMigrup('MiGrup cambió la lista de documentos (no trae «paginatedList»).');
-      const mismos = r.paginatedList.map(normalDoc).filter((d) => d.id && d.nombre === nombre);
+      const igual = (x) => String(x || '').normalize('NFC');
+      const con = async (filtro) => {
+        const r = await pedir('Dashboard/ListadoDocumentosConFiltros', filtroDocumentos(usuarioId, filtro));
+        if (!Array.isArray(r?.paginatedList)) throw new ErrorMigrup('MiGrup cambió la lista de documentos (no trae «paginatedList»).');
+        return r.paginatedList.map(normalDoc).filter((d) => d.id && igual(d.nombre) === igual(nombre));
+      };
+      let mismos = await con(nombre);
+      if (!mismos.length) mismos = await con('');
       mismos.sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
       return mismos[0] || null;
     },

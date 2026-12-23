@@ -11,6 +11,16 @@ export const cleanRut = (rut) => {
   return `${body}-${dv}`;
 };
 
+/**
+ * Lo escrito en un buscador, como RUT para comparar («76.123.456-K» → '76123456k'),
+ * o '' si no es un RUT (22-12-2026). Limpiar cualquier texto dejaba la «k» de
+ * «ROSA PÉREZ MINIMARKET» y calzaban los 226 documentos con RUT terminado en K.
+ */
+export const rutBuscado = (texto) => {
+  const t = String(texto ?? '').trim().toLowerCase();
+  return /^[0-9.\-\sk]+$/.test(t) && /\d/.test(t) ? t.replace(/[^0-9k]/g, '') : '';
+};
+
 // Estuvo desactivada (`return true`) desde febrero: el alta de empresas, de
 // usuarios y el registro aceptaban cualquier dígito verificador, y un RUT mal
 // escrito generaba un `rut_hash` que después no encontraba a nadie. Al

@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     grupoDe, avisosDe, resumenSinFactura, candidatasPorEmpresa, nombrePropio, accionDe, pistaDe, conceptoDe,
-    facturasDe, debeDe, cuadre, mesesDe,
+    facturasDe, debeDe, cuadre, mesesDe, vaEnBloque,
 } from '../../src/lib/bandejaPagos.js';
 import { proponer } from '../../src/services/conciliacion/motor.js';
 
@@ -384,5 +384,39 @@ describe('L · la pantalla y el servidor', () => {
     test('L50 P · el servidor manda nombre, empresas del correo y tipo de pago', () => {
         assert.match(servidor, /export async function nombresPorCorreo/);
         for (const t of ['pagadorNombre', 'empresasPagador', 'tipo: p.origen']) assert.ok(servidor.includes(t), t);
+    });
+});
+
+// 22-12-2026 · Con el filtro en Flow, «Aprobar los 3 seguros» contaba 3
+// transferencias del banco que no se veían, y esas eran las que aprobaba.
+describe('K · en bloque: solo lo seguro y solo lo que se ve', () => {
+    const alta = (extra = {}) => item({ confianza: 'alta', motivo: 'ok', aplicaciones: [{ cobroId: 'a', monto: 35700 }] }, extra);
+    test('P · alta sin avisos entra', () => assert.equal(vaEnBloque(alta()), true));
+    test('C · un posible pago doble de Flow no entra aunque la confianza sea alta', () =>
+        assert.equal(vaEnBloque(alta({ posibleDoble: { minutos: 376, orden: 'X' } })), false));
+    test('C · media, con aviso del banco, de contratos o sin factura: no entra', () => {
+        assert.equal(vaEnBloque(item({ confianza: 'media', aplicaciones: [{ cobroId: 'a' }] })), false);
+        assert.equal(vaEnBloque(alta({ avisosBanco: [{ texto: 'Cliente de baja', tono: 'amber' }] })), false);
+        assert.equal(vaEnBloque(alta({ contratos: { ids: ['1'] } })), false);
+        assert.equal(vaEnBloque(item({}, { ventaNueva: true })), false);
+    });
+    test('P · los botones en bloque de las pantallas mandan los pagos que muestran', () => {
+        const leer = (r) => readFileSync(new URL(`../../${r}`, import.meta.url), 'utf8');
+        const b = leer('src/components/bancos/BandejaPagos.jsx');
+        assert.match(b, /aprobarEnBloqueApi\(sid, 'aprobables', idsDe\(seguros\)\)/);
+        assert.match(b, /aprobarEnBloqueApi\(sid, 'registrados', idsDe\(lista\)\)/);
+        assert.match(leer('src/components/facturacion/cobranza/CobranzaControl.jsx'), /aprobarEnBloqueApi\(sessionId, 'aprobables', sug\)/);
+    });
+    test('P · El pago anterior a la factura ofrece las pagadas a mano sin pago asociado', () => {
+        const Y = (id, folio, periodo, emision, fechaPago) => ({ id, empresaId: 'L', empresa: 'CLIENTE QA', folio, periodo, emision, fechaPago, monto: 35700 });
+        const p = proponer({ monto: 35700, pagador: 'l@l.cl', fecha: '2026-10-29' }, {
+            cobros: [{ id: 'n', empresaId: 'L', empresa: 'CLIENTE QA', folio: '1786', periodo: '2026-11', emision: '2026-11-28', saldo: 35700 }],
+            correos: new Map([['l@l.cl', new Set(['L'])]]),
+            yaPagadas: [Y('s', '1433', '2026-08', '2026-08-28', '2026-09-28'), Y('j', '1320', '2026-07', '2026-07-29', '2026-08-17'), Y('d', '1900', '2026-12', '2026-12-01', '2026-12-02')],
+        });
+        assert.equal(p.confianza, 'media');
+        assert.deepEqual(p.candidatas, ['j', 's', 'n'], 'la emitida después del pago no se ofrece');
+        assert.match(p.motivo, /sin pago asociado: 1320, 1433/);
+        assert.ok(textos(p.motivo).includes('Pagó antes de la factura'));
     });
 });

@@ -23,6 +23,7 @@ import * as flow from './flowApi.js'
 import { saldoDeCobro, montosDeCobro } from '../../lib/montosCobro.js'
 import { generateHash } from '../../utils/crypto.js'
 import { cleanRut } from '../../lib/rut.js'
+import { vaEnBloque } from '../../lib/bandejaPagos.js'
 import { bancoConRobot } from '../../lib/cartola.js'
 import { usaClaveDelEnv } from '../../utils/credencialesBanco.js'
 import { proponer, detectarDepositosFlow, holguraDeposito, EN_BLOQUE, empresasDelCorreo } from '../conciliacion/motor.js'
@@ -615,11 +616,9 @@ export async function gemelosFlow(organizacionId, desde) {
   return pagosGemelos(rows.map((r) => ({ ...r, at: r.at instanceof Date ? r.at.toISOString() : r.at })))
 }
 
-// Lo que se puede aprobar sin mirar uno por uno. Con una advertencia (pago doble,
-// cliente de baja…) no entra.
-// Un abono propuesto como pago de contratos de trabajo nunca va en bloque a una factura.
-const vaEnBloque = (it) => !it.contratos && EN_BLOQUE.has(it.propuesta.confianza) && it.propuesta.aplicaciones.length > 0 && !it.propuesta.excedente
-  && !(it.avisosBanco || []).some((a) => a.tono === 'amber')
+// Lo que se puede aprobar sin mirar uno por uno: `vaEnBloque` (src/lib/bandejaPagos.js),
+// la misma regla que pinta «Aprobar» en la fila. Con una advertencia (pago doble,
+// cliente de baja…) no entra; un pago de contratos de trabajo, tampoco.
 
 export async function bandeja(organizacionId, { desde = null } = {}) {
   const [cobros, correos, propia, yaPagadas, nombres, empresas, porAnular] = await Promise.all([
@@ -1065,6 +1064,35 @@ export async function cobrosConTransferencia(organizacionId) {
   const { items } = await bandeja(organizacionId)
   return new Set(items.filter((i) => i.origen === 'banco' && i.pagadorBanco?.via && ['exacta', 'alta', 'media'].includes(i.propuesta.confianza))
     .flatMap((i) => i.propuesta.aplicaciones.map((a) => a.cobroId)))
+}
+
+/**
+ * TODO LO QUE HACE PENSAR QUE UN CLIENTE YA PAGÓ · 23-12-2026. Lo mira el cargo
+ * automático a la tarjeta antes de cobrar. A propósito NO traga errores: si no se
+ * puede leer, quien llama no debe cobrar (antes un fallo se leía como «nadie
+ * transfirió»).
+ *   cobros  → facturas con un pago propuesto por revisar, de Flow o del banco.
+ *   sueltos → pagos por revisar de un cliente conocido SIN factura propuesta (el
+ *             botón de la web, una transferencia que no calza), con su día.
+ */
+export async function senalesDePago(organizacionId) {
+  const [{ items }, correos] = await Promise.all([bandeja(organizacionId), correosPorEmpresa(organizacionId)])
+  const cobros = new Set()
+  const sueltos = []
+  for (const i of items) {
+    // La renta y la oficina virtual vendida en la web se pagan aparte.
+    if (i.origen === 'flow' && ['renta', 'oficina_virtual'].includes(i.tipo)) continue
+    if (i.contratos) continue
+    // «baja» es un pago anterior a la factura: de eso decide la fecha, en `sueltos`.
+    if (i.propuesta.confianza !== 'baja' && (i.origen === 'flow' || i.pagadorBanco?.via)) {
+      for (const a of i.propuesta.aplicaciones) cobros.add(a.cobroId)
+    }
+    // Ya calza con una factura (o con una ya pagada): no frena las otras del cliente.
+    if (['exacta', 'alta', 'registrado'].includes(i.propuesta.confianza)) continue
+    const empresas = i.origen === 'flow' ? [...empresasDelCorreo(i.pagador, correos)] : (i.pagadorBanco?.empresaIds || [])
+    for (const empresaId of empresas) sueltos.push({ empresaId, dia: i.fecha, monto: i.monto, origen: i.origen })
+  }
+  return { cobros, sueltos }
 }
 
 /**
@@ -1548,7 +1576,8 @@ export async function archivarAnteriores({ organizacionId, usuario, hasta }) {
 
 /**
  * En bloque: `tipo = 'aprobables'` aprueba lo «exacta» y «alta» sin excedente
- * (D11, D37); `tipo = 'registrados'` liga los que ya figuraban pagados.
+ * (D11, D37); `tipo = 'registrados'` liga los que ya figuraban pagados. Las
+ * pantallas mandan `ids`: se aprueba lo que la persona tiene a la vista (22-12-2026).
  */
 export async function aprobarEnBloque({ organizacionId, usuario, ids = null, tipo = 'aprobables' }) {
   const { items } = await bandeja(organizacionId)

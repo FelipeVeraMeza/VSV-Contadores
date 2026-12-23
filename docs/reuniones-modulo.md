@@ -208,6 +208,14 @@ lo que hace que las reuniones estén en el sistema.
 con otra identidad, el efecto se volvería a ejecutar y su cleanup colgaría la
 llamada. Por eso lo demás se lee de refs.
 
+**Se cortó no es colgó (22-12-2026).** Cuando falla el servidor de video, Jitsi
+recarga su ventana y vuelve a entrar; al recargarse manda `videoConferenceLeft`,
+igual que al colgar. Tomarlo como colgado cerraba la llamada y abría «¿Qué quedó
+acordado?» en plena reunión. Ahora **solo `readyToClose` cuelga**; con el otro
+aviso se muestra «Volviendo a entrar…» y, si en 25 segundos no volvió, la sala se
+arma de nuevo (3 veces). Prueba: `qa/casos/reunion-corte-no-es-colgar.test.mjs`
+(con `JITSI_REAL=1`, contra el servidor de verdad).
+
 Recargar la página (F5) sigue cortando —el navegador tira el iframe—; ahora al
 menos el navegador pregunta antes.
 

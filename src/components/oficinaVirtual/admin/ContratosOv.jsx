@@ -478,7 +478,7 @@ function EditorContrato({ sid, esAdmin = false, id, empresaInicial = null, onVol
           <button type="button" onClick={onVolver} className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" aria-label="Volver a la lista"><ArrowLeft size={16} /></button>
           <FileSignature size={18} className="shrink-0 text-emerald-600" />
           <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-slate-900">
+            <p className="break-words text-[14px] leading-snug font-semibold text-slate-900">
               {motivo === 'renovacion' ? 'Renovación' : 'Contrato nuevo'}{empresa?.razonSocial ? ` · ${empresa.razonSocial}` : ''}
             </p>
             <p className="text-[12px] text-slate-500">
@@ -771,7 +771,7 @@ function BuscadorEmpresa({ sid, elegida, onElegir, cargando }) {
                 <button type="button" onClick={() => onElegir(e)} disabled={cargando}
                   className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#fbf9f5] ${elegida?.id === e.id ? 'bg-emerald-50' : ''}`}>
                   <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium text-slate-800">{e.razonSocial}</span>
+                    <span className="block break-words leading-snug text-[13px] font-medium text-slate-800">{e.razonSocial}</span>
                     <span className="block text-xs text-slate-500">{e.rut || 'sin RUT'}{e.finContrato ? ` · contrato hasta ${fechaCorta(e.finContrato)}` : ''}</span>
                   </span>
                   {e.planOv && <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-700">{e.planOv}</span>}

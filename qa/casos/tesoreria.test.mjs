@@ -106,6 +106,25 @@ describe('Reconocer al pagador', () => {
     assert.equal(it.anteriores.length, 1);
     assert.equal((await pf.aprobarEnBloque({ organizacionId: ORG, usuario, ids: [a] })).aprobados, 0);
   });
+  test('P · Flow: dos pagos iguales seguidos no van en bloque; y solo se aprueban los ids pedidos', async () => {
+    const pagoFlow = async (cobroId, pagador, monto, hora) => {
+      const i = id(n++);
+      await pg.sql(`INSERT INTO pago_flow (id, organizacion_id, commerce_order, origen, cobro_id, asunto, monto, estado, medio, pagador, fecha_pago, revision)
+                    VALUES ($1,$2,$3,'cobro',$4,'QA',$5,'pagado','Webpay Mall',$6,$7,'por_revisar')`, [i, ORG, `QA-${i.slice(-6)}`, cobroId, monto, pagador, `${hace(5)}T${hora}:00Z`]);
+      return i;
+    };
+    const estado = async (c) => (await uno('SELECT estado FROM cobro_mensual WHERE id = $1', [c])).estado;
+    const c1 = await cobro(PERRO, 51000, '1790'); const c2 = await cobro(VISION, 52000, '1791'); const c3 = await cobro(VISION, 53000, '1792');
+    const g1 = await pagoFlow(c1, 'doble@qa.cl', 60690, '13:54'); const g2 = await pagoFlow(c1, 'doble@qa.cl', 60690, '20:10');
+    const visto = await pagoFlow(c2, 'uno@qa.cl', 61880, '14:00'); const oculto = await pagoFlow(c3, 'otro@qa.cl', 63070, '15:00');
+    assert.equal((await item(g1)).propuesta.confianza, 'exacta');
+    const r = await pf.aprobarEnBloque({ organizacionId: ORG, usuario, ids: [g1, g2, visto] });
+    assert.deepEqual([r.aprobados, r.monto], [1, 61880]);
+    assert.deepEqual([await estado(c1), await estado(c2), await estado(c3)], ['PENDIENTE_PAGO', 'PAGADA', 'PENDIENTE_PAGO']);
+    await pf.deshacer({ organizacionId: ORG, origen: 'flow', id: visto });
+    for (const i of [g1, g2, visto, oculto]) await pf.descartar({ organizacionId: ORG, usuario, origen: 'flow', id: i, nota: 'fin de la prueba' });
+    await pg.sql("DELETE FROM cobro_mensual WHERE id = ANY($1::uuid[])", [[c1, c2, c3]]);
+  });
   test('P · lo que sobra queda como saldo a favor; si ya se usó, no se puede deshacer', async () => {
     const c = await cobro(VISION, 10000, '1702');
     const m = await mov({ descripcion: 'TRANSFER DE VISION ARTE C', abono: 20000 });

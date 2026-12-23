@@ -58,14 +58,14 @@ function falsoFlow() {
 }
 
 // Una empresa con su factura de noviembre (emitida el 28-11, vence el 05-12).
-async function caso({ nombre = 'CLIENTE QA SPA', principal = false, inscrita = true, neto = 60500, estado = 'PENDIENTE_PAGO' } = {}) {
+async function caso({ nombre = 'CLIENTE QA SPA', principal = false, inscrita = true, neto = 60500, estado = 'PENDIENTE_PAGO', puntual = false } = {}) {
     const [e] = await pg.sql(
         `INSERT INTO empresa (organizacion_id, razon_social, email_corporativo, es_principal)
          VALUES ($1, $2, 'pago@cliente.cl', $3) RETURNING id`, [ORG, nombre, principal]);
     const [c] = await pg.sql(
         `INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, monto_facturado, folio, tipo_dte,
-                                    estado, fecha_emision, fecha_vencimiento)
-         VALUES ($1, $2, '2026-11-01', $3, $3, $4, '33', $5, '2026-11-28 12:00:00-03', '2026-12-05') RETURNING id`,
+                                    estado, fecha_emision, fecha_vencimiento, empresa_plan_id)
+         VALUES ($1, $2, '2026-11-01', $3, $3, $4, '33', $5, '2026-11-28 12:00:00-03', '2026-12-05', ${puntual ? 'NULL' : 'gen_random_uuid()'}) RETURNING id`,
         [ORG, e.id, neto, String(1800 + Math.floor(Math.random() * 900)), estado]);
     if (inscrita) {
         await pg.sql(`INSERT INTO flow_cliente (organizacion_id, empresa_id, customer_id, email, estado, tarjeta_ultimos)
@@ -265,6 +265,92 @@ describe('La corrida del día 3', () => {
         await caso();
         assert.match((await corrida(api, { encendido: false })).omitida, /apagado/);
         assert.equal(ll.cargos.length, 0);
+    });
+});
+
+// 23-12-2026: dos huecos por donde se podía cobrar dos veces, y el cobro de más.
+describe('Nunca cobrarle a quien quizá ya pagó', () => {
+    // Un pago por el botón de la web: llega sin factura, solo con el correo del cliente.
+    const pagoSuelto = (monto, dia, pagador = 'pago@cliente.cl', origen = 'historico') => pg.sql(
+        `INSERT INTO pago_flow (organizacion_id, commerce_order, origen, asunto, monto, estado, pagador, fecha_pago)
+         VALUES ($1, $2, $3, 'Pago Simple Pyme', $4, 'pagado', $5, $6::timestamptz)`,
+        [ORG, `WEB${Math.random()}`, origen, monto, pagador, `${dia} 12:00:00-03`]);
+
+    test('C · pagó por el botón de la web, sin factura → no se cobra, queda para revisar', async () => {
+        const { api, ll } = falsoFlow();
+        const { cobroId } = await caso();
+        await pagoSuelto(70000, '2026-12-01');   // ni siquiera el monto exacto
+        const r = await corrida(api);
+        assert.equal(ll.cargos.length, 0);
+        assert.equal(r.cobrados.length, 0);
+        assert.equal((await cargosDe(cobroId)).length, 0);
+        assert.equal((await ct.cobrarAhora({ organizacionId: ORG, cobroId, usuario: { nombre: 'Matías' } }, { api })).estado, 'saltado', 'a mano tampoco');
+        assert.equal(ll.cargos.length, 0);
+    });
+    test('P · el pago suelto es de otro cliente, o muy anterior a la factura → sí se cobra', async () => {
+        const { api, ll } = falsoFlow();
+        await caso();
+        await pagoSuelto(70000, '2026-12-01', 'otro@cliente.cl');
+        await pagoSuelto(70000, '2026-10-05');
+        await corrida(api);
+        assert.equal(ll.cargos.length, 1);
+    });
+    test('C · no se puede leer quién ya pagó → la corrida no cobra, avisa y se reintenta', async () => {
+        const { api, ll } = falsoFlow();
+        await caso();
+        const avisos = [];
+        const r = await corrida(api, { leerSenales: async () => { throw new Error('base ocupada'); }, avisar: async (a) => { avisos.push(a); } });
+        assert.equal(r.fallida, 'base ocupada');
+        assert.equal(ll.cargos.length, 0);
+        assert.equal(avisos.length, 1);
+        assert.equal((await corrida(api)).cobrados.length, 1, 'la pasada siguiente sí cobra');
+    });
+    test('C · lo mismo al cobrar una sola factura', async () => {
+        const { api, ll } = falsoFlow();
+        const { cobroId } = await caso();
+        const r = await ct.cobrarCobro({ organizacionId: ORG, cobroId, intento: 1 }, { api, leerSenales: async () => { throw new Error('base ocupada'); } });
+        assert.equal(r.estado, 'saltado');
+        assert.equal(ll.cargos.length, 0);
+    });
+    test('C · una factura puntual no se cobra sola', async () => {
+        const { api, ll } = falsoFlow();
+        await caso({ puntual: true });
+        const r = await corrida(api);
+        assert.match(r.revisar[0].motivo, /puntual/);
+        assert.equal(ll.cargos.length, 0);
+    });
+    test('C · más del doble de lo que pagó los meses anteriores → revisar', async () => {
+        const { api, ll } = falsoFlow();
+        const { empresaId, cobroId } = await caso({ neto: 130000 });
+        await pg.sql(`INSERT INTO cobro_mensual (organizacion_id, empresa_id, periodo, monto_esperado, folio, tipo_dte, estado, empresa_plan_id)
+                      SELECT organizacion_id, empresa_id, '2026-10-01', 60000, '1500', '33', 'PAGADA', empresa_plan_id FROM cobro_mensual WHERE id = $1`, [cobroId]);
+        const r = await corrida(api);
+        assert.match(r.revisar[0].motivo, /doble/);
+        assert.equal(ll.cargos.length, 0);
+        void empresaId;
+    });
+    test('el servidor se cayó a mitad de la corrida → otra pasada la termina sin repetir', async () => {
+        const { api, ll } = falsoFlow();
+        await caso({ nombre: 'A SPA' });
+        await corrida(api);
+        await caso({ nombre: 'B SPA' });
+        await pg.sql(`UPDATE cargo_corrida SET estado = 'corriendo', updated_at = now() - interval '10 minutes'`);
+        assert.equal((await corrida(api)).omitida, 'ya corrió hoy', 'puede seguir viva: no se pisa');
+        await pg.sql(`UPDATE cargo_corrida SET updated_at = now() - interval '2 hours'`);
+        assert.deepEqual((await corrida(api)).cobrados.map((x) => x.empresa), ['B SPA']);
+        assert.equal(ll.cargos.length, 2);
+    });
+    test('un cargo sin confirmar se aclara en la pasada de las 12:00, no al día siguiente', async () => {
+        const { api, ll, st } = falsoFlow();
+        const { cobroId } = await caso();
+        st.cargo = async (a) => { st.ordenes.set(a.commerceOrder, { estado: 'pagado', monto: a.monto, commerceOrder: a.commerceOrder, flowOrder: ++ordenFlow }); throw new ErrorFlow('sin respuesta'); };
+        st.estadoPorOrden = async () => { throw new ErrorFlow('sin conexión'); };
+        await corrida(api);
+        st.estadoPorOrden = null;
+        await pg.sql(`UPDATE cargo_tarjeta SET updated_at = now() - interval '1 hour'`);
+        assert.equal((await corrida(api)).omitida, 'ya corrió hoy');
+        assert.equal((await cargosDe(cobroId))[0].estado, 'pagado');
+        assert.equal(ll.cargos.length, 1);
     });
 });
 

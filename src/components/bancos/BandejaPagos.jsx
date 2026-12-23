@@ -31,7 +31,7 @@ import { ligarDepositosApi } from '@/services/tesoreriaService';
 import { hoyChile, sumarDias } from '@/lib/hoyChile';
 import {
   grupoDe, avisosDelPago, resumenSinFactura, nombrePropio, accionDe, pistaDe, conceptoDe, facturasDe,
-  debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura, pagadorDeGlosa,
+  debeDe, cuadre, mesesDe, textoAutomatico, alternarFactura, pagadorDeGlosa, vaEnBloque,
 } from '@/lib/bandejaPagos';
 
 const clp = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
@@ -64,6 +64,13 @@ const TONO_AVISO = {
 // 30-11-2026: cinco columnas (fecha · quién pagó · factura · monto · acción). «Qué decía el pago» pasó al detalle.
 const COLUMNAS = 'lg:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem_7.5rem]';
 const COLUMNAS_FACTURA = 'sm:grid-cols-[1rem_minmax(0,1fr)_4.5rem_5.5rem_4.5rem_4.5rem_5.5rem_5.5rem]';
+
+// Qué se va a aprobar, con nombre y factura: el número solo no dice cuáles son.
+const textoConfirmarBloque = (lista) => {
+  const lineas = lista.slice(0, 12).map((it) => `• ${clp(it.monto)} · ${quienPago(it).nombre} → ${it.propuesta.aplicaciones.map((a) => `factura ${a.cobro?.folio || 's/f'} de ${a.cobro?.empresa || '—'}`).join(' y ')}`);
+  if (lista.length > 12) lineas.push(`• y ${lista.length - 12} más`);
+  return `Estas facturas quedan pagadas:\n\n${lineas.join('\n')}\n\n¿Seguir?`;
+};
 
 const LS_VISTA = 'bancos.bandeja.vista';
 const leerLS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
@@ -879,6 +886,10 @@ export default function BandejaPagos() {
       )}
       {gruposVisibles.map((g) => {
         const lista = porGrupo[g.id];
+        // Los botones en bloque actúan SOLO sobre lo que se ve (22-12-2026): con el
+        // filtro en Flow, «Aprobar los 3 seguros» aprobaba 3 transferencias ocultas.
+        const seguros = g.id === 'aprobar' ? lista.filter(vaEnBloque) : [];
+        const idsDe = (l) => l.map((it) => it.id);
         return (
           <section key={g.id} className="rounded-xl border border-[#efe8dd] bg-white">
             <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-t-xl border-b border-[#efe8dd] px-4 py-2.5">
@@ -890,18 +901,18 @@ export default function BandejaPagos() {
                 <p className="text-xs text-slate-500">{g.ayuda}</p>
               </div>
               <span className="flex-1" />
-              {g.id === 'aprobar' && r.enBloque > 0 && (
+              {seguros.length > 0 && (
                 <button disabled={!!ocupado}
-                  onClick={() => { if (window.confirm(`Se aprueban ${r.enBloque} pago(s) de confianza exacta o alta: sus facturas quedan pagadas. ¿Seguir?`)) accion('blo', async () => leer(await aprobarEnBloqueApi(sid, 'aprobables')), (x) => `${x.aprobados} pago(s) aprobados por ${clp(x.monto)}${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`); }}
+                  onClick={() => { if (window.confirm(textoConfirmarBloque(seguros))) accion('blo', async () => leer(await aprobarEnBloqueApi(sid, 'aprobables', idsDe(seguros))), (x) => `${x.aprobados} pago(s) aprobados por ${clp(x.monto)}${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`); }}
                   className={BTN.primario}>
-                  {ocupado === 'blo' ? <Loader2 size={13} className="animate-spin" /> : <CheckCheck size={13} />} Aprobar los {r.enBloque} seguros
+                  {ocupado === 'blo' ? <Loader2 size={13} className="animate-spin" /> : <CheckCheck size={13} />} {seguros.length === 1 ? 'Aprobar el seguro' : `Aprobar los ${seguros.length} seguros`}
                 </button>
               )}
               {g.id === 'ligar' && (
-                <button disabled={!!ocupado || !r.registrados}
-                  onClick={() => accion('reg', async () => leer(await aprobarEnBloqueApi(sid, 'registrados')), (x) => `${x.aprobados} pago(s) vinculados a facturas ya pagadas${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`)}
+                <button disabled={!!ocupado || !lista.length}
+                  onClick={() => accion('reg', async () => leer(await aprobarEnBloqueApi(sid, 'registrados', idsDe(lista))), (x) => `${x.aprobados} pago(s) vinculados a facturas ya pagadas${x.saltados.length ? ` · ${x.saltados.length} saltados` : ''}`)}
                   className={BTN.vincular}>
-                  {ocupado === 'reg' ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />} Vincular los {r.registrados || 0}
+                  {ocupado === 'reg' ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />} {lista.length === 1 ? 'Vincular el pago' : `Vincular los ${lista.length}`}
                 </button>
               )}
             </header>
