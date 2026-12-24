@@ -42,6 +42,7 @@ import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
 import rentaPublicoRoutes from './routes/rentaPublico.routes.js';
 import contratosTrabajoRoutes, { contratosPublicoRoutes } from './routes/contratosTrabajo.routes.js';
+import contratosFirmaRoutes, { firmaPublicaRoutes } from './routes/contratosFirma.routes.js';
 import bancoRoutes from './routes/bancos.routes.js';
 import dteConsultaRoutes from "./routes/dteConsulta.routes.js";
 import cajaRoutes from "./routes/caja.routes.js";
@@ -88,6 +89,7 @@ import { iniciarSincronizacionCobros } from './utils/sincronizacionCobros.js';
 import { iniciarResumenDeAvisos } from './utils/resumenDeAvisos.js';
 import { iniciarSincronizacionFlow } from './utils/sincronizacionFlow.js';
 import { iniciarCargoTarjeta } from './utils/cargoTarjetaAutomatico.js';
+import { iniciarContratosAutomaticos } from './utils/contratosAutomaticos.js';
 import { iniciarInsistenciaRenta } from './utils/insistenciaRenta.js';
 import { iniciarSincronizacionBanco } from './utils/sincronizacionBanco.js';
 import { iniciarAvisoLoteMensual } from './utils/avisoLoteMensual.js';
@@ -192,6 +194,9 @@ app.use('/api/renta/publico', apiLimiter, rentaPublicoRoutes);
 // SOLICITUD DE CONTRATO DE TRABAJO (16-12-2026): el formulario es público; la bandeja
 // es de RRHH y de la oficina completa (toca la cartola del banco).
 app.use('/api/contratos/publico', apiLimiter, contratosPublicoRoutes);
+// CONTRATOS DE CONTABILIDAD CON FIRMA PROPIA (24-12-2026): el cliente entra con su enlace firmado.
+app.use('/api/firma', apiLimiter, firmaPublicaRoutes);
+app.use('/api/contratos-firma', apiLimiter, requireSession, requireModulo('crm'), requireCarteraCompleta, contratosFirmaRoutes);
 app.use('/api/contratos-trabajo', apiLimiter, requireSession, requireModulo('rrhh'), requireCarteraCompleta, contratosTrabajoRoutes);
 app.use('/api/renta', apiLimiter, requireSession, requireModulo('operacion_renta'), rentaRoutes);
 app.use('/api/bancos', apiLimiter, bancoRoutes);
@@ -489,6 +494,8 @@ if (!SOLO_API) {
     // Cobros con tarjeta que una persona pidió 1 o 2 días antes (09-12-2026, regla del 23-12).
     // Apagado salvo FLOW_CARGO_AUTOMATICO=1; ver utils/cargoTarjetaAutomatico.js.
     iniciarCargoTarjeta();
+    // Contratos: recordatorios y generación por plan nuevo (24-12-2026). Se encienden en CRM, Contratos, Ajustes.
+    iniciarContratosAutomaticos();
     // Renta: si en una semana no envía el formulario, se le insiste por correo
     // (10-12-2026). Apagado salvo RENTA_INSISTIR_AUTOMATICO=1; ver utils/insistenciaRenta.js.
     iniciarInsistenciaRenta();

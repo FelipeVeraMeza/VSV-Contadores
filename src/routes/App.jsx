@@ -23,6 +23,7 @@ const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
 const PagarRenta = lazy(() => import('../components/publico/PagarRenta.jsx'));
 const AbrirTarjeta = lazy(() => import('../components/publico/AbrirTarjeta.jsx'));
+const FirmarContrato = lazy(() => import('../components/publico/FirmarContrato.jsx'));
 const MiTarjeta = lazy(() => import('../components/publico/MiTarjeta.jsx'));
 const FormularioRenta = lazy(() => import('../components/publico/FormularioRenta.jsx'));
 const FormularioContrato = lazy(() => import('../components/publico/FormularioContrato.jsx'));
@@ -144,6 +145,8 @@ function App() {
               de la factura, y verla, cambiarla o darla de baja. Públicas como /pago. */}
           <Route path="/tarjeta/:token" element={<AbrirTarjeta />} />
           <Route path="/mi-tarjeta/:token" element={<MiTarjeta />} />
+          {/* Contrato de contabilidad (24-12-2026): el cliente lo lee y lo firma. */}
+          <Route path="/firmar/:token" element={<FirmarContrato />} />
 
           {/* Operación Renta (04-12-2026): el cliente entra con el RUT de su empresa. */}
           <Route path="/formulario-renta" element={<FormularioRenta />} />

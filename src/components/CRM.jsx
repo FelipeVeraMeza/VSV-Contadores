@@ -20,6 +20,7 @@ import CrearEmpresaModal from './crm/modals/CrearEmpresaModal';
 import ProspectosPanel from './crm/prospectos/ProspectosPanel';
 import CatalogoPanel from './crm/views/CatalogoPanel';
 import CrmDashboard from './crm/views/CrmDashboard';
+import ContratosContabilidad from './contratos/ContratosContabilidad';
 
 import { useAuth } from '@/hooks/useAuth';
 import { anotarClienteReciente } from '@/hooks/usePreferenciasInicio';
@@ -552,7 +553,7 @@ const CRM = () => {
     <div className="h-full flex flex-col gap-3 lg:gap-5 relative">
       {/* El catálogo trae su propio encabezado (19-10-2026): acá mostraba «CRM»
           y «Crear cliente», que no tienen nada que ver con planes y servicios. */}
-      {activeTab !== 'dashboard' && activeTab !== 'catalogo' && activeTab !== 'interacciones' && (
+      {activeTab !== 'dashboard' && activeTab !== 'catalogo' && activeTab !== 'interacciones' && activeTab !== 'contratos' && (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 flex-shrink-0">
           {/* Todos los títulos con la misma letra (16-12-2026): Prospectos ya
               estaba en letra normal (08-12-2026, #21) y Clientes seguía en
@@ -679,6 +680,13 @@ const CRM = () => {
       {activeTab === 'catalogo' && (
         <div className="flex-1 min-h-0">
           <CatalogoPanel />
+        </div>
+      )}
+
+      {/* Contratos de contabilidad con firma propia (24-12-2026): trae su encabezado. */}
+      {activeTab === 'contratos' && !esCliente && (
+        <div className="flex-1 min-h-0">
+          <ContratosContabilidad />
         </div>
       )}
 

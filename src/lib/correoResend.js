@@ -294,6 +294,6 @@ export const TIPOS_CORREO = {
     aviso_pago: 'Aviso de pago', aviso_f29: 'Aviso F29', aviso_declaracion: 'Declaración',
     suspension: 'Aviso de suspensión', respuesta: 'Respuesta', cotizacion: 'Cotización',
     liquidacion: 'Liquidación', reunion: 'Reunión', ov: 'Oficina virtual', renta: 'Renta',
-    automatico: 'Automático', interno: 'Interno', sistema: 'Sistema',
+    contrato: 'Contrato', automatico: 'Automático', interno: 'Interno', sistema: 'Sistema',
 };
 export const tipoValido = (t) => (TIPOS_CORREO[t] ? t : 'sistema');

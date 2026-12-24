@@ -113,6 +113,7 @@ function MainPage() {
     { id: 'list',          name: 'Clientes',      icon: Building2 },
     { id: 'prospectos',    name: 'Prospectos',    icon: UserPlus },
     { id: 'interacciones', name: 'Interacciones', icon: Activity },
+    { id: 'contratos',     name: 'Contratos',     icon: FileSignature },
     // El catálogo va acá y no en Administración: los planes y servicios se
     // consultan justo cuando se está dando de alta o revisando un cliente.
     { id: 'catalogo',      name: 'Catálogo',      icon: Package },

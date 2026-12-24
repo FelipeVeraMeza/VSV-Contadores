@@ -215,6 +215,7 @@ const CampanaNotificaciones = () => {
         // acepta ese parámetro—, así que lleva a la lista, donde la que está en
         // curso aparece arriba y marcada.
         else if (a.entidad === 'reunion') navigate('/comunicaciones?sub=reuniones');
+        else if (a.entidad === 'contrato') navigate(`/CRM?sub=contratos${a.entidadId ? `&contrato=${encodeURIComponent(a.entidadId)}` : ''}`);
         // Terminó «Extraer del SII: todas las empresas» (23-12-2026): el panel
         // general, que solo se ve sin una empresa elegida arriba.
         else if (a.entidad === 'contabilidad_panel') {
