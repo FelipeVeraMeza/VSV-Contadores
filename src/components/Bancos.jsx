@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Landmark, Upload, Loader2, Inbox, List, GitMerge, Receipt, Users, Wallet } from 'lucide-react';
+import { Landmark, Upload, Loader2, Inbox, List, GitMerge, Receipt, Users, Wallet, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import CuentasBancarias from '@/components/bancos/CuentasBancarias';
 import MovimientosBancarios from '@/components/bancos/MovimientosBancarios';
@@ -33,6 +33,7 @@ const PANTALLAS = {
   caja: lazy(() => import('@/components/bancos/Caja')),
   egresos: lazy(() => import('@/components/bancos/Egresos')),
   clientes: lazy(() => import('@/components/bancos/Clientes')),
+  tarjetas: lazy(() => import('@/components/bancos/CobroAutomatico')),
   conciliar: lazy(() => import('@/components/contabilidad/ConciliacionBancaria')),
 };
 const AYUDA = {
@@ -40,6 +41,7 @@ const AYUDA = {
   caja: 'Cuánta plata hay en la oficina, cuánta viene y qué hay que pagar.',
   egresos: 'En qué se fue la plata y con qué documento se respalda.',
   clientes: 'Quién pagó, quién se atrasó y cuánto tarda cada cliente.',
+  tarjetas: 'Tarjetas guardadas de tus clientes y los cobros que pides: se cargan 1 o 2 días después.',
   conciliar: 'Los pagos que recibió esta empresa con sus facturas.',
 };
 const leerJson = async (res) => {
@@ -253,6 +255,7 @@ const Bancos = () => {
           <Pestana id="caja" icono={Wallet} texto="Caja" />
           <Pestana id="egresos" icono={Receipt} texto="Gastos" />
           <Pestana id="clientes" icono={Users} texto="Clientes" />
+          <Pestana id="tarjetas" icono={CreditCard} texto="Cobro con tarjeta" />
           <Pestana id="movimientos" icono={List} texto="Cuentas y movimientos" />
           {pestana === 'movimientos' && (
             <Button variant="outline" disabled={subiendo}

@@ -71,6 +71,8 @@ export async function datosExtra({ firma, org, empresaId, tablaVentas, filtroVen
           WHERE organizacion_id IS NOT DISTINCT FROM $1::uuid
             AND ($2::boolean OR entidad_id::text = $3::text)
             AND COALESCE(resultado, 'ok') <> 'error'
+            -- El historial de cada tarea se lee en la tarea; acá taparía lo demás.
+            AND NOT (modulo = 'tareas' AND accion = 'cambio')
             -- Lo que crean las pruebas automáticas (marca «QA-…» o «QA ») no es
             -- actividad del negocio.
             AND COALESCE(descripcion, '') !~ '(^|[^A-Za-z])QA[- ]'

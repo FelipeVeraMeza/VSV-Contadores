@@ -12,6 +12,8 @@ import { refrescarF29TrasDescarga } from './iva.controllers.js';
 import { avisarQueHayQueContabilizar } from '../utils/avisoContabilizar.js';
 import { ejecutarRobotBheRecibidas } from '../sii_core/sii_boleta_honorarios/bheRecibidas.mjs';
 import { guardarHonorariosSii } from '../services/honorariosSii.js';
+import { registrar } from '../utils/bitacora.js';
+import { loQueFalto } from '../lib/panelContable.js';
 
 const GUARDAR_RESULTADO_MS = 30 * 60 * 1000;
 const sumar = (meses, campo) => meses.reduce((s, m) => s + (m[campo] || 0), 0);
@@ -34,15 +36,32 @@ export const iniciarExtraccionSii = async (req, res) => {
         return res.status(400).json({ success: false, message: e.message });
     }
 
-    marcarProgresoManual(clave, {
-        etapa: 'inicio', detalle: 'Abriendo el SII…', desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta),
-    });
     trabajar({ clave, empresaId, credenciales, rango, usuario: { user: { ...req.user } } });
     return res.json({ success: true, iniciado: true, message: 'La extracción empezó. Puedes seguir trabajando mientras tanto.' });
 };
 
 async function trabajar({ clave, empresaId, credenciales, rango, usuario }) {
+    const resultado = await extraerEmpresaCompleta({ clave, empresaId, credenciales, rango, usuario });
+    await registrarExtraccion(usuario, { empresaId, razonSocial: credenciales.razonSocial, resultado });
+}
+
+/**
+ * LA EXTRACCIÓN DE UNA EMPRESA, ENTERA: compras y ventas del rango, boletas de
+ * honorarios y el F29 de esos meses al día. Es UNA sola para el botón de Compras,
+ * Ventas y Honorarios y para «todas las empresas» (23-12-2026, Felipe: «debería
+ * ser el mismo botón… no debería cambiar el funcionamiento»).
+ *
+ * El avance queda en `clave`: si alguien abre Compras de una empresa que se está
+ * extrayendo en el lote, su botón muestra ese mismo avance.
+ * `avisar`: el aviso flotante «hay que contabilizar». El lote lo apaga y manda
+ * uno solo al final.
+ * Nunca lanza.
+ */
+export async function extraerEmpresaCompleta({ clave, empresaId, credenciales, rango, usuario, avisar = true }) {
     let resultado;
+    marcarProgresoManual(clave, {
+        etapa: 'inicio', detalle: 'Abriendo el SII…', desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta),
+    });
     try {
         const r = await extraerRangoSii({
             empresaId, credenciales, ...rango, onProgreso: (p) => marcarProgresoManual(clave, p),
@@ -69,7 +88,7 @@ async function trabajar({ clave, empresaId, credenciales, rango, usuario }) {
         resultado = { ...r, ...resumen, honorarios, f29, pedidos: rango.hasta - rango.desde + 1, desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta) };
         // A quien la lanzó: «hay que contabilizar» (10-12-2026). Con los meses
         // que de verdad se leyeron, no los pedidos.
-        if (resumen.compras + resumen.ventas > 0) {
+        if (avisar && resumen.compras + resumen.ventas > 0) {
             const periodos = r.meses.map(m => m.periodo).filter(Boolean).sort();
             await avisarQueHayQueContabilizar({
                 usuarioId: usuario.user?.usuarioId, organizacionId: usuario.user?.organizacionId,
@@ -80,11 +99,36 @@ async function trabajar({ clave, empresaId, credenciales, rango, usuario }) {
         }
     } catch (e) {
         console.error('❌ [SII] Se cortó la extracción:', e);
-        resultado = { ok: false, error: 'La extracción se cortó por un problema del servidor.', falla: 'otro', avisos: [], meses: [] };
+        resultado = { ok: false, error: 'La extracción se cortó por un problema del servidor.', falla: 'otro', avisos: [], meses: [],
+            desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta) };
     }
     marcarProgresoManual(clave, { etapa: 'fin', detalle: 'Terminado.', resultado });
     const final = progresoManual.get(clave);
     setTimeout(() => { if (progresoManual.get(clave) === final) progresoManual.delete(clave); }, GUARDAR_RESULTADO_MS).unref?.();
+    return resultado;
+}
+
+/**
+ * EL REGISTRO DE CADA EXTRACCIÓN (23-12-2026): quién, cuándo, qué meses, qué
+ * entró o por qué no se pudo. Va a la bitácora del sistema, que ya existe, y se
+ * lee en Contabilidad › Dashboard con «Todas las empresas». Antes el resultado
+ * vivía en memoria y se perdía con el próximo despliegue. Nunca lleva la clave.
+ */
+export async function registrarExtraccion(usuario, { empresaId, razonSocial, resultado: r, lote = false }) {
+    const meses = (r.meses || []).length;
+    const falta = loQueFalto(r);
+    const estado = !falta ? 'ok' : meses ? 'parcial' : 'error';
+    const tramo = r.desde === r.hasta ? r.desde : `${r.desde} a ${r.hasta}`;
+    await registrar(usuario, {
+        modulo: 'contabilidad', accion: 'extraer_sii', entidad: 'empresa', entidadId: empresaId, resultado: estado,
+        descripcion: estado === 'error' ? `No se pudo extraer del SII ${razonSocial || 'la empresa'} (${tramo})`
+            : `Extrajo del SII ${razonSocial || 'la empresa'} (${tramo}): ${r.compras || 0} compras, ${r.ventas || 0} ventas y ${r.honorarios?.nuevas || 0} boletas de honorarios nuevas`,
+        detalle: {
+            desde: r.desde, hasta: r.hasta, meses, pedidos: r.pedidos ?? null, lote,
+            compras: r.compras || 0, ventas: r.ventas || 0, honorarios: r.honorarios?.nuevas || 0, omitidos: r.omitidos || 0, errores: r.errores || 0,
+            ...(falta ? { falla: falta.tipo, motivo: falta.motivo.slice(0, 1000) } : {}),
+        },
+    });
 }
 
 /** Lee y guarda las BHE recibidas del rango. Nunca lanza. */

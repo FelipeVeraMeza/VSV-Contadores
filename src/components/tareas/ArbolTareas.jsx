@@ -21,9 +21,10 @@ import {
     User, Calendar, FolderOpen,
 } from 'lucide-react';
 import { PRIO_BARRA, soyColaborador } from '@/components/tareas/estilos';
+import { cuandoTexto, estaAbierta, estaAtrasada } from '@/lib/tareas';
 
 const ESTADO = {
-    pendiente:   { label: 'Activa',     icon: Circle,       c: 'text-blue-600' },
+    pendiente:   { label: 'Pendiente',  icon: Circle,       c: 'text-blue-600' },
     en_proceso:  { label: 'En proceso', icon: CircleDot,    c: 'text-amber-600' },
     en_revision: { label: 'Revisión',   icon: Eye,          c: 'text-sky-600' },
     completada:  { label: 'Finalizada', icon: CheckCircle2, c: 'text-emerald-600' },
@@ -56,12 +57,18 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
     const meta = ESTADO[t.estado] || ESTADO.pendiente;
     const Icono = meta.icon;
     const hecha = t.estado === 'completada';
-    const vencida = t.venceAt && new Date(t.venceAt) < new Date() && !hecha;
+    const vencida = estaAtrasada(t);
 
     return (
         <>
             <div
-                onClick={() => onAbrir(t.id)}
+                onClick={() => onAbrir(t.id)} tabIndex={0} role="button"
+                // Con las flechas se abre y se cierra la rama, como en cualquier árbol.
+                onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter') onAbrir(t.id);
+                    else if (hijos.length && ((e.key === 'ArrowRight' && !abierto) || (e.key === 'ArrowLeft' && abierto))) { e.preventDefault(); alternar(t.id); }
+                }}
                 className={`flex items-center gap-2 pr-3 py-2 border-b border-[#efe8dd] cursor-pointer hover:bg-slate-50 group
                     ${selId === t.id ? 'bg-emerald-500/5' : ''}`}
                 // La sangría va en el estilo y no en una clase de Tailwind porque
@@ -81,6 +88,7 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
                     <button
                         onClick={(e) => { e.stopPropagation(); alternar(t.id); }}
                         title={abierto ? 'Contraer' : 'Desplegar'}
+                        aria-expanded={abierto} aria-label={abierto ? 'Contraer' : 'Desplegar'}
                         className="shrink-0 text-slate-400 hover:text-slate-900"
                     >
                         {abierto ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -101,14 +109,18 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
                     hecha ? 'text-slate-400 line-through' : 'text-slate-900'
                 } ${nivel === 0 ? 'font-semibold' : 'font-medium'}`}>
                     {t.titulo}
+                    {/* Su madre quedó fuera de lo que se está mirando: se dice cuál es. */}
+                    {nivel === 0 && t.padreTitulo && <span className="font-normal text-slate-400"> · en {t.padreTitulo}</span>}
                 </span>
 
-                {/* Cuántas de sus hijas están cerradas. Solo en las que tienen. */}
-                {hijos.length > 0 && (
-                    <span className="shrink-0 text-xs font-medium text-slate-400 tabular-nums">
-                        {hijos.filter(h => h.estado === 'completada').length}/{hijos.length}
+                {/* El avance lo cuenta el servidor sobre TODAS sus hijas, no sobre
+                    las que se ven: sin las cerradas a la vista daría 0/12. */}
+                {t.subtareasTotal > 0 && (
+                    <span className="shrink-0 text-xs font-medium text-slate-400 tabular-nums" title="Subtareas hechas">
+                        {t.subtareasHechas}/{t.subtareasTotal}
                     </span>
                 )}
+                {!abierto && t.subtareasAtrasadas > 0 && <span className="shrink-0 text-xs text-red-600">{t.subtareasAtrasadas} atrasada{t.subtareasAtrasadas === 1 ? '' : 's'}</span>}
 
                 <span className={`shrink-0 hidden sm:flex items-center gap-1 text-xs font-bold ${meta.c}`}>
                     <Icono size={11} /> {meta.label}
@@ -129,7 +141,7 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
                     )}
                 </span>
 
-                <span className={`shrink-0 hidden md:flex items-center gap-1 w-16 text-xs font-bold ${
+                <span title={t.venceAt ? `Vence ${cuandoTexto(t.venceAt)}` : undefined} className={`shrink-0 hidden md:flex items-center gap-1 w-16 text-xs font-bold ${
                     vencida ? 'text-red-600' : 'text-slate-400'
                 }`}>
                     {t.venceAt && <><Calendar size={10} /> {fechaCorta(t.venceAt)}</>}
@@ -148,12 +160,15 @@ const Fila = ({ t, nivel, hijosDe, colapsados, alternar, selId, onAbrir }) => {
 const ArbolTareas = ({ tareas, selId, onAbrir }) => {
     // Se guardan los CONTRAÍDOS y no los desplegados: el árbol nace abierto,
     // que es justamente lo que se venía a buscar acá («verlo todo de una»).
-    const [colapsados, setColapsados] = useState(() => new Set());
+    // Lo contraído se recuerda: quien trabaja con una madre de 225 hijas la
+    // tenía que cerrar cada vez que entraba.
+    const [colapsados, setColapsados] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('tareas:contraidas') || '[]')); } catch { return new Set(); } });
+    const guardar = (s) => { try { localStorage.setItem('tareas:contraidas', JSON.stringify([...s].slice(-300))); } catch { /* modo privado */ } return s; };
 
     const alternar = (id) => setColapsados(prev => {
         const s = new Set(prev);
-        s.has(id) ? s.delete(id) : s.add(id);
-        return s;
+        if (s.has(id)) s.delete(id); else s.add(id);
+        return guardar(s);
     });
 
     const { raices, hijosDe, conHijos } = useMemo(() => {
@@ -193,14 +208,16 @@ const ArbolTareas = ({ tareas, selId, onAbrir }) => {
         return [...m.values()];
     }, [raices]);
 
-    const todoAbierto = colapsados.size === 0;
+    const todoAbierto = !conHijos.some(id => colapsados.has(id));
+    const abiertas = tareas.filter(estaAbierta).length;
 
     return (
         <div>
             {conHijos.length > 0 && (
-                <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#efe8dd] px-3 py-1.5 flex justify-end">
+                <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#efe8dd] px-3 py-1.5 flex justify-between items-center">
+                    <span className="text-xs text-slate-500 tabular-nums">{abiertas} abierta{abiertas === 1 ? '' : 's'}</span>
                     <button
-                        onClick={() => setColapsados(todoAbierto ? new Set(conHijos) : new Set())}
+                        onClick={() => setColapsados(guardar(todoAbierto ? new Set(conHijos) : new Set()))}
                         className="text-xs font-semibold text-slate-500 hover:text-slate-900"
                     >
                         {todoAbierto ? 'Contraer todo' : 'Desplegar todo'}

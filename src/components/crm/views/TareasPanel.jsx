@@ -6,7 +6,7 @@ import {
     Plus, Search, Loader2, X, Trash2, Check, Clock, Folder, FolderPlus,
     MessageSquare, ListChecks, ChevronRight, Circle, CircleDot, CheckCircle2,
     Flag, User, Users, Calendar, Send, Paperclip, Download, Eye, Archive, ArchiveRestore,
-    List, Kanban, LayoutTemplate, Network, SlidersHorizontal, Building2,
+    List, Kanban, LayoutTemplate, Network, SlidersHorizontal, Building2, Link2, CheckSquare, Square, ArrowDown,
 } from 'lucide-react';
 import { PRIO, PRIO_BARRA, ESTADO_PUNTO, iniciales, soyColaborador } from '@/components/tareas/estilos';
 import TableroTareas from '@/components/tareas/TableroTareas';
@@ -25,6 +25,9 @@ import {
 } from '@/services/crmService';
 import { getCatalogosApi as getCatalogosPersonasApi, listarPersonasApi } from '@/services/personaService';
 import VinculosTarea from '@/components/tareas/VinculosTarea';
+import BarraLote from '@/components/tareas/BarraLote';
+import { Historial, MoverTarea, Parecidas, copiarEnlace } from '@/components/tareas/DetalleExtras';
+import { FOCOS, ORDENES, NOMBRE_ESTADO, cuandoTexto, estaAtrasada, diaChile, tareasACsv } from '@/lib/tareas';
 
 // «21-12-2026 15:38», en hora de Chile.
 const fechaTarea = (v) => {
@@ -77,7 +80,9 @@ const PRIORIDADES = ['baja', 'media', 'alta', 'critica'];
 // Los desplegables del panel de filtros, todos iguales.
 const SEL = 'bg-[#f6f3ee] border border-transparent rounded-md px-2 py-1 text-[12px] text-slate-600 outline-none focus:border-emerald-500 cursor-pointer';
 const ESTADO_META = {
-    pendiente: { label: 'Activa', icon: Circle, c: 'text-blue-600' },
+    // «Pendiente» y no «Activa»: «Activas» es el filtro que junta tres estados, y
+    // con el mismo nombre no se entendía cuál era cuál (23-12-2026).
+    pendiente: { label: 'Pendiente', icon: Circle, c: 'text-blue-600' },
     en_proceso: { label: 'En proceso', icon: CircleDot, c: 'text-amber-600' },
     en_revision: { label: 'En revisión', icon: Eye, c: 'text-sky-600' },
     completada: { label: 'Finalizada', icon: CheckCircle2, c: 'text-emerald-600' },
@@ -90,7 +95,21 @@ const ESTADOS_ORDEN = ['pendiente', 'en_proceso', 'en_revision', 'completada'];
 const POR_PAGINA = 60;
 // El árbol necesita padres e hijos juntos para dibujarse entero, así que pide
 // más de una vez. El servidor recorta a 500 igual.
-const POR_PAGINA_ARBOL = 300;
+const POR_PAGINA_ARBOL = 500;
+// El tablero pide un cupo POR COLUMNA: con un tope general, las pendientes se
+// quedaban con todo y las otras columnas salían vacías.
+const POR_COLUMNA = 40;
+
+// LOS FILTROS DE ESTADO DE CADA VISTA. El primero es el de partida.
+// Al tablero no se le ofrece el archivo: no tiene columna para él, repartía lo
+// archivado entre las columnas vivas y arrastrarlo le cambiaba el estado.
+const ESTADOS_DE = {
+    lista: [['activas', 'Abiertas'], ['pendiente', 'Pendientes'], ['en_proceso', 'En proceso'], ['en_revision', 'En revisión'], ['cerradas', 'Cerradas'], ['todas', 'Todas'], ['archivadas', 'Archivadas']],
+    tablero: [['todas', 'Todas']],
+    arbol: [['abiertas', 'Con algo abierto'], ['todas', 'Todas'], ['archivadas', 'Archivadas']],
+};
+// Los focos que ya dicen en qué estado está la tarea: el de estado no se suma.
+const focoMandaEstado = (f) => Boolean(f) && f !== 'creadas';
 
 // Las tres formas de ver las tareas. La elegida se recuerda entre visitas.
 const VISTAS = ['lista', 'tablero', 'arbol'];
@@ -106,11 +125,6 @@ const vistaGuardada = () => {
     } catch { return 'lista'; }
 };
 
-// El tablero y el árbol necesitan ver TODOS los estados: en el tablero la
-// columna de finalizadas quedaría vacía para siempre, y en el árbol un padre ya
-// cerrado no vendría y sus hijas abiertas se dibujarían sueltas arriba, como si
-// no tuvieran padre.
-const necesitaTodos = (v) => v === 'tablero' || v === 'arbol';
 const inp = "w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 text-xs text-slate-900 outline-none focus:border-emerald-500";
 const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }) : null;
 
@@ -326,7 +340,8 @@ const CrearTareaModal = ({ onClose, onCreated, proyectos, usuarios, proyectoActu
                         guardado?" se toma antes de escribir nada. */}
                     <SelectorPlantillas plantillas={plantillas} elegida={plantilla}
                         onElegir={elegirPlantilla} onAdministrar={() => setVerPlantillas(true)} />
-                    <input className={inp} placeholder="Nombre de la tarea *" value={form.titulo} onChange={set('titulo')} autoFocus />
+                    <input className={inp} placeholder="Nombre de la tarea *" value={form.titulo} onChange={set('titulo')} maxLength={200} autoFocus />
+                    <Parecidas sessionId={getSessionId()} titulo={form.titulo} />
                     {/* Crece con lo escrito, igual que en el detalle: con alto
                         fijo, una descripción larga se escribía por una rendija. */}
                     <textarea
@@ -653,6 +668,11 @@ const ImagenEnTexto = ({ id, onVer }) => {
     );
 };
 
+// Las direcciones web se pueden pulsar. Solo http y https: nada de `javascript:`.
+const conEnlaces = (texto) => String(texto).split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:)\]])/g).map((x, i) => (i % 2
+    ? <a key={i} href={x} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-emerald-700 underline underline-offset-2 break-all">{x}</a>
+    : x));
+
 const TextoConImagenes = ({ texto, onVer, className }) => {
     if (!texto) return null;
     const partes = [];
@@ -669,7 +689,7 @@ const TextoConImagenes = ({ texto, onVer, className }) => {
         <div className={className}>
             {partes.map((p, i) => p.tipo === 'img'
                 ? <ImagenEnTexto key={`i${i}`} id={p.valor} onVer={onVer} />
-                : <span key={`t${i}`} className="whitespace-pre-wrap">{p.valor}</span>)}
+                : <span key={`t${i}`} className="whitespace-pre-wrap break-words">{conEnlaces(p.valor)}</span>)}
         </div>
     );
 };
@@ -717,26 +737,59 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     // imágenes; ahora también para PDF, que es el otro adjunto habitual.
     const [verArchivo, setVerArchivo] = useState(null);
     const fileRef = React.useRef(null);
+    const [historial, setHistorial] = useState([]);
+    // Una tarea borrada, o un enlace viejo, dejaba el panel girando para siempre.
+    const [falla, setFalla] = useState(null);
 
     const cargar = useCallback(async () => {
         try {
             const r = await obtenerTareaApi(getSessionId(), tareaId);
             const d = await r.json();
+            setFalla(d.success ? null : (r.status === 404 ? 'Esta tarea ya no existe o no tienes acceso a ella.' : d.message || 'No se pudo abrir la tarea.'));
+            if (r.status === 404) setData(null);
             if (d.success) {
+                setHistorial(d.historial || []);
                 setData(d.tarea); setSubs(d.subtareas || []); setComs(d.comentarios || []); setAdjs(d.adjuntos || []);
                 if (d.limites) setLimites(d.limites);
             }
-        } catch { /* */ } finally { setLoading(false); }
+        } catch { setFalla('No se pudo abrir la tarea. Revisa tu conexión.'); } finally { setLoading(false); }
     }, [tareaId]);
-    useEffect(() => { setLoading(true); cargar(); }, [cargar]);
+    useEffect(() => { setLoading(true); setData(null); cargar(); }, [cargar]);
+
+    // Esc cierra el detalle, salvo que se esté escribiendo o mirando un archivo.
+    useEffect(() => {
+        const tecla = (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            if (verArchivo) { cerrarVisor(); return; }
+            if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.querySelector('.ventana, [role="dialog"]')) return;
+            onClose();
+        };
+        document.addEventListener('keydown', tecla);
+        return () => document.removeEventListener('keydown', tecla);
+    }, [verArchivo, onClose]);
 
     // RF-07 y RF-12: los campos se pueden corregir después de crear. Antes solo
     // se fijaban al crear la tarea y ya no había forma de cambiarlos, y las
     // subtareas nacían solo con título.
     const guardarCampo = async (campo, valor, extra = {}) => {
         setData(p => ({ ...p, [campo]: valor }));
-        try { await conExito(actualizarTareaApi(getSessionId(), tareaId, { [campo]: valor, ...extra })); onChanged(); }
-        catch { toast({ variant: 'destructive', title: 'No se pudo guardar' }); cargar(); }
+        try { await conExito(actualizarTareaApi(getSessionId(), tareaId, { [campo]: valor, ...extra })); onChanged(); cargar(); }
+        catch (e) { toast({ variant: 'destructive', title: 'No se pudo guardar', description: e.message }); cargar(); }
+    };
+    // La descripción viaja con el texto del que se partió. Si alguien la cambió
+    // entremedio, se ofrece dejar las dos: nunca se pierde lo que uno escribió.
+    const guardarDescripcion = async (texto, base) => {
+        const manda = (cuerpo) => actualizarTareaApi(getSessionId(), tareaId, cuerpo);
+        try {
+            const r = await manda({ descripcion: texto, descripcionBase: base });
+            const d = r.status === 409 ? await r.clone().json().catch(() => ({})) : {};
+            if (d.descripcionActual === undefined) await conExito(r);
+            else if (window.confirm(`${d.message}\n\nAceptar: queda la suya y tu texto se agrega debajo.\nCancelar: queda la suya y tu texto se copia para que lo pegues donde quieras.`)) {
+                await conExito(manda({ descripcion: `${d.descripcionActual}\n\n— Agregado por ${getUser().nombre || 'otra persona'} —\n${texto}`, descripcionBase: d.descripcionActual }));
+            } else await navigator.clipboard?.writeText(texto).catch(() => {});
+            onChanged();
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo guardar la descripción', description: e.message }); }
+        cargar();
     };
 
     // Las finalizadas se ocultan cuando el filtro de la lista dice «Activas»:
@@ -802,6 +855,9 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
 
     const esCerrada = (x) => x.estado === 'completada' || x.estado === 'cancelada';
     const subsHechas = subs.filter(esCerrada).length;
+    // Para el avance, igual que en la lista: lo cancelado no es trabajo pendiente.
+    const subsListas = subs.filter(x => x.estado === 'completada').length;
+    const subsCuentan = subs.filter(x => x.estado !== 'cancelada').length;
     const subsVisibles = verSubsHechas ? subs : subs.filter(x => !esCerrada(x));
 
     // COLABORADORES · se guardan enteros, no de a uno.
@@ -890,7 +946,10 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         const nuevo = s.estado === 'completada' ? 'pendiente' : 'completada';
         setSubs(prev => prev.map(x => x.id === s.id ? { ...x, estado: nuevo } : x));
         try {
-            await conExito(actualizarTareaApi(getSessionId(), s.id, { estado: nuevo }));
+            await conExito(cambiarEstadoTarea(s.id, nuevo));
+            // Es un círculo chico al borde de la fila: si se cerró sin querer, se
+            // vuelve atrás desde el aviso.
+            if (nuevo === 'completada') avisarFinalizada(s.titulo, async () => { try { await conExito(actualizarTareaApi(getSessionId(), s.id, { estado: s.estado })); } catch { /* se ve al recargar */ } cargar(); onChanged(); });
             // Al REABRIRLA se avisa dónde quedó: sale de «Finalizadas» —la única
             // lista que muestra subtareas sueltas— y la lista normal la esconde
             // por `soloRaiz`. Sin este aviso desaparece de la vista sin
@@ -903,6 +962,9 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         catch { cargar(); }
     };
     const delSub = async (s) => {
+        // Borraba al primer clic, con sus comentarios, sus archivos y lo que
+        // colgara de ella, y eso no se recupera (23-12-2026).
+        if (!window.confirm(`¿Eliminar la subtarea «${s.titulo}»?\n\nSe borran también sus comentarios y archivos. No se puede deshacer.\nSi solo no se va a hacer, ábrela y márcala como cancelada.`)) return;
         setSubs(prev => prev.filter(x => x.id !== s.id));
         try { await conExito(eliminarTareaApi(getSessionId(), s.id)); cargar(); onChanged(); } catch { cargar(); }
     };
@@ -930,6 +992,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
         } finally { setEnviandoCom(false); }
     };
     const delCom = async (c) => {
+        if (!window.confirm('¿Eliminar este comentario? No se puede deshacer.')) return;
         setComs(prev => prev.filter(x => x.id !== c.id));
         try { await conExito(eliminarComentarioApi(getSessionId(), c.id)); } catch { cargar(); }
     };
@@ -1072,7 +1135,9 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 const pos = campo.selectionStart ?? campo.value.length;
                 const nuevo = `${campo.value.slice(0, pos)}${campo.value.slice(0, pos) ? ' ' : ''}${texto} ${campo.value.slice(pos)}`.trimStart();
                 campo.value = nuevo;
-                guardarCampo('descripcion', nuevo.trim());
+                const base = campo.dataset.base;
+                campo.dataset.base = nuevo.trim();
+                guardarDescripcion(nuevo.trim(), base);
             }
             toast({ title: marcas.length === 1 ? 'Imagen pegada' : `${marcas.length} imágenes pegadas` });
         };
@@ -1133,12 +1198,22 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
     };
 
     const delAdj = async (a) => {
+        if (!window.confirm(`¿Eliminar el archivo «${a.nombre}»? No se puede deshacer.`)) return;
         setAdjs(prev => prev.filter(x => x.id !== a.id));
         setLimites(l => ({ ...l, usado: Math.max(0, l.usado - Number(a.tamano || 0)) }));
         try { await conExito(eliminarAdjuntoApi(getSessionId(), a.id)); } catch { cargar(); }
     };
     const kb = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
+    if (falla && !data && !loading) return (
+        <div className="w-full flex-1 min-w-0 lg:order-2 bg-white border border-[#efe8dd] rounded-2xl flex flex-col items-center justify-center gap-3 min-h-[240px] text-center px-6">
+            <p className="text-sm text-slate-600">{falla}</p>
+            <div className="flex gap-4 text-xs font-semibold">
+                <button onClick={() => { setLoading(true); cargar(); }} className="text-emerald-700">Reintentar</button>
+                <button onClick={onClose} className="text-slate-500">Volver a la lista</button>
+            </div>
+        </div>
+    );
     if (loading || !data) return (
         <div className="w-full lg:w-2/5 bg-white border border-[#efe8dd] rounded-2xl flex items-center justify-center min-h-[400px]"><Loader2 className="animate-spin text-slate-400" /></div>
     );
@@ -1172,9 +1247,10 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                     {data.parentId && (
                         <button
                             onClick={() => onAbrir?.(data.parentId)}
-                            className="text-xs font-semibold text-slate-400 hover:text-emerald-600 flex items-center gap-1 mb-1"
+                            className="text-xs font-medium text-slate-500 hover:text-emerald-700 block max-w-full truncate mb-1"
+                            title="Abrir la tarea madre"
                         >
-                            ← Volver a la tarea principal
+                            ← {data.padreTitulo || 'Volver a la tarea principal'}
                         </button>
                     )}
                     {/* EL NOMBRE SE EDITA ACÁ MISMO.
@@ -1212,10 +1288,14 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         {guardandoPlantilla ? <Loader2 size={16} className="animate-spin" /> : <LayoutTemplate size={16} />}
                     </button>
                 )}
-                <button onClick={onClose} className="text-slate-400 hover:text-red-500 shrink-0"><X size={18} /></button>
+                <button onClick={() => copiarEnlace(data.id)} title="Copiar el enlace de esta tarea" aria-label="Copiar el enlace de esta tarea" className="text-slate-400 hover:text-emerald-600 shrink-0"><Link2 size={16} /></button>
+                <button onClick={onClose} aria-label="Cerrar" title="Cerrar (Esc)" className="text-slate-400 hover:text-red-500 shrink-0"><X size={18} /></button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin">
+                {!esCerrada(data) && ['completada', 'cancelada'].includes(data.padreEstado) && (
+                    <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">Su tarea madre ya está {NOMBRE_ESTADO[data.padreEstado].toLowerCase()}: esta quedó abierta y no se ve en la lista normal. Ciérrala o muévela a otra madre.</p>
+                )}
                 {/* Estado */}
                 <div className="grid grid-cols-2 gap-1.5 md:flex">
                     {ESTADOS_ORDEN.map(e => {
@@ -1228,12 +1308,21 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         );
                     })}
                 </div>
+                {data.estado === 'cancelada'
+                    ? <p className="text-xs text-slate-500 -mt-2">Está cancelada. Elige un estado para volver a abrirla.</p>
+                    : data.estado !== 'completada' && (
+                        <button type="button" onClick={() => { if (window.confirm(`¿Cancelar «${data.titulo}»?\n\nQueda guardada con todo lo suyo, en «Cerradas». Se puede reabrir.`)) cambiarEstado('cancelada'); }}
+                            className="text-xs text-slate-400 hover:text-slate-700 hover:underline underline-offset-2 -mt-2">No se va a hacer: cancelar la tarea</button>
+                    )}
 
                 {/* Cuándo se la asignaron y cuándo se creó (21-12-2026). */}
                 {(data.asignadaAt || data.createdAt) && (
                     <p className="text-xs text-slate-500">
                         {data.responsableNombre ? `Asignada a ${data.responsableNombre} el ${fechaTarea(data.asignadaAt || data.createdAt)}` : `Sin responsable`}
                         {data.createdAt && data.asignadaAt && fechaTarea(data.createdAt) !== fechaTarea(data.asignadaAt) ? ` · creada el ${fechaTarea(data.createdAt)}` : ''}
+                        {data.creadoPorNombre && data.creadoPorNombre !== data.responsableNombre ? ` · la creó ${data.creadoPorNombre}` : ''}
+                        {data.updatedAt ? ` · último cambio ${cuandoTexto(data.updatedAt)}` : ''}
+                        {data.empresaNombre ? ` · ${data.empresaNombre}` : ''}
                     </p>
                 )}
 
@@ -1277,6 +1366,13 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                             onChange={(e) => guardarCampo('venceAt', e.target.value || null)}
                             className="w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-2 py-1 text-xs text-slate-700 outline-none focus:border-emerald-500"
                         />
+                        <span className="flex flex-wrap gap-x-2.5 gap-y-1 mt-1">
+                            {[[0, 'Hoy'], [1, 'Mañana'], [7, 'En 7 días']].map(([mas, texto]) => (
+                                <button key={texto} type="button" onClick={() => guardarCampo('venceAt', `${diaChile(new Date(Date.now() + mas * 86400000))}T18:00`)} className="text-xs text-slate-500 hover:text-emerald-700">{texto}</button>
+                            ))}
+                            {data.venceAt && <button type="button" onClick={() => guardarCampo('venceAt', null)} className="text-xs text-slate-500 hover:text-red-600">Quitar</button>}
+                            {estaAtrasada(data) && <b className="text-xs font-medium text-red-600">Venció {cuandoTexto(data.venceAt)}</b>}
+                        </span>
                     </div>
                     {/* COLABORADORES · editables.
                         Antes esto era texto plano: se fijaban al crear la tarea y
@@ -1305,7 +1401,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         idCampo={data.id}
                         valor={data.descripcion || ''}
                         hayImagenes={tieneImagenes(data.descripcion)}
-                        onGuardar={(v) => guardarCampo('descripcion', v)}
+                        onGuardar={guardarDescripcion}
                         vista={<TextoConImagenes texto={data.descripcion} onVer={setVerArchivo}
                                    className="text-xs text-slate-700" />}
                     />
@@ -1390,15 +1486,15 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         interruptor para verlas cuando se quiera. */}
                     <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
-                            <ListChecks size={13} /> Subtareas ({subsHechas}/{subs.length})
+                            <ListChecks size={13} /> Subtareas ({subsListas}/{subsCuentan})
                         </span>
                         {subsHechas > 0 && (
                             <button type="button" onClick={() => setVerSubsHechas(v => !v)}
-                                title={verSubsHechas ? 'Ocultar las finalizadas' : 'Mostrar las finalizadas'}
+                                title={verSubsHechas ? 'Ocultar las cerradas' : 'Mostrar las cerradas'}
                                 className="text-xs font-semibold text-slate-400 hover:text-slate-700">
                                 {verSubsHechas
-                                    ? 'Ocultar finalizadas'
-                                    : `Ver ${subsHechas} finalizada${subsHechas > 1 ? 's' : ''}`}
+                                    ? 'Ocultar cerradas'
+                                    : `Ver ${subsHechas} cerrada${subsHechas > 1 ? 's' : ''}`}
                             </button>
                         )}
                     </div>
@@ -1408,7 +1504,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         había que abrirlas una por una para saber de qué iban. */}
                     <div className="space-y-0.5">
                         {subsVisibles.map(s => {
-                            const vencida = s.venceAt && new Date(s.venceAt) < new Date() && s.estado !== 'completada';
+                            const vencida = estaAtrasada(s);
                             const hecha = s.estado === 'completada';
                             return (
                             <div key={s.id}
@@ -1509,7 +1605,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                         </div>
                                     )}
                                 </div>
-                                <button onClick={() => delSub(s)} title="Eliminar la subtarea" className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 shrink-0 mt-0.5"><Trash2 size={12} /></button>
+                                <button onClick={() => delSub(s)} title="Eliminar la subtarea" className="text-slate-300 hover:text-red-500 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 shrink-0 mt-0.5"><Trash2 size={12} /></button>
                             </div>
                             );
                         })}
@@ -1553,7 +1649,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                     <p className="text-xs text-slate-400">{kb(a.tamano)} · {a.autor}</p>
                                 </button>
                                 <button onClick={() => descargar(a)} title="Descargar" className="text-slate-400 hover:text-emerald-600 shrink-0"><Download size={13} /></button>
-                                <button onClick={() => delAdj(a)} title="Eliminar" className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 shrink-0"><Trash2 size={12} /></button>
+                                <button onClick={() => delAdj(a)} title="Eliminar" className="text-slate-300 hover:text-red-500 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 shrink-0"><Trash2 size={12} /></button>
                             </div>
                         ))}
                         {adjs.length === 0 && <p className="text-xs text-slate-400 italic">Sin archivos adjuntos.</p>}
@@ -1568,6 +1664,8 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                 {/* Vinculos con otras tareas. No cierran nada solos: ver
                     components/tareas/VinculosTarea.jsx */}
                 <VinculosTarea sessionId={getSessionId()} tareaId={tareaId} onCambio={cargar} />
+                <MoverTarea sessionId={getSessionId()} tarea={data} onMovida={() => { cargar(); onChanged(); }} />
+                <Historial filas={historial} />
 
                 {/* Comentarios */}
                 <div>
@@ -1578,7 +1676,7 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                                 <div className="flex items-center gap-1.5 mb-0.5">
                                     <span className="text-xs font-semibold text-slate-600">{c.autor}</span>
                                     <span className="text-xs text-slate-400">· {c.fecha}</span>
-                                    <button onClick={() => delCom(c)} className="ml-auto text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100"><Trash2 size={11} /></button>
+                                    <button onClick={() => delCom(c)} aria-label="Eliminar el comentario" className="ml-auto text-slate-300 hover:text-red-500 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100"><Trash2 size={11} /></button>
                                 </div>
                                 <TextoConImagenes texto={c.texto} onVer={setVerArchivo}
                                     className="text-xs text-slate-700" />
@@ -1586,13 +1684,16 @@ const DetalleTarea = ({ tareaId, onClose, onChanged, usuarios, proyectos = [], o
                         ))}
                         {coms.length === 0 && <p className="text-xs text-slate-400 italic">Aún no hay comentarios.</p>}
                     </div>
-                    <div className="flex gap-2">
-                        <input value={nuevoCom} onChange={(e) => setNuevoCom(e.target.value)} disabled={enviandoCom}
-                            data-imagen-inline="comentario"
-                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCom(); } }}
-                            placeholder="Escribe un comentario…  (Ctrl+V pega una imagen)"
-                            className="flex-1 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500 disabled:opacity-60" />
-                        <button onClick={addCom} disabled={enviandoCom || !nuevoCom.trim()} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg px-2.5">
+                    <div className="flex gap-2 items-end">
+                        {/* Los comentarios promedian 560 letras y se escribían por una
+                            rendija de una línea. Crece hasta ocho. */}
+                        <textarea value={nuevoCom} onChange={(e) => setNuevoCom(e.target.value)} disabled={enviandoCom}
+                            data-imagen-inline="comentario" maxLength={10000} aria-label="Escribe un comentario"
+                            rows={Math.min(8, Math.max(2, nuevoCom.split('\n').length, Math.ceil(nuevoCom.length / 70)))}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addCom(); } }}
+                            placeholder="Escribe un comentario. Enter lo envía, Mayús + Enter baja de línea, Ctrl + V pega una imagen."
+                            className="flex-1 min-w-0 resize-none bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500 disabled:opacity-60" />
+                        <button onClick={addCom} disabled={enviandoCom || !nuevoCom.trim()} aria-label="Enviar el comentario" className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg px-2.5 h-8">
                             {enviandoCom ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
                         </button>
                     </div>
@@ -1729,7 +1830,16 @@ const valorUnico = (lista, campo) => {
     return lista.every(t => t[campo] === primero) ? primero : null;
 };
 
-const EncabezadoLista = ({ verProy, verResp, angosta }) => {
+// Los títulos de columna ordenan. Otro clic vuelve al orden normal.
+const TituloColumna = ({ campo, orden, onOrden, className, title, children }) => (
+    <button type="button" onClick={() => onOrden(orden === campo ? '' : campo)} aria-pressed={orden === campo}
+        title={title || (orden === campo ? 'Volver al orden normal' : `Ordenar: ${ORDENES[campo].toLowerCase()}`)}
+        className={`${className} text-left hover:text-slate-700 ${orden === campo ? 'text-emerald-700' : ''}`}>
+        {children}{orden === campo && <ArrowDown size={10} className="inline ml-0.5 -mt-0.5" />}
+    </button>
+);
+
+const EncabezadoLista = ({ verProy, verResp, angosta, orden, onOrden }) => {
     const th = 'text-xs font-semibold text-slate-400';
     // `angosta` = hay una tarea abierta y la lista quedó en un tercio de la
     // pantalla. Las clases `xl:`/`lg:`/`md:` miran el ancho de la VENTANA, no el
@@ -1742,12 +1852,12 @@ const EncabezadoLista = ({ verProy, verResp, angosta }) => {
     return (
         <div className={`${rejilla(verProy, verResp, angosta)} px-4 py-2 border-b border-[#efe8dd] bg-[#fbf9f6] sticky top-0 z-20`}>
             <span />
-            <span className={th}>Tarea</span>
+            <TituloColumna campo="titulo" orden={orden} onOrden={onOrden} className={th}>Tarea</TituloColumna>
             {verProy && <span className={`${ocultaProy} ${th}`}>Proyecto</span>}
             {/* «Resp.» y no «Responsable»: la columna son 64 px y el título
                 completo se cortaría a la mitad. */}
-            {verResp && <span className={`hidden md:block ${th}`} title="Responsable">Resp.</span>}
-            <span className={`${ocultaVence} ${th}`}>Vence</span>
+            {verResp && <TituloColumna campo="responsable" orden={orden} onOrden={onOrden} className={`hidden md:block ${th}`}>Resp.</TituloColumna>}
+            <TituloColumna campo="vence" orden={orden} onOrden={onOrden} className={`${ocultaVence} ${th}`}>Vence</TituloColumna>
             <span className={`hidden lg:block ${th}`}>Estado</span>
             <span />
         </div>
@@ -1760,25 +1870,34 @@ const TareasPanel = ({ modo = 'todas' }) => {
     const [proyectos, setProyectos] = useState([]);
     const [usuarios, setUsuarios] = useState([]);
     const [loading, setLoading] = useState(true);
-    // activas | completada | todas
+    // ------------------------------------------------------------------
+    // LOS FILTROS VIVEN EN LA DIRECCIÓN · 23-12-2026
+    // ------------------------------------------------------------------
+    // Antes estaban en la memoria de la pantalla: al recargar, o al volver
+    // atrás, se perdían; y las tarjetas de Inicio no podían llevar a una lista
+    // ya filtrada. Así el enlace se puede guardar, compartir y recargar.
     //
-    // No basta con forzarlo en `cambiarVista`: al recargar la página la vista se
-    // restaura desde localStorage SIN pasar por ahí, y el filtro se quedaba en
-    // "activas" aunque la vista fuera el árbol. Se veía en el log del servidor
-    // como `/api/crm/tareas?limite=300&estado=activas`.
-    const [filtroEstado, setFiltroEstado] = useState(
-        () => necesitaTodos(vistaGuardada()) ? 'todas' : 'activas'
-    );
+    // `poner` parte de un ref y no de `searchParams`: dos cambios en el mismo
+    // instante (crear una tarea abre la nueva Y cierra el formulario) leían la
+    // misma foto vieja y el segundo borraba al primero.
+    const paramsRef = useRef(searchParams);
+    paramsRef.current = searchParams;
+    const montado = useRef(true);
+    useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+    const poner = useCallback((cambios, { historia = false } = {}) => {
+        if (!montado.current) return;
+        const p = new URLSearchParams(paramsRef.current);
+        for (const [k, v] of Object.entries(cambios)) if (v) p.set(k, v); else p.delete(k);
+        paramsRef.current = p;
+        setSearchParams(p, { replace: !historia });
+    }, [setSearchParams]);
+    const enUrl = (k) => searchParams.get(k) || '';
 
     // El proyecto elegido vive en la URL (`?proyecto=`) y no en el estado: así
     // "entrar a un proyecto" desde la pantalla de Proyectos es solo navegar, y
     // el enlace se puede compartir o recargar sin perder el filtro.
     const proyectoSel = searchParams.get('proyecto') || ''; // '' = todos
-    const elegirProyecto = (id) => {
-        const p = new URLSearchParams(searchParams);
-        if (id) p.set('proyecto', id); else p.delete('proyecto');
-        setSearchParams(p, { replace: true });
-    };
+    const elegirProyecto = (id) => poner({ proyecto: id });
     // `?empresa=<id>` deja solo las tareas de ese cliente · 17-09-2026.
     // Lo usa el botón «Tareas» de la ficha del cliente, que antes llevaba a la
     // lista COMPLETA aunque dijera «las tareas pendientes con este cliente».
@@ -1798,15 +1917,11 @@ const TareasPanel = ({ modo = 'todas' }) => {
     const empresaSel = empresaUrl || alcanceArriba.empresaFiltro || '';
     const porEmpresaArriba = !empresaUrl && !!empresaSel;
     const quitarFiltroEmpresa = () => {
-        if (empresaUrl) {
-            const p = new URLSearchParams(searchParams);
-            p.delete('empresa');
-            setSearchParams(p, { replace: true });
-        }
+        if (empresaUrl) poner({ empresa: '' });
         if (alcanceArriba.puedeFiltrar) alcanceArriba.setVerTodas(true);
     };
 
-    const [busq, setBusq] = useState('');
+    const [busq, setBusq] = useState(() => searchParams.get('q') || '');
     // `?tarea=<id>` abre esa tarea al entrar. Es lo que permite que un aviso de
     // la campana lleve a LA tarea del aviso y no a la lista completa: antes
     // dejaba en «todas» y había que buscarla a mano, que era justo lo que la
@@ -1814,9 +1929,18 @@ const TareasPanel = ({ modo = 'todas' }) => {
     //
     // Sirve para cualquier tarea, incluidas las subtareas: el panel de detalle
     // pide sus propios datos por id, así que no necesita que esté en la lista.
-    const [selId, setSelId] = useState(() => searchParams.get('tarea') || null);
-    const [filtroPrioridad, setFiltroPrioridad] = useState('');
-    const [filtroResponsable, setFiltroResponsable] = useState('');
+    //
+    // Abrir una tarea deja una entrada en el historial del navegador: en el
+    // celular, «atrás» vuelve a la lista en vez de sacarte del módulo.
+    const selId = searchParams.get('tarea') || null;
+    const setSelId = useCallback((id) => poner({ tarea: id || '' }, { historia: Boolean(id) }), [poner]);
+    const enLista = (k, validos) => (Object.hasOwn(validos, enUrl(k)) ? enUrl(k) : '');
+    const foco = enLista('foco', FOCOS);
+    const orden = enLista('orden', ORDENES);
+    const filtroPrioridad = PRIORIDADES.includes(enUrl('prioridad')) ? enUrl('prioridad') : '';
+    const setFiltroPrioridad = (v) => poner({ prioridad: v });
+    const filtroResponsable = enUrl('responsable');
+    const setFiltroResponsable = (v) => poner({ responsable: v });
 
     // CÓMO SE VEN LAS TAREAS · «VISUALIZACIÓN DE TAREAS»
     // Antes había una sola forma: una lista plana. Ahora son tres, y la elección
@@ -1829,22 +1953,17 @@ const TareasPanel = ({ modo = 'todas' }) => {
     const cambiarVista = (v) => {
         setVista(v);
         try { localStorage.setItem(LLAVE_VISTA, v); } catch { /* modo privado */ }
-        // Ver `necesitaTodos` arriba: el tablero y el árbol se rompen visualmente
-        // con el filtro en "Activas".
-        //
-        // Las ARCHIVADAS sí se fuerzan a 'todas' — 25-09-2026. Antes se respetaban
-        // "porque el archivo es una vista aparte", y el resultado era peor que el
-        // problema que evitaba: el tablero no tiene columna de archivadas, así que
-        // repartía las tareas del archivo entre las cuatro columnas de trabajo
-        // vivo. Se veían como pendientes, se podían arrastrar, y al soltarlas se
-        // les cambiaba el estado SIN desarchivarlas: seguían fuera de la lista.
-        // El archivo se revisa en la lista, que es la única vista que lo distingue.
-        if (necesitaTodos(v)) setFiltroEstado('todas');
     };
+    // Cada vista tiene sus estados (ver ESTADOS_DE). Uno que no le corresponde
+    // —por venir de otra vista o de un enlace viejo— cae al de partida.
+    const estadosVista = ESTADOS_DE[vista];
+    const estadoInicial = estadosVista[0][0];
+    const filtroEstado = estadosVista.some(([v]) => v === enUrl('estado')) ? enUrl('estado') : estadoInicial;
+    const setFiltroEstado = (v) => poner({ estado: v === estadoInicial ? '' : v });
     // Traer también las subtareas sueltas en la lista. Apagado por omisión —una
-    // subtarea se ve dentro de su madre— pero es la forma de volver a encontrar
-    // una que se reabrió y quedó fuera de «Finalizadas».
-    const [conSubtareas, setConSubtareas] = useState(false);
+    // subtarea se ve dentro de su madre—. Un foco las trae siempre: lo atrasado
+    // es casi todo subtareas.
+    const conSubtareas = enUrl('subtareas') === '1';
 
     // El panel de filtros arranca cerrado: son seis controles que casi siempre
     // estan en su valor por omision, y tenerlos siempre a la vista costaba dos
@@ -1861,6 +1980,12 @@ const TareasPanel = ({ modo = 'todas' }) => {
         try { localStorage.setItem('tareasVerProyectos', verProyectos ? '1' : '0'); } catch { /* incognito */ }
     }, [verProyectos]);
 
+    // ELEGIR VARIAS. null = apagado; si no, el conjunto de ids marcados.
+    const [elegidas, setElegidas] = useState(null);
+    const ultimaTocada = useRef(null);
+    const cupo = useRef(POR_COLUMNA);
+    const [porEstado, setPorEstado] = useState(null);
+
     // Agrupar la lista. '' = una sola lista corrida, como estaba.
     const [agrupar, setAgrupar] = useState('');
     const [total, setTotal] = useState(0);
@@ -1869,42 +1994,17 @@ const TareasPanel = ({ modo = 'todas' }) => {
 
     // La búsqueda ahora la resuelve el servidor, así que no se puede disparar
     // una consulta por cada tecla. Se espera a que la persona deje de escribir.
-    const [busqAplicada, setBusqAplicada] = useState('');
+    const [busqAplicada, setBusqAplicada] = useState(() => busq.trim());
     useEffect(() => {
-        const t = setTimeout(() => setBusqAplicada(busq.trim()), 350);
+        const t = setTimeout(() => { setBusqAplicada(busq.trim()); if ((paramsRef.current.get('q') || '') !== busq.trim()) poner({ q: busq.trim() }); }, 350);
         return () => clearTimeout(t);
-    }, [busq]);
+    }, [busq, poner]);
 
     // `?nueva=1` abre el formulario al entrar: es cómo el botón "+ Tarea" de la
     // pantalla Inicio llega hasta acá, sin duplicar el modal en cada pantalla.
     const [crear, setCrear] = useState(searchParams.get('nueva') === '1');
-    const cerrarCrear = () => {
-        setCrear(false);
-        if (searchParams.get('nueva')) {
-            const p = new URLSearchParams(searchParams);
-            p.delete('nueva');
-            setSearchParams(p, { replace: true });
-        }
-    };
-    // Si llega otro `?tarea=` estando YA en esta pantalla, hay que hacerle caso.
-    // Es el caso normal: se está mirando la lista y se pulsa un aviso de la
-    // campana. El componente no se vuelve a montar, así que el valor inicial de
-    // `selId` no se recalcula solo y el panel se quedaría en la tarea anterior.
-    const pedidaEnUrl = searchParams.get('tarea');
-    useEffect(() => {
-        if (pedidaEnUrl) setSelId(pedidaEnUrl);
-    }, [pedidaEnUrl]);
-
-    // Al cerrar el detalle se limpia la URL: si `?tarea=` quedara puesto,
-    // recargar la página volvería a abrir la tarea que se acaba de cerrar.
-    const cerrarDetalle = () => {
-        setSelId(null);
-        if (searchParams.get('tarea')) {
-            const p = new URLSearchParams(searchParams);
-            p.delete('tarea');
-            setSearchParams(p, { replace: true });
-        }
-    };
+    const cerrarCrear = () => { setCrear(false); if (paramsRef.current.get('nueva')) poner({ nueva: '' }); };
+    const cerrarDetalle = useCallback(() => poner({ tarea: '' }), [poner]);
 
     const [nuevoProy, setNuevoProy] = useState(false);
     const [proyNombre, setProyNombre] = useState('');
@@ -1936,43 +2036,61 @@ const TareasPanel = ({ modo = 'todas' }) => {
         // Por eso el interruptor «Con subtareas», que las trae en cualquier
         // filtro cuando uno las anda buscando.
         const esArbol = vista === 'arbol';
-        const verSubtareas = esArbol || filtroEstado === 'cerradas' || conSubtareas;
-        const o = {
-            ambito: modo,
-            limite: String(esArbol ? POR_PAGINA_ARBOL : POR_PAGINA),
-            desplazamiento: String(desplazamiento),
-        };
+        const verSubtareas = esArbol || foco || ['cerradas', 'en_proceso', 'en_revision'].includes(filtroEstado) || conSubtareas;
+        const o = { ambito: modo };
+        if (vista === 'tablero') o.porColumna = String(cupo.current);
+        else { o.limite = String(esArbol ? POR_PAGINA_ARBOL : POR_PAGINA); o.desplazamiento = String(desplazamiento); }
         if (!verSubtareas) o.soloRaiz = '1';
         if (proyectoSel) o.proyectoId = proyectoSel;
         if (empresaSel) o.empresaId = empresaSel;
+        if (foco) o.foco = foco;
         // El archivo es una vista aparte: o se ve lo vivo, o se ve lo archivado.
         if (filtroEstado === 'archivadas') o.archivadas = 'solo';
-        else if (filtroEstado !== 'todas') o.estado = filtroEstado;   // 'activas' | 'cerradas'
+        else if (focoMandaEstado(foco)) { /* el foco ya dice en qué estado está */ }
+        else if (filtroEstado === 'abiertas') o.ramas = 'abiertas';
+        else if (filtroEstado !== 'todas') o.estado = filtroEstado;
+        if (orden) o.orden = orden;
         if (filtroPrioridad) o.prioridad = filtroPrioridad;
         if (filtroResponsable) o.responsableId = filtroResponsable;
         if (busqAplicada) o.q = busqAplicada;
         return o;
-    }, [vista, modo, proyectoSel, empresaSel, filtroEstado, filtroPrioridad, filtroResponsable, busqAplicada, conSubtareas]);
+    }, [vista, modo, proyectoSel, empresaSel, filtroEstado, filtroPrioridad, filtroResponsable, busqAplicada, conSubtareas, foco, orden]);
+
+    // Al cambiar de filtro lo elegido deja de estar a la vista: se suelta, para
+    // no cambiar después algo que ya no se ve.
+    useEffect(() => { setElegidas((e) => (e ? new Set() : e)); cupo.current = POR_COLUMNA; }, [filtros]);
 
     // Cuántas filas hay cargadas ahora mismo. Va en un ref y no en el estado a
     // propósito: si `refrescar` dependiera de `tareas.length`, cambiaría en cada
     // carga y el efecto que lo dispara se llamaría solo, en bucle.
     const cargadas = useRef(0);
 
+    // La última pedida manda. Cambiando rápido de filtro, una respuesta lenta del
+    // anterior llegaba después y dejaba en pantalla la lista equivocada.
+    const pedido = useRef(0);
+    const [fallo, setFallo] = useState(false);
+    const recibir = (t) => {
+        setTareas(t.tareas || []); setTotal(t.total || 0); setHayMas(!!t.hayMas); setPorEstado(t.porEstado ? Object.fromEntries(t.porEstado.map(x => [x.estado, x.n])) : null);
+        cargadas.current = (t.tareas || []).length;
+    };
+
     const cargar = useCallback(async () => {
-        setLoading(true);
+        const mio = ++pedido.current;
+        setLoading(true); setFallo(false);
         try {
             const [tRes, pRes] = await Promise.all([
                 listarTareasApi(getSessionId(), filtros(0)),
                 listarProyectosApi(getSessionId()),
             ]);
             const t = await tRes.json(); const p = await pRes.json();
-            if (t.success) {
-                setTareas(t.tareas || []); setTotal(t.total || 0); setHayMas(!!t.hayMas);
-                cargadas.current = (t.tareas || []).length;
-            }
+            if (mio !== pedido.current) return;
+            if (!t.success) throw new Error(t.message);
+            recibir(t);
             if (p.success) setProyectos(p.proyectos || []);
-        } catch { /* la lista queda como estaba */ } finally { setLoading(false); }
+        } catch {
+            // Una falla no es una lista vacía: decía «No hay tareas» sin conexión.
+            if (mio === pedido.current) { setFallo(true); recibir({}); }
+        } finally { if (mio === pedido.current) setLoading(false); }
     }, [filtros]);
     useEffect(() => { cargar(); }, [cargar]);
 
@@ -1989,17 +2107,16 @@ const TareasPanel = ({ modo = 'todas' }) => {
     // servidor sigue siendo el único que filtra y ordena —no se toca la lista a
     // mano en el navegador, que es como se desincronizan el contador y las
     // filas— pero la pantalla no parpadea ni se mueve.
-    const refrescar = useCallback(async () => {
+    const refrescar = useCallback(async (limite = 0) => {
+        const mio = ++pedido.current;
         try {
             const o = filtros(0);
-            o.limite = String(Math.min(Math.max(cargadas.current, POR_PAGINA), 500));
+            if (!o.porColumna) o.limite = String(Math.min(Math.max(cargadas.current, Number(o.limite), limite), 500));
             const r = await listarTareasApi(getSessionId(), o);
             const d = await r.json();
-            if (d.success) {
-                setTareas(d.tareas || []); setTotal(d.total || 0); setHayMas(!!d.hayMas);
-                cargadas.current = (d.tareas || []).length;
-            }
+            if (d.success && mio === pedido.current) { recibir(d); setFallo(false); setLoading(false); return d.tareas || []; }
         } catch { /* se queda con lo que ya tenía */ }
+        return null;
     }, [filtros]);
 
     // "Ver más" pide la página siguiente y la agrega al final, sin recargar lo
@@ -2007,10 +2124,13 @@ const TareasPanel = ({ modo = 'todas' }) => {
     const verMas = async () => {
         setCargandoMas(true);
         try {
+            if (vista === 'tablero') { cupo.current = Math.min(200, cupo.current + POR_COLUMNA); await refrescar(); return; }
+            const mio = pedido.current;
             const r = await listarTareasApi(getSessionId(), filtros(tareas.length));
             const d = await r.json();
-            if (d.success) {
-                setTareas(prev => { const todas = [...prev, ...(d.tareas || [])]; cargadas.current = todas.length; return todas; });
+            if (d.success && mio === pedido.current) {
+                // Si mientras tanto alguien creó una, la página corre un lugar y una se repite.
+                setTareas(prev => { const ya = new Set(prev.map(x => x.id)); const todas = [...prev, ...(d.tareas || []).filter(x => !ya.has(x.id))]; cargadas.current = todas.length; return todas; });
                 setTotal(d.total || 0);
                 setHayMas(!!d.hayMas);
             }
@@ -2018,27 +2138,64 @@ const TareasPanel = ({ modo = 'todas' }) => {
     };
 
     const limpiarFiltros = () => {
-        setBusq(''); setFiltroPrioridad(''); setFiltroResponsable('');
-        setFiltroEstado('activas');
-        // Proyecto y empresa viven en la URL: si no se borran acá, «limpiar los
-        // filtros» deja la lista igual y parece que el botón no hiciera nada.
-        const p = new URLSearchParams(searchParams);
-        p.delete('proyecto'); p.delete('empresa');
-        setSearchParams(p, { replace: true });
+        setBusq(''); setBusqAplicada(''); setAgrupar('');
+        poner({ q: '', prioridad: '', responsable: '', estado: '', foco: '', orden: '', subtareas: '', proyecto: '', empresa: '' });
     };
     // La empresa de arriba no cuenta como filtro puesto: es el contexto de toda
     // la app, y «Limpiar filtros» no la quita (se quita con su propia ✕).
-    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || empresaUrl || filtroEstado !== 'activas');
+    const hayFiltros = !!(busqAplicada || filtroPrioridad || filtroResponsable || proyectoSel || empresaUrl || foco || filtroEstado !== estadoInicial);
 
     // Cuantos filtros hay puestos, para el numerito del boton. Sin esto,
     // esconder los filtros los haria invisibles: alguien deja el responsable
     // filtrado, cierra el panel, y al dia siguiente cree que faltan tareas.
-    // El buscador no cuenta: se ve escrito en su propia caja.
+    // El buscador y «Mirar» no cuentan: se ven puestos en su propia caja.
     const filtrosPuestos = [
         filtroPrioridad, filtroResponsable, proyectoSel, empresaUrl,
-        filtroEstado !== 'activas' ? filtroEstado : '',
-        conSubtareas ? 'sub' : '', agrupar,
+        filtroEstado !== estadoInicial ? filtroEstado : '',
+        conSubtareas ? 'sub' : '', agrupar, orden,
     ].filter(Boolean).length;
+
+    // ── ELEGIR VARIAS ───────────────────────────────────────────────
+    const tocar = (t, e) => {
+        const ids = lista.map(x => x.id);
+        const desde = ids.indexOf(ultimaTocada.current); const hasta = ids.indexOf(t.id);
+        setElegidas(prev => {
+            const s = new Set(prev); const poner1 = !s.has(t.id);
+            // Con Mayús se marca todo el tramo, como en cualquier planilla.
+            const tramo = e?.shiftKey && desde >= 0 ? ids.slice(Math.min(desde, hasta), Math.max(desde, hasta) + 1) : [t.id];
+            for (const x of tramo) if (poner1) { if (s.size < 200) s.add(x); } else s.delete(x);
+            return s;
+        });
+        ultimaTocada.current = t.id;
+    };
+    const elegirTodas = async () => {
+        if (elegidas.size && elegidas.size >= Math.min(lista.length, 200) && (!hayMas || elegidas.size >= 200)) { setElegidas(new Set()); return; }
+        const todas = hayMas && lista.length < 200 ? await refrescar(200) : lista;
+        if (todas) setElegidas(new Set(todas.slice(0, 200).map(x => x.id)));
+    };
+    const exportar = async () => {
+        const o = filtros(0); delete o.porColumna; o.limite = '500'; o.desplazamiento = '0';
+        try {
+            const d = await (await listarTareasApi(getSessionId(), o)).json();
+            if (!d.success) throw new Error(d.message);
+            const url = URL.createObjectURL(new Blob([tareasACsv(d.tareas || [])], { type: 'text/csv;charset=utf-8' }));
+            const a = document.createElement('a'); a.href = url; a.download = `tareas-${diaChile(new Date())}.csv`; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            toast({ title: `${d.tareas.length} tarea${d.tareas.length === 1 ? '' : 's'} en el archivo`, description: d.total > d.tareas.length ? `Hay ${d.total}: el archivo trae las primeras 500. Filtra para acotar.` : undefined });
+        } catch (e) { toast({ variant: 'destructive', title: 'No se pudo exportar', description: e.message }); }
+    };
+
+    // «/» busca y «n» crea, salvo que se esté escribiendo.
+    const buscador = useRef(null);
+    useEffect(() => {
+        const tecla = (e) => {
+            if (e.ctrlKey || e.metaKey || e.altKey || document.activeElement?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('.ventana, [role="dialog"]')) return;
+            if (e.key === '/') { e.preventDefault(); buscador.current?.focus(); }
+            if (e.key === 'n') { e.preventDefault(); setCrear(true); }
+        };
+        document.addEventListener('keydown', tecla);
+        return () => document.removeEventListener('keydown', tecla);
+    }, []);
 
     // Usuarios de la organización (responsable / colaboradores)
     useEffect(() => {
@@ -2190,6 +2347,14 @@ const TareasPanel = ({ modo = 'todas' }) => {
                     ))}
                 </div>
 
+                {/* QUÉ MIRAR · los cortes que de verdad se usan para decidir qué
+                    hacer. Son los mismos que cuenta Inicio. */}
+                <select value={foco} onChange={(e) => poner({ foco: e.target.value })} aria-label="Qué mirar" data-testid="mirar"
+                    className={`border rounded-lg px-2 py-1.5 text-[12px] font-semibold outline-none cursor-pointer max-w-[12.5rem] ${foco ? 'border-emerald-500/60 text-emerald-700 bg-emerald-50' : 'border-[#efe8dd] text-slate-600 bg-white hover:border-slate-300'}`}>
+                    <option value="">Mirar: todo</option>
+                    {Object.entries(FOCOS).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+
                 {/* Filtros, con el número de los que están puestos. Es lo que
                     permite tenerlos guardados sin perder de vista que existen. */}
                 <button onClick={() => setPanelFiltros(v => !v)}
@@ -2203,11 +2368,24 @@ const TareasPanel = ({ modo = 'todas' }) => {
 
                 <div className="flex-1" />
 
+                {vista === 'lista' && lista.length > 0 && (
+                    <button onClick={() => setElegidas(e => (e ? null : new Set()))} aria-pressed={Boolean(elegidas)} title="Cambiar varias tareas a la vez"
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium ${elegidas ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:text-slate-900'}`}>
+                        <CheckSquare size={13} /> <span className="hidden xl:inline">Elegir varias</span>
+                    </button>
+                )}
+                {lista.length > 0 && (
+                    <button onClick={exportar} title="Bajar a Excel lo que se está mirando" aria-label="Bajar a Excel"
+                        className="hidden sm:flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[12px] font-medium text-slate-500 hover:text-slate-900">
+                        <Download size={13} />
+                    </button>
+                )}
                 <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-                    <input value={busq} onChange={(e) => setBusq(e.target.value)}
-                        placeholder="Buscar…"
-                        className="w-44 lg:w-56 bg-white border border-[#efe8dd] rounded-lg pl-9 pr-3 py-1.5 text-[12px] outline-none focus:border-emerald-500" />
+                    <input ref={buscador} value={busq} onChange={(e) => setBusq(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape') { setBusq(''); e.target.blur(); } }}
+                        placeholder="Buscar…" title="Busca en el nombre, la descripción, los comentarios, la empresa, el proyecto y el responsable. Atajo: /"
+                        className="w-40 lg:w-52 bg-white border border-[#efe8dd] rounded-lg pl-9 pr-3 py-1.5 text-[12px] outline-none focus:border-emerald-500" />
                 </div>
                 <button onClick={() => setCrear(true)}
                     className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold">
@@ -2218,41 +2396,22 @@ const TareasPanel = ({ modo = 'todas' }) => {
             {/* ═══ LOS FILTROS, DESPLEGADOS ═══ */}
             {panelFiltros && (
                 <div className="flex items-center gap-2 flex-wrap flex-shrink-0 bg-white border border-[#efe8dd] rounded-xl px-3 py-2.5">
-                    {/* EL ÁRBOL Y EL TABLERO NO OFRECEN «ACTIVAS», Y NO ES UN OLVIDO.
-                        Las dos vistas necesitan TODOS los estados: en el tablero la
-                        columna «Finalizadas» quedaría vacía para siempre, y en el
-                        árbol un padre ya cerrado no vendría y sus hijas abiertas se
-                        dibujarían sueltas arriba, como si no tuvieran padre.
-
-                        El árbol seguía ofreciendo «Activas» igual: se podía elegir,
-                        quedaba marcado en verde… y la lista mostraba finalizadas de
-                        todos modos, porque `necesitaTodos` fuerza «todas» por
-                        detrás. Se veía como un filtro roto y era un botón que nunca
-                        debió estar. */}
-                    {(necesitaTodos(vista)
-                        ? [['todas', 'Vivas'], ['archivadas', 'Archivadas']]
-                        // «Finalizadas» pide `cerradas`, no `completada`: así
-                        // incluye también las CANCELADAS, que si no quedaban
-                        // fuera de los dos filtros —no son activas, pero tampoco
-                        // están completadas— y desaparecían de la lista.
-                        : [['activas', 'Activas'], ['cerradas', 'Finalizadas'], ['todas', 'Todas'], ['archivadas', 'Archivadas']]
-                    ).map(([f, label]) => (
-                        <button key={f} onClick={() => setFiltroEstado(f)}
-                            className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
-                                filtroEstado === f ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
-                            {label}
-                        </button>
-                    ))}
-
-                    {/* Dicho en pantalla, porque si no se lee como un filtro que
-                        no funciona: en estas vistas las finalizadas aparecen a
-                        propósito. */}
-                    {necesitaTodos(vista) && filtroEstado !== 'archivadas' && (
-                        <span className="text-xs text-slate-400">
-                            {vista === 'arbol'
-                                ? 'incluye finalizadas: si no, las subtareas abiertas quedarían sin su tarea madre'
-                                : 'incluye finalizadas: van en su propia columna'}
+                    {/* Los estados de cada vista (ver ESTADOS_DE). El tablero no
+                        ofrece ninguno: sus columnas ya son los estados. Con un
+                        foco puesto tampoco, porque el foco ya lo dice. */}
+                    {!focoMandaEstado(foco) && estadosVista.length > 1 && (
+                        <span className="flex items-center gap-1 flex-wrap">
+                            {estadosVista.map(([f, label]) => (
+                                <button key={f} onClick={() => setFiltroEstado(f)} aria-pressed={filtroEstado === f}
+                                    className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
+                                        filtroEstado === f ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
+                                    {label}
+                                </button>
+                            ))}
                         </span>
+                    )}
+                    {vista === 'arbol' && filtroEstado === 'abiertas' && !foco && (
+                        <span className="text-xs text-slate-400">una madre cerrada se ve solo si le queda algo abierto</span>
                     )}
 
                     <span className="w-px h-5 bg-[#efe8dd]" />
@@ -2272,6 +2431,9 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         <option value="">Todo responsable</option>
                         {usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}
                     </select>
+                    <select value={orden} onChange={(e) => poner({ orden: e.target.value })} title="Ordenar" aria-label="Ordenar" className={`${SEL} max-w-[13rem]`}>
+                        {Object.entries(ORDENES).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                    </select>
                     {vista === 'lista' && (
                         <select value={agrupar} onChange={(e) => setAgrupar(e.target.value)} title="Agrupar la lista" className={SEL}>
                             <option value="">Sin agrupar</option>
@@ -2282,8 +2444,8 @@ const TareasPanel = ({ modo = 'todas' }) => {
                     )}
                     {/* La lista muestra solo tareas madre. Esto saca a la luz las
                         subtareas sueltas, con el nombre de la suya al lado. */}
-                    {vista !== 'arbol' && (
-                        <button onClick={() => setConSubtareas(v => !v)}
+                    {vista !== 'arbol' && !foco && (
+                        <button onClick={() => poner({ subtareas: conSubtareas ? '' : '1' })}
                             title="Mostrar también las subtareas sueltas, con el nombre de su tarea madre"
                             className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
                                 conSubtareas ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>
@@ -2305,9 +2467,10 @@ const TareasPanel = ({ modo = 'todas' }) => {
             {!loading && (total > 0 || hayFiltros || empresaSel || (alcanceArriba.puedeFiltrar && alcanceArriba.verTodas)) && (
                 <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 -mt-1 flex-shrink-0">
                     <span className="font-bold">
-                        {total === 0 ? 'Ninguna tarea calza con el filtro'
+                        {fallo ? 'No se pudo traer la lista' : total === 0 ? 'Ninguna tarea calza con el filtro'
                             : `${lista.length} de ${total} ${total === 1 ? 'tarea' : 'tareas'}`}
                     </span>
+                    {foco && <span>{FOCOS[foco]}, con subtareas</span>}
                     {/* Se entra acá desde la ficha de un cliente. Sin este aviso
                         uno ve una lista corta y cree que faltan tareas, sin
                         ninguna pista de que hay un filtro puesto. */}
@@ -2330,6 +2493,14 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         </button>
                     )}
                 </div>
+            )}
+
+            {elegidas && vista === 'lista' && (
+                <BarraLote sessionId={getSessionId()} ids={[...elegidas]} visibles={lista.length} total={total}
+                    todasElegidas={elegidas.size > 0 && elegidas.size >= Math.min(200, hayMas ? total : lista.length)}
+                    onElegirTodas={elegirTodas} onSalir={() => setElegidas(null)}
+                    onListo={(limpiar) => { if (limpiar) setElegidas(new Set()); refrescar(); }}
+                    usuarios={usuarios} proyectos={proyectos} archivadas={filtroEstado === 'archivadas'} />
             )}
 
             <div className="flex-1 min-h-0 flex gap-3 lg:gap-4">
@@ -2428,7 +2599,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     )}
                                 </div>
                             )}
-                            <EncabezadoLista verProy={verProy} verResp={verResp} angosta={angosta} />
+                            <EncabezadoLista verProy={verProy} verResp={verResp} angosta={angosta} orden={orden} onOrden={(v) => poner({ orden: v })} />
                         </>
                     )}
 
@@ -2438,7 +2609,12 @@ const TareasPanel = ({ modo = 'todas' }) => {
                         ) : lista.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-16 text-slate-400 text-sm gap-2 text-center px-6">
                                 <ListChecks size={28} />
-                                {hayFiltros ? (
+                                {fallo ? (
+                                    <>
+                                        <span>No se pudieron traer las tareas. Revisa tu conexión.</span>
+                                        <button onClick={cargar} className="text-emerald-600 font-bold text-xs">Reintentar</button>
+                                    </>
+                                ) : hayFiltros ? (
                                     <>
                                         <span>Ninguna tarea calza con lo que buscaste.</span>
                                         <button onClick={limpiarFiltros} className="text-emerald-600 font-bold text-xs">Limpiar los filtros</button>
@@ -2448,7 +2624,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     : <span>No hay tareas. Usa <span className="text-emerald-600 font-bold">+ Tarea</span>.</span>}
                             </div>
                         ) : vista === 'tablero' ? (
-                            <TableroTareas tareas={lista} selId={selId} onAbrir={setSelId} onMover={moverEstado} />
+                            <TableroTareas tareas={lista} selId={selId} onAbrir={setSelId} onMover={moverEstado} totales={porEstado} />
                         ) : vista === 'arbol' ? (
                             <ArbolTareas tareas={lista} selId={selId} onAbrir={setSelId} />
                         ) : (grupos || [{ clave: '_todo', label: null, tareas: lista }]).map(g => (
@@ -2462,10 +2638,12 @@ const TareasPanel = ({ modo = 'todas' }) => {
                             )}
                             {g.tareas.map(t => {
                             const meta = ESTADO_META[t.estado] || ESTADO_META.pendiente;
-                            const vencida = t.venceAt && new Date(t.venceAt) < new Date() && t.estado !== 'completada';
+                            const vencida = estaAtrasada(t);
+                            const marcada = elegidas?.has(t.id);
                             return (
-                                <div key={t.id} onClick={() => setSelId(t.id)}
-                                    className={`${REJ} px-4 py-2 border-b border-[#efe8dd] cursor-pointer hover:bg-slate-50 group ${selId === t.id ? 'bg-emerald-500/5' : ''}`}>
+                                <div key={t.id} onClick={(e) => (elegidas ? tocar(t, e) : setSelId(t.id))} data-tarea={t.id}
+                                    tabIndex={0} role="button" onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); if (elegidas) tocar(t, e); else setSelId(t.id); } }}
+                                    className={`${REJ} px-4 py-2 border-b border-[#efe8dd] cursor-pointer hover:bg-slate-50 group focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-600 ${marcada ? 'bg-emerald-50 select-none' : selId === t.id ? 'bg-emerald-500/5' : ''}`}>
 
                                     {/* 1 · Prioridad (barra) + estado
                                            EL CÍRCULO NO FINALIZA. Era un botón
@@ -2479,17 +2657,20 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     <div className="flex items-center gap-2">
                                         <span className={`w-[3px] h-4 rounded-full shrink-0 ${PRIO_BARRA[t.prioridad] || PRIO_BARRA.media}`}
                                               title={`Prioridad ${t.prioridad}`} />
-                                        <span className="shrink-0" title={`${meta.label} · ábrela para cambiar el estado`}>
+                                        {elegidas ? (marcada
+                                            ? <CheckSquare size={16} className="text-emerald-600 shrink-0" />
+                                            : <Square size={16} className="text-slate-300 shrink-0" />)
+                                        : <span className="shrink-0" title={`${meta.label} · ábrela para cambiar el estado`}>
                                             {t.estado === 'completada'
                                                 ? <CheckCircle2 size={15} className="text-emerald-500" />
                                                 : <Circle size={15} className="text-slate-300 group-hover:text-slate-400" />}
-                                        </span>
+                                        </span>}
                                     </div>
 
                                     {/* 2 · Título en UNA línea. La madre va DELANTE
                                            y no debajo: con 225 subtareas, media
                                            pantalla eran segundos renglones. */}
-                                    <div className="min-w-0 flex items-center gap-2">
+                                    <div className="min-w-0 flex items-center flex-wrap md:flex-nowrap gap-x-2">
                                         {t.padreTitulo && (
                                             <button
                                                 onClick={(e) => { e.stopPropagation(); setSelId(t.parentId); }}
@@ -2500,7 +2681,17 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                                 <ChevronRight size={10} className="shrink-0" />
                                             </button>
                                         )}
-                                        <span className={`text-[13px] font-semibold line-clamp-2 md:block md:truncate ${t.estado === 'completada' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{t.titulo}</span>
+                                        <span className={`text-[13px] font-semibold line-clamp-2 md:block md:truncate ${t.estado === 'completada' ? 'text-slate-400 line-through' : t.estado === 'cancelada' ? 'text-slate-400' : 'text-slate-900'}`} title={t.titulo}>{t.titulo}</span>
+                                        {/* En el celular no hay columnas: quién, para cuándo y en
+                                            qué está van en un segundo renglón. */}
+                                        <span className="md:hidden order-last basis-full flex flex-wrap gap-x-2 text-xs text-slate-500">
+                                            {t.padreTitulo && <span className="basis-full truncate text-slate-400">{t.padreTitulo}</span>}
+                                            <span>{meta.label}</span>
+                                            {t.responsableNombre && <span>{t.responsableNombre.split(' ')[0].toLowerCase().replace(/^./, c => c.toUpperCase())}</span>}
+                                            {t.venceAt && <span className={vencida ? 'text-red-600 font-semibold' : ''}>{vencida ? 'venció' : 'vence'} {cuandoTexto(t.venceAt)}</span>}
+                                        </span>
+                                        {t.empresaNombre && !empresaSel && !angosta && <span className="hidden md:inline text-xs text-slate-500 truncate max-w-[10rem] shrink-0" title={t.empresaNombre}>{t.empresaNombre}</span>}
+                                        {t.subtareasAtrasadas > 0 && <span className="text-xs text-red-600 shrink-0 whitespace-nowrap" title="Subtareas atrasadas">{t.subtareasAtrasadas} atrasada{t.subtareasAtrasadas === 1 ? '' : 's'}</span>}
                                         {t.subtareasTotal > 0 && (
                                             <span className="text-xs text-slate-400 flex items-center gap-0.5 shrink-0 tabular-nums" title="Subtareas">
                                                 <ListChecks size={10} /> {t.subtareasHechas}/{t.subtareasTotal}
@@ -2563,7 +2754,7 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     {/* 5 · Vence — se oculta con la lista angosta. La
                                            fecha está en el detalle, que es lo que se
                                            está mirando al lado. */}
-                                    <span className={`${angosta ? 'hidden' : 'hidden md:block'} text-xs tabular-nums ${vencida ? 'text-red-600 font-semibold' : 'text-slate-500'}`}>
+                                    <span className={`${angosta ? 'hidden' : 'hidden md:block'} text-xs tabular-nums ${vencida ? 'text-red-600 font-semibold' : 'text-slate-500'}`} title={t.venceAt ? `Vence ${cuandoTexto(t.venceAt)}` : 'Sin fecha de entrega'}>
                                         {t.venceAt ? fechaCorta(t.venceAt) : <span className="text-slate-300">—</span>}
                                     </span>
 
@@ -2577,11 +2768,11 @@ const TareasPanel = ({ modo = 'todas' }) => {
                                     <div className="flex items-center justify-end gap-1.5">
                                         <button onClick={(e) => archivar(t, e)}
                                             title={t.archivada ? 'Devolver a la lista' : 'Archivar (no se borra)'}
-                                            className="text-slate-300 hover:text-amber-600 opacity-0 group-hover:opacity-100">
+                                            aria-label={t.archivada ? 'Devolver a la lista' : 'Archivar'} className={`text-slate-300 hover:text-amber-600 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 ${elegidas ? 'hidden' : ''}`}>
                                             {t.archivada ? <ArchiveRestore size={13} /> : <Archive size={13} />}
                                         </button>
                                         <button onClick={(e) => eliminar(t, e)} title="Eliminar definitivamente"
-                                            className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100"><Trash2 size={13} /></button>
+                                            aria-label="Eliminar" className={`text-slate-300 hover:text-red-500 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 ${elegidas ? 'hidden' : ''}`}><Trash2 size={13} /></button>
                                     </div>
                                 </div>
                             );
@@ -2601,13 +2792,13 @@ const TareasPanel = ({ modo = 'todas' }) => {
                 </div>
 
                 {/* Detalle */}
-                {selId && <DetalleTarea tareaId={selId} onClose={cerrarDetalle} onChanged={refrescar} usuarios={usuarios} proyectos={proyectos} onAbrir={setSelId} onMostrarSubtareas={() => setConSubtareas(true)} filtroEstado={filtroEstado} />}
+                {selId && <DetalleTarea tareaId={selId} onClose={cerrarDetalle} onChanged={() => refrescar()} usuarios={usuarios} proyectos={proyectos} onAbrir={setSelId} onMostrarSubtareas={() => poner({ subtareas: '1', estado: '', foco: '' })} filtroEstado={['cerradas', 'todas', 'archivadas'].includes(filtroEstado) && vista !== 'tablero' ? 'todas' : 'activas'} />}
             </div>
 
             {crear && <CrearTareaModal onClose={cerrarCrear}
                 onCreated={(id) => { cargar(); if (id) setSelId(id); }}
                 proyectos={proyectos} usuarios={usuarios} proyectoActual={proyectoSel}
-                responsableActual={filtroResponsable || (modo === 'mias' ? getUser().id : '')}
+                responsableActual={filtroResponsable || (['mias', 'asignadas'].includes(modo) ? getUser().id : '')}
                 empresaActual={porEmpresaArriba ? { id: empresaSel, nombre: nombreArriba } : null} />}
         </div>
     );

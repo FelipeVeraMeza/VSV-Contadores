@@ -222,8 +222,13 @@ export const conectadosApi = (sessionId) =>
   fetchWithAuth('/crm/conectados', sessionId);
 
 // Resumen de la pantalla Inicio: conteos + las tres listas, en una llamada.
-export const resumenInicioApi = (sessionId, ambito = 'todas') =>
-  fetchWithAuth(`/crm/tareas/inicio?ambito=${encodeURIComponent(ambito)}`, sessionId);
+// `extra`: { subtareas: '1', empresaId } (23-12-2026).
+export const resumenInicioApi = (sessionId, ambito = 'todas', extra = {}) =>
+  fetchWithAuth(`/crm/tareas/inicio?${new URLSearchParams({ ambito, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v)) })}`, sessionId);
+
+// Cambiar varias a la vez: { ids, accion, valor, porTarea?, motivo? }.
+export const tareasLoteApi = (sessionId, data) =>
+  fetchWithAuth('/crm/tareas/lote', sessionId, { method: 'POST', body: data });
 
 export const crearTareaApi = (sessionId, data) =>
   fetchWithAuth('/crm/tareas', sessionId, { method: 'POST', body: data });

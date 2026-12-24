@@ -142,19 +142,46 @@ export const rentaAbrir = async (req, res) => {
 // TARJETA INSCRITA · 09-12-2026 (services/flow/cargoTarjeta.js)
 // ---------------------------------------------------------------------------
 
+// Quién abre el enlace, para la constancia de la autorización (punto 72).
+const desdeDe = (req) => ({ ip: req.ip || null, agente: req.get?.('user-agent') || null })
+
 /**
- * GET /api/flow/tarjeta/:token  (PÚBLICA)
- * El botón «Pagar con tarjeta» del correo. Manda a la página de Flow para poner
- * la tarjeta, o a /pago con el motivo si el enlace ya no sirve.
+ * POST /api/flow/tarjeta/:token  (PÚBLICA)
+ * Lo llama la página /tarjeta/:token (el botón «Pagar con tarjeta» del correo)
+ * después de mostrar lo que se autoriza. Responde { ir }: la página de Flow para
+ * poner la tarjeta, o /pago con el motivo si el enlace ya no sirve.
  */
 export const tarjetaAbrir = async (req, res) => {
   try {
-    return res.redirect(303, await ct.abrirEnlaceTarjeta(req.params.token))
+    return res.json({ success: true, ir: await ct.abrirEnlaceTarjeta(req.params.token, { desde: desdeDe(req) }) })
   } catch (e) {
     console.error('❌ [TARJETA] No se pudo abrir el enlace:', e.message)
-    return res.redirect(303, `${pf.FRONT}/pago?${new URLSearchParams({ tarjeta: '1', estado: 'error' })}`)
+    return res.status(502).json({ success: false, estado: 'error' })
   }
 }
+/** GET del mismo enlace: solo lleva a la página. No crea nada en Flow. */
+export const tarjetaPagina = (req, res) => res.redirect(303, ct.urlEnlaceTarjeta(encodeURIComponent(String(req.params.token || '').slice(0, 100))))
+
+// «MI TARJETA» · 23-12-2026 (services/flow/miTarjeta.js). PÚBLICAS, con el enlace firmado.
+const enMiTarjeta = (fn) => async (req, res) => {
+  try {
+    const r = await fn(await import('../services/flow/miTarjeta.js'), req)
+    if (!r) return res.status(404).json({ success: false, estado: 'invalido' })
+    return res.json({ success: true, ...r })
+  } catch (e) {
+    if (e instanceof pf.ErrorPago) return res.status(e.status || 400).json({ success: false, message: 'Por ahora no se puede registrar una tarjeta. Escríbenos y te ayudamos.' })
+    console.error('❌ [MI TARJETA]', e.message)
+    return res.status(502).json({ success: false, estado: 'error' })
+  }
+}
+export const miTarjetaVer = enMiTarjeta((m, req) => m.verMiTarjeta(req.params.token))
+export const miTarjetaCambiar = enMiTarjeta((m, req) => m.cambiarMiTarjeta(req.params.token, { desde: desdeDe(req) }))
+export const miTarjetaBaja = enMiTarjeta((m, req) => m.bajaMiTarjeta(req.params.token, {
+  avisarEquipo: async ({ organizacionId, ...aviso }) => {
+    const [{ administradores }, { notificarA }] = await Promise.all([import('../services/bancos/avisos.js'), import('../utils/notificaciones.js')])
+    await notificarA(await administradores(organizacionId), { tipo: 'cargo_tarjeta', organizacionId, ...aviso })
+  },
+}))
 
 /**
  * POST|GET /api/flow/tarjeta-retorno  { token }  (PÚBLICA)
@@ -174,28 +201,78 @@ export const verTarjetas = async (req, res) => {
   try {
     return res.json({
       success: true, tarjetas: await ct.tarjetas(org(req)), corridas: await ct.ultimasCorridas(org(req)),
-      automatico: { encendido: ct.cargoEncendido(), modoPrueba: ct.modoPrueba(), limiteDiario: ct.limiteDiario() },
+      cargos: await ct.ultimosCargos(org(req)), sinTarjeta: await ct.sinTarjeta(org(req)),
+      automatico: {
+        encendido: ct.cargoEncendido(), modoPrueba: ct.modoPrueba(), limiteDiario: ct.limiteDiario(), tope: ct.tope(),
+        constancia: await ct.hayConstancia(),
+      },
     })
   } catch (e) { return responderError(res, e, 'tarjetas') }
 }
 
-// Lo que haría el cargo automático HOY (o el día que se pida), sin cobrar nada.
+// Las facturas de quienes tienen tarjeta: por pedir, pedidas y las que no. No cobra nada.
 export const vistaPreviaTarjetas = async (req, res) => {
   try {
-    const hoy = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dia || '')) ? req.query.dia : hoyChile()
-    return res.json({ success: true, dia: hoy, items: await ct.vistaPrevia({ organizacionId: org(req), hoy }) })
+    // Se muestran TODOS (23-12-2026), también en modo prueba: la pantalla marca a
+    // quiénes no se les cobraría. Antes en modo prueba salía vacía.
+    const items = await ct.vistaPrevia({ organizacionId: org(req), soloPrincipal: false })
+    return res.json({ success: true, dia: hoyChile(), items: items.map((i) => ({ ...i, fueraPorPrueba: ct.modoPrueba() && !i.esPrincipal })) })
   } catch (e) { return responderError(res, e, 'vista previa de tarjetas') }
+}
+
+/** GET /api/conciliacion/tarjetas/marcas · la marca «Tarjeta ···1234» de cada factura en Cobranza. */
+export const marcasTarjetas = async (req, res) => {
+  try {
+    return res.json({ success: true, porCobro: await ct.marcas({ organizacionId: org(req) }) })
+  } catch (e) { return responderError(res, e, 'marcas de tarjeta') }
 }
 
 export const enlaceTarjeta = async (req, res) => {
   try {
-    if (!ES_UUID.test(String(req.params.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
-    const { rows: [c] } = await (await import('../database/db.js')).pool.query(
-      'SELECT empresa_id FROM cobro_mensual WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid', [req.params.cobroId, org(req)])
-    if (!c) throw new pf.ErrorPago('No existe esa factura.', 404)
-    const r = await ct.crearEnlaceTarjeta({ organizacionId: org(req), empresaId: c.empresa_id, cobroId: req.params.cobroId })
-    return res.json({ success: true, ...r })
+    if (!ES_UUID.test(String(req.params.empresaId || ''))) throw new pf.ErrorPago('Empresa inválida.')
+    const { rows: [e] } = await (await import('../database/db.js')).pool.query(
+      'SELECT id FROM empresa WHERE id = $1::uuid AND organizacion_id IS NOT DISTINCT FROM $2::uuid', [req.params.empresaId, org(req)])
+    if (!e) throw new pf.ErrorPago('No existe esa empresa.', 404)
+    return res.json({ success: true, ...await ct.crearEnlaceTarjeta({ organizacionId: org(req), empresaId: e.id }) })
   } catch (e) { return responderError(res, e, 'enlace de tarjeta') }
+}
+
+async function avisarPedidos(ids) {
+  try {
+    const { avisarPedido } = await import('../services/flow/tarjetaCorreos.js')
+    for (const id of ids) await avisarPedido(id)
+  } catch (e) { console.warn('⚠️ [TARJETA] Sin avisar los pedidos:', e.message) }
+}
+
+/**
+ * POST /api/conciliacion/tarjetas/pedir  { cobros: [{ cobroId, monto, revisado }], espera, avisar }
+ * No cobra: deja el cargo programado para dentro de 1 o 2 días.
+ */
+export const pedirCobrosTarjeta = async (req, res) => {
+  try {
+    const { cobros, espera, avisar } = req.body || {}
+    if (!Array.isArray(cobros) || cobros.some((c) => !ES_UUID.test(String(c?.cobroId || '')))) throw new pf.ErrorPago('Factura inválida.')
+    const r = await ct.pedirCobros({ organizacionId: org(req), cobros, espera, usuario: usuarioDe(req) })
+    const total = r.programadas.reduce((s, x) => s + x.monto, 0)
+    if (r.programadas.length) {
+      await registrar(req, { modulo: 'cobros', accion: 'tarjeta_pedido', entidad: 'cobro', entidadId: r.programadas[0].cobroId,
+        descripcion: `Pidió cobrar ${r.programadas.length} factura(s) a la tarjeta el ${r.dia}, por $${total.toLocaleString('es-CL')}.`, detalle: { ...r, avisar: Boolean(avisar) } })
+    }
+    // Los correos salen solos después de responder: con muchas facturas tardan.
+    if (avisar === true) avisarPedidos(r.programadas.map((p) => p.solicitudId))
+    return res.json({ success: true, ...r })
+  } catch (e) { return responderError(res, e, 'pedir cobros a la tarjeta') }
+}
+
+export const cancelarCobroTarjeta = async (req, res) => {
+  try {
+    if (!ES_UUID.test(String(req.params.id || ''))) throw new pf.ErrorPago('Pedido inválido.')
+    const r = await ct.cancelarCobro({ organizacionId: org(req), solicitudId: req.params.id, usuario: usuarioDe(req) })
+    await registrar(req, { modulo: 'cobros', accion: 'tarjeta_pedido_cancelado', entidad: 'cargo_solicitud', entidadId: req.params.id,
+      descripcion: `Canceló el cobro a la tarjeta de ${r.empresa}, factura ${r.folio}, por $${Math.round(r.monto).toLocaleString('es-CL')}.` })
+    const avisado = r.avisada ? await (await import('../services/flow/tarjetaCorreos.js')).avisarPedido(req.params.id) : false
+    return res.json({ success: true, avisado })
+  } catch (e) { return responderError(res, e, 'cancelar el cobro a la tarjeta') }
 }
 
 export const pausarTarjeta = async (req, res) => {
@@ -212,22 +289,13 @@ export const pausarTarjeta = async (req, res) => {
 export const bajaTarjeta = async (req, res) => {
   try {
     if (!ES_UUID.test(String(req.params.empresaId || ''))) throw new pf.ErrorPago('Empresa inválida.')
-    await ct.darDeBaja({ organizacionId: org(req), empresaId: req.params.empresaId, usuario: usuarioDe(req) })
+    const r = await ct.darDeBaja({ organizacionId: org(req), empresaId: req.params.empresaId, usuario: usuarioDe(req) })
     await registrar(req, { modulo: 'cobros', accion: 'tarjeta_baja', entidad: 'empresa', entidadId: req.params.empresaId,
-      descripcion: 'Tarjeta dada de baja: se borró en Flow y no se le cobra más.' })
-    return res.json({ success: true })
+      descripcion: r.pendienteEnFlow
+        ? 'Tarjeta dada de baja: no se le cobra más. Flow no respondió: FALTA borrarla en su portal.'
+        : 'Tarjeta dada de baja: se borró en Flow y no se le cobra más.' })
+    return res.json({ success: true, pendienteEnFlow: r.pendienteEnFlow })
   } catch (e) { return responderError(res, e, 'dar de baja la tarjeta') }
-}
-
-export const cobrarConTarjeta = async (req, res) => {
-  try {
-    if (!ES_UUID.test(String(req.params.cobroId || ''))) throw new pf.ErrorPago('Factura inválida.')
-    const r = await ct.cobrarAhora({ organizacionId: org(req), cobroId: req.params.cobroId, usuario: usuarioDe(req) })
-    await registrar(req, { modulo: 'cobros', accion: 'tarjeta_cobro_manual', entidad: 'cobro', entidadId: req.params.cobroId,
-      resultado: r.estado === 'pagado' ? 'ok' : 'error',
-      descripcion: `Cobro a la tarjeta a mano: ${r.estado}${r.monto ? ` por $${Math.round(r.monto).toLocaleString('es-CL')}` : ''}${r.motivo ? ` (${r.motivo})` : ''}.`, detalle: r })
-    return res.json({ success: true, ...r })
-  } catch (e) { return responderError(res, e, 'cobrar con tarjeta') }
 }
 
 // ---------------------------------------------------------------------------

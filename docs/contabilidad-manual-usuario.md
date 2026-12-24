@@ -20,16 +20,20 @@ veas en Contabilidad depende de él.
 | Si el selector dice… | Estás viendo… |
 |---|---|
 | Una empresa | Los documentos y asientos **de esa empresa** |
-| «Todas las empresas» | El **consolidado**: la suma de todas las que puedes ver |
+| «Todas las empresas» | En **Dashboard**, el panel general: una fila por empresa. En las demás secciones pide elegir una |
 
-**Elige la empresa antes de hacer cualquier cosa.** Es el error más común de la
-primera semana: contabilizar en el consolidado y después no encontrar el asiento,
-porque quedó sin dueño.
+**Para contabilizar hay que elegir una empresa.** Así cada asiento queda en su
+libro.
 
-Dos cosas que dependen de haber elegido empresa y no funcionan en consolidado:
+En el panel de «Todas las empresas» se puede:
 
-- **Extraer del SII** — el robot necesita saber con qué RUT y clave entrar.
-- Cualquier documento nuevo cargado a mano.
+- Ver qué le falta a cada una y apretar **Contabilizar**: elige esa empresa y abre
+  su revisión con el mismo período.
+- **Extraer del SII: todas las empresas** (solo administradores). Pregunta los
+  meses, igual que el botón de una empresa, y avisa al terminar.
+- En **Claves y problemas**, ver cuáles no se pudieron extraer y cambiarles la
+  clave ahí mismo.
+- En **Registro**, ver quién extrajo qué, cuándo y con qué resultado.
 
 ---
 
@@ -304,8 +308,8 @@ rojo antes de que lo apruebes.
 
 ### Contabilicé y no lo encuentro
 
-Casi siempre es la empresa: revisa el selector del encabezado. Si contabilizaste
-con «Todas las empresas» puesto, el asiento quedó en el consolidado.
+Casi siempre es la empresa: revisa el selector del encabezado. El asiento queda en
+la que estaba elegida al contabilizar.
 
 ### ¿Quién contabilizó esto?
 

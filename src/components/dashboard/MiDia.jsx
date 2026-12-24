@@ -33,7 +33,7 @@ const MiDia = ({ user, hoy, onIr, className }) => {
   const [entrando, setEntrando] = useState(null);
   const entrarAl = async (r) => { setEntrando(r.id); onIr('/comunicaciones?sub=reuniones'); await entrar(r); setEntrando(null); };
   const [cerrando, setCerrando] = useState(() => new Set());
-  const tareas = useQuery({ queryKey: ['inicio-tareas', user.id], queryFn: async () => leer(await resumenInicioApi(sid, 'mias')), refetchInterval: 5 * 60_000 });
+  const tareas = useQuery({ queryKey: ['inicio-tareas', user.id], queryFn: async () => leer(await resumenInicioApi(sid, 'mias', { subtareas: '1' })), refetchInterval: 5 * 60_000 });
   const reuniones = useQuery({ queryKey: ['inicio-reuniones', user.id], queryFn: async () => leer(await listarReunionesApi(sid)), refetchInterval: 5 * 60_000 });
   const refrescar = () => qc.invalidateQueries({ queryKey: ['inicio-tareas'] });
   const falla = (titulo) => (e) => toast({ variant: 'destructive', title: titulo, description: e.message });

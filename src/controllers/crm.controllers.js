@@ -4,6 +4,8 @@ import { notificar, notificarA, misNotificaciones, contarPendientes, contarNotif
 import { abrirCanal } from '../utils/avisosEnVivo.js';
 import { hoyChile, instanteChile, sumarDias, esFechaValida, instanteDesdeTexto } from '../lib/hoyChile.js';
 import { juzgarPermisoTarea } from '../utils/permisosTarea.js';
+import { condicionFoco, CONTADORES_HIJAS, ordenPedido, RAMA_ABIERTA } from '../services/tareas/filtros.js';
+import { anotarCambios, fotoTarea, historialDe } from '../services/tareas/historial.js';
 
 // ============================================================
 // CRM · Tareas / actividades y métricas del dashboard
@@ -133,7 +135,7 @@ const visibleDirecto = (a, i) => `(
 // subtareas (lo corta `crearTarea`), así que con madre y abuela está cubierto
 // todo el árbol. Se escribe anidado y no con un WITH RECURSIVE porque esto se
 // incrusta como un trozo de WHERE dentro de consultas que ya existen.
-const puedeVerTarea = (i) => `(
+export const puedeVerTarea = (i) => `(
     ${visibleDirecto('t', i)}
  OR (t.visibilidad = 'proyecto' AND t.parent_id IS NOT NULL
      AND EXISTS (SELECT 1 FROM tarea madre WHERE madre.id = t.parent_id AND (
@@ -238,6 +240,16 @@ export const listarTareas = async (req, res) => {
             params.push(req.query.responsableId); where.push(`t.responsable_id = $${params.length}`);
         }
 
+        // QUÉ MIRAR (23-12-2026): atrasadas, vencen hoy, sin movimiento… Las
+        // condiciones son las MISMAS que cuenta Inicio (services/tareas/filtros.js).
+        if (req.query.foco) {
+            const iu = req.query.foco === 'creadas' ? params.push(req.user?.usuarioId || null) : null;
+            const foco = condicionFoco(req.query.foco, iu);
+            if (foco) where.push(foco);
+        }
+        // El árbol sin lo cerrado: las abiertas y las madres que las sostienen.
+        if (req.query.ramas === 'abiertas') where.push(RAMA_ABIERTA);
+
         // Filtrar por cliente · 17-09-2026. Lo usa el botón «Tareas» de la ficha
         // del cliente, que antes llevaba a la lista COMPLETA aunque prometiera
         // «las tareas pendientes con este cliente».
@@ -247,15 +259,18 @@ export const listarTareas = async (req, res) => {
         }
 
         // Texto libre. Busca donde el usuario espera que busque: el nombre de la
-        // tarea, su descripción, el responsable y el proyecto. Se escapan los
-        // comodines de LIKE para que un guion bajo o un % escrito por el usuario
-        // se busquen como texto y no como patrón.
+        // tarea, su descripción, el responsable, el proyecto y, desde el
+        // 23-12-2026, la empresa, la tarea madre y los comentarios (ahí queda
+        // casi todo lo conversado). Se escapan los comodines de LIKE para que un
+        // guion bajo o un % escrito por el usuario se busquen como texto.
         const q = String(req.query.q || '').trim();
         if (q) {
             params.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);
             const i = params.length;
             where.push(`(t.titulo ILIKE $${i} OR t.descripcion ILIKE $${i}
-                         OR u.nombre ILIKE $${i} OR pr.nombre ILIKE $${i})`);
+                         OR u.nombre ILIKE $${i} OR pr.nombre ILIKE $${i}
+                         OR e.razon_social ILIKE $${i} OR padre.titulo ILIKE $${i}
+                         OR EXISTS (SELECT 1 FROM tarea_comentario bc WHERE bc.tarea_id = t.id AND bc.texto ILIKE $${i}))`);
         }
         // Filtros del módulo de tareas.
         if (req.query.proyectoId && ES_UUID.test(String(req.query.proyectoId))) { params.push(req.query.proyectoId); where.push(`t.proyecto_id = $${params.length}`); }
@@ -275,10 +290,26 @@ export const listarTareas = async (req, res) => {
         // `COUNT(*) OVER()` devuelve el total sin una segunda consulta.
         const limite = Math.min(Math.max(parseInt(req.query.limite, 10) || 100, 1), 500);
         const desplazamiento = Math.max(parseInt(req.query.desplazamiento, 10) || 0, 0);
-        params.push(limite, desplazamiento);
+
+        // Lo cerrado se revisa por lo último que se cerró, no por cuándo vencía.
+        const soloCerradas = ['cerradas', 'completada'].includes(req.query.estado) || req.query.foco === 'recientes';
+        const orden = ordenPedido(req.query.orden) || (soloCerradas ? ordenPedido('cerrada') : ORDEN_TAREAS);
+
+        // EL TABLERO REPARTE EL CUPO POR COLUMNA · 23-12-2026
+        // Pedía las primeras 60 en el orden de la lista, que parte por las
+        // pendientes: con 280 pendientes, «En proceso» y «En revisión» salían
+        // vacías aunque tuvieran trabajo. `porColumna` da N a cada estado y dice
+        // cuántas hay de verdad en cada uno.
+        const porColumna = req.query.porColumna ? Math.min(Math.max(parseInt(req.query.porColumna, 10) || 40, 1), 200) : 0;
+        const ventana = porColumna ? `,
+                    ROW_NUMBER() OVER (PARTITION BY t.estado ORDER BY CASE WHEN t.estado = 'completada' THEN t.completed_at END DESC NULLS LAST, ${orden}) AS lugar,
+                    COUNT(*) OVER (PARTITION BY t.estado)::int AS total_estado` : '';
+        const cierre = porColumna
+            ? `) z WHERE z.lugar <= $${params.push(porColumna)} ORDER BY z.estado, z.lugar`
+            : `ORDER BY ${orden} LIMIT $${params.push(limite)} OFFSET $${params.push(desplazamiento)}`;
 
         const { rows } = await pool.query(
-            `SELECT t.*, u.nombre AS responsable_nombre,
+            `${porColumna ? 'SELECT * FROM (' : ''}SELECT t.*, u.nombre AS responsable_nombre,
                     (p.nombre || ' ' || COALESCE(p.apellidos,'')) AS persona_nombre,
                     pr.nombre AS proyecto_nombre, pr.color AS proyecto_color,
                     -- Título de la tarea madre. Sin esto, una subtarea suelta en
@@ -292,20 +323,21 @@ export const listarTareas = async (req, res) => {
                     -- archivada se quedaría en «3/4» para siempre y nunca podría
                     -- llegar a completa. Hoy no hay archivadas, así que el error
                     -- no se ve: aparecería la primera vez que alguien archive una.
-                    (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
-                    (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL AND st.estado='completada') AS subtareas_hechas,
+                    -- Las canceladas tampoco (23-12-2026).
+                    ${CONTADORES_HIJAS},
+                    e.razon_social AS empresa_nombre,
                     (SELECT COUNT(*)::int FROM tarea_comentario tc WHERE tc.tarea_id = t.id) AS comentarios,
                     COALESCE((SELECT json_agg(json_build_object('id', cu.id, 'nombre', cu.nombre))
                               FROM tarea_colaborador tcol JOIN usuario cu ON cu.id = tcol.usuario_id
-                              WHERE tcol.tarea_id = t.id), '[]') AS colaboradores
+                              WHERE tcol.tarea_id = t.id), '[]') AS colaboradores${ventana}
              FROM tarea t
              LEFT JOIN usuario u ON u.id = t.responsable_id
              LEFT JOIN persona p ON p.id = t.persona_id
              LEFT JOIN proyecto pr ON pr.id = t.proyecto_id
              LEFT JOIN tarea padre ON padre.id = t.parent_id
+             LEFT JOIN empresa e ON e.id = t.empresa_id
              WHERE ${where.join(' AND ')}
-             ORDER BY ${ORDEN_TAREAS}
-             LIMIT $${params.length - 1} OFFSET $${params.length}`,
+             ${cierre}`,
             params
         );
 
@@ -315,7 +347,10 @@ export const listarTareas = async (req, res) => {
             tareas: rows.map(mapTarea),
             total,                                        // cuántas calzan con el filtro
             desplazamiento,
-            hayMas: desplazamiento + rows.length < total, // para el botón "ver más"
+            hayMas: porColumna ? rows.length < total : desplazamiento + rows.length < total, // para el botón "ver más"
+            // Cuántas hay de verdad en cada columna del tablero.
+            // En lista y no como { en_proceso: 3 }: el cliente traduce los nombres a camelCase.
+            ...(porColumna ? { porEstado: [...new Map(rows.map(r => [r.estado, r.total_estado]))].map(([estado, n]) => ({ estado, n })) } : {}),
         });
     } catch (error) {
         console.error('❌ Error listando tareas:', error.message);
@@ -328,6 +363,7 @@ const mapTarea = (t) => ({
     personaId: t.persona_id,
     personaNombre: (t.persona_nombre || '').trim() || null,
     empresaId: t.empresa_id,
+    empresaNombre: t.empresa_nombre || null,
     titulo: t.titulo,
     descripcion: t.descripcion,
     tipo: t.tipo,
@@ -359,6 +395,11 @@ const mapTarea = (t) => ({
     padreTitulo: t.padre_titulo || null,
     subtareasTotal: t.subtareas_total ?? 0,
     subtareasHechas: t.subtareas_hechas ?? 0,
+    subtareasAtrasadas: t.subtareas_atrasadas ?? 0,
+    creadoPor: t.creado_por || null,
+    // Solo en el detalle.
+    creadoPorNombre: t.creado_por_nombre || null,
+    padreEstado: t.padre_estado || null,
     comentarios: t.comentarios ?? 0,
     // Solo lo llenan las consultas que lo piden (la lista de subtareas). En el
     // resto llega `undefined` y la pantalla simplemente no dibuja el clip.
@@ -394,9 +435,10 @@ export const tareaCompleta = async (id) => {
         `SELECT t.*, u.nombre AS responsable_nombre,
                 (p.nombre || ' ' || COALESCE(p.apellidos,'')) AS persona_nombre,
                 pr.nombre AS proyecto_nombre, pr.color AS proyecto_color,
-                -- Sin las archivadas, igual que en la lista (ver el comentario de arriba).
-                (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
-                (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL AND st.estado='completada') AS subtareas_hechas,
+                -- Sin las archivadas ni las canceladas, igual que en la lista.
+                ${CONTADORES_HIJAS},
+                e.razon_social AS empresa_nombre, cr.nombre AS creado_por_nombre,
+                padre.titulo AS padre_titulo, padre.estado AS padre_estado,
                 (SELECT COUNT(*)::int FROM tarea_comentario tc WHERE tc.tarea_id = t.id) AS comentarios,
                 COALESCE((SELECT json_agg(json_build_object('id', cu.id, 'nombre', cu.nombre))
                           FROM tarea_colaborador tcol JOIN usuario cu ON cu.id = tcol.usuario_id
@@ -412,6 +454,9 @@ export const tareaCompleta = async (id) => {
          LEFT JOIN usuario u ON u.id = t.responsable_id
          LEFT JOIN persona p ON p.id = t.persona_id
          LEFT JOIN proyecto pr ON pr.id = t.proyecto_id
+         LEFT JOIN empresa e ON e.id = t.empresa_id
+         LEFT JOIN usuario cr ON cr.id = t.creado_por
+         LEFT JOIN tarea padre ON padre.id = t.parent_id
          WHERE t.id = $1`, [id]);
     return rows[0] ? mapTarea(rows[0]) : null;
 };
@@ -663,10 +708,8 @@ export const actualizarTarea = async (req, res) => {
         // Debe pertenecer a la organización del usuario.
         // Se guarda el responsable anterior para saber si CAMBIÓ, y avisar solo
         // en ese caso.
-        const chk = await pool.query(
-            `SELECT id, responsable_id, creado_por, estado FROM tarea WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid`, [id, org]);
-        if (chk.rows.length === 0) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
-        const antes = chk.rows[0];
+        const antes = await fotoTarea(id, org);
+        if (!antes) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
 
         const { titulo, descripcion, tipo, prioridad, estado, responsableId, venceAt, proyectoId,
                 colaboradores, visibilidad, cascadaResponsable, personaId, empresaId,
@@ -676,6 +719,17 @@ export const actualizarTarea = async (req, res) => {
         // con un 500 y el mensaje «No se pudo actualizar», sin decir qué corregir.
         const problema = revisarDatosTarea(req.body) || await referenciaAjena(org, req.body);
         if (problema) return res.status(400).json({ success: false, message: problema });
+        // DOS PERSONAS EN LA MISMA DESCRIPCIÓN · 23-12-2026
+        // La pantalla manda el texto del que partió. Si ya no es el que hay
+        // guardado, alguien escribió entremedio: no se le pisa el trabajo.
+        const plano = (t) => String(t || '').replace(/\r\n/g, '\n').trim();
+        if (typeof req.body.descripcionBase === 'string' && descripcion !== undefined
+            && plano(req.body.descripcionBase) !== plano(antes.descripcion) && plano(descripcion) !== plano(antes.descripcion)) {
+            return res.status(409).json({
+                success: false, descripcionActual: antes.descripcion || '',
+                message: 'Otra persona cambió la descripción mientras escribías.',
+            });
+        }
         // Solo se revisa lo que viene: un null a propósito (desvincular) no es ajeno.
         const ajena = await referenciasAjenas(org, { empresaId, personaId, proyectoId, responsableId, colaboradores });
         if (ajena) return res.status(400).json({ success: false, message: ajena });
@@ -810,6 +864,10 @@ export const actualizarTarea = async (req, res) => {
         // tarea a la que se le puso fecha por error ya no podía volver a «sin
         // fecha». Mismo patrón que la descripción.
         const tocaVence = Object.hasOwn(req.body, 'venceAt');
+        // EL RESPONSABLE TAMBIÉN SE PUEDE QUITAR · 23-12-2026
+        // El formulario ofrece «Sin responsable», pero con COALESCE el null no
+        // cambiaba nada: respondía bien y la tarea seguía con la misma persona.
+        const tocaResponsable = Object.hasOwn(req.body, 'responsableId');
         // `proyecto_id` NO USA COALESCE, a diferencia del resto (11-09-2026).
         //
         // Con COALESCE era imposible SACAR una tarea de su proyecto: mandar
@@ -827,7 +885,7 @@ export const actualizarTarea = async (req, res) => {
                 tipo = COALESCE($5, tipo),
                 prioridad = COALESCE($6, prioridad),
                 estado = COALESCE($7, estado),
-                responsable_id = COALESCE($8, responsable_id),
+                responsable_id = CASE WHEN $20::boolean THEN $8::uuid ELSE responsable_id END,
                 vence_at = CASE WHEN $19::boolean THEN $9::timestamptz ELSE vence_at END,
                 proyecto_id = CASE WHEN $18::boolean THEN $10::uuid ELSE proyecto_id END,
                 visibilidad = COALESCE($11, visibilidad),
@@ -849,6 +907,7 @@ export const actualizarTarea = async (req, res) => {
                 tocaParent, parentId || null,
                 Object.hasOwn(req.body, 'proyectoId'),
                 tocaVence,
+                tocaResponsable,
             ]
         );
         if (cerrarHijas) {
@@ -918,6 +977,8 @@ export const actualizarTarea = async (req, res) => {
         }
 
         const actualizada = await tareaCompleta(id);
+        // Quién cambió qué: es lo que permite volver atrás un cierre por error.
+        await anotarCambios(req, antes, await fotoTarea(id, org), { porque: cerrarHijas ? 'cerró también sus subtareas' : null });
         // Solo se avisa si el responsable CAMBIÓ. Si no, cada vez que alguien
         // corrige una fecha le llegaría un aviso a la misma persona.
         if (responsableId && responsableId !== antes?.responsable_id) {
@@ -1104,6 +1165,10 @@ export const eliminarTarea = async (req, res) => {
 // número de las que se veían en pantalla, así que ni siquiera avisaba bien.
 // Es irreversible: la tabla no guarda historial.
 //
+// 23-12-2026: ya no borra, ARCHIVA. Seguía siendo un solo clic para perder
+// tareas con sus comentarios y archivos, sin vuelta atrás. Archivadas salen de
+// la vista igual, y se recuperan desde Tickets › Archivadas.
+//
 // Ahora el lote respeta las mismas tres reglas que el borrado de una sola tarea
 // (ver eliminarTarea):
 //   · Solo lo que uno creó o tiene asignado. Ni el admin arrasa con lo ajeno:
@@ -1118,7 +1183,7 @@ export const eliminarTareasCompletadas = async (req, res) => {
         if (!uid) return res.status(401).json({ success: false, message: 'Sesión no válida.' });
 
         const r = await pool.query(
-            `DELETE FROM tarea t
+            `UPDATE tarea t SET archivada_at = now(), archivada_por = $2
               WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid
                 AND t.estado = 'completada'
                 AND t.archivada_at IS NULL
@@ -1136,14 +1201,14 @@ export const eliminarTareasCompletadas = async (req, res) => {
 
         if (r.rows.length) {
             await registrar(req, {
-                modulo: 'tareas', accion: 'eliminar', entidad: 'tarea',
-                descripcion: `Borró en lote ${r.rows.length} tarea(s) completada(s) desde el dashboard.`,
+                modulo: 'tareas', accion: 'archivar', entidad: 'tarea',
+                descripcion: `Archivó en lote ${r.rows.length} tarea(s) completada(s) desde el dashboard.`,
                 detalle: { titulos: r.rows.map(x => x.titulo).slice(0, 50) },
             });
         }
         return res.json({
             success: true,
-            eliminadas: r.rows.length,
+            archivadas: r.rows.length,
             conSubtareas: pend?.n || 0,
         });
     } catch (error) {
@@ -1381,10 +1446,21 @@ export const resumenInicio = async (req, res) => {
         params.push(ESTADOS_ACTIVOS);
         const activa = `t.estado = ANY($${params.length})`;
 
+        // LAS SUBTAREAS TAMBIÉN SON TRABAJO · 23-12-2026
+        // Inicio miraba solo tareas madre. De las 107 atrasadas de Víctor, 98
+        // eran subtareas: la portada le decía 9. `subtareas=1` las suma, y es lo
+        // que pide la pantalla; sin él responde como siempre.
+        const conHijas = req.query.subtareas === '1';
+        // La empresa de arriba manda acá igual que en la lista.
+        if (req.query.empresaId && ES_UUID.test(String(req.query.empresaId))) {
+            alcance += ` AND t.empresa_id = $${params.push(req.query.empresaId)}`;
+        }
+        const nivel = conHijas ? '' : 'AND t.parent_id IS NULL';
+
         const base = `FROM tarea t
                       WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid
                         AND t.archivada_at IS NULL
-                        AND t.parent_id IS NULL ${alcance}`;
+                        ${nivel} ${alcance}`;
 
         // MIS ÚLTIMOS TICKETS CREADOS.
         //
@@ -1402,11 +1478,7 @@ export const resumenInicio = async (req, res) => {
                 `SELECT t.*, u.nombre AS responsable_nombre,
                         pr.nombre AS proyecto_nombre, pr.color AS proyecto_color,
                         NULL AS persona_nombre,
-                        (SELECT COUNT(*)::int FROM tarea st
-                          WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
-                        (SELECT COUNT(*)::int FROM tarea st
-                          WHERE st.parent_id = t.id AND st.archivada_at IS NULL
-                            AND st.estado = 'completada') AS subtareas_hechas,
+                        ${CONTADORES_HIJAS},
                         0 AS comentarios, '[]'::json AS colaboradores
                    FROM tarea t
                    LEFT JOIN usuario u ON u.id = t.responsable_id
@@ -1414,8 +1486,9 @@ export const resumenInicio = async (req, res) => {
                   WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid
                     AND t.archivada_at IS NULL
                     AND t.creado_por = $2
+                    AND ($3::uuid IS NULL OR t.empresa_id = $3::uuid)
                   ORDER BY t.created_at DESC
-                  LIMIT ${TOPE_LISTA}`, [org, uid])
+                  LIMIT ${TOPE_LISTA}`, [org, uid, ES_UUID.test(String(req.query.empresaId || '')) ? req.query.empresaId : null])
             : Promise.resolve({ rows: [] });
 
         const [conteos, listas, ultimosMios] = await Promise.all([
@@ -1433,7 +1506,12 @@ export const resumenInicio = async (req, res) => {
                         AND (t.vence_at AT TIME ZONE 'America/Santiago')::date <= (now() AT TIME ZONE 'America/Santiago')::date + ${DIAS_PROXIMAS})::int AS proximas,
                     COUNT(*) FILTER (WHERE t.estado = 'completada'
                         AND t.completed_at >= NOW() - INTERVAL '${DIAS_RECIENTES} days')::int AS recientes,
-                    COUNT(*) FILTER (WHERE ${activa} AND t.prioridad = 'critica')::int AS criticas
+                    COUNT(*) FILTER (WHERE ${activa} AND t.prioridad = 'critica')::int AS criticas,
+                    -- Para ordenar la casa: lo que nadie está mirando.
+                    COUNT(*) FILTER (WHERE ${condicionFoco('quietas')})::int AS quietas,
+                    COUNT(*) FILTER (WHERE ${condicionFoco('sin_fecha')})::int AS sin_fecha,
+                    COUNT(*) FILTER (WHERE ${condicionFoco('sin_responsable')})::int AS sin_responsable,
+                    COUNT(*) FILTER (WHERE ${condicionFoco('madre_cerrada')})::int AS madre_cerrada
                  ${base}`, params),
 
             // Un solo viaje para las tres listas. `grupo` decide dónde se dibuja
@@ -1442,6 +1520,7 @@ export const resumenInicio = async (req, res) => {
                 `SELECT * FROM (
                     SELECT t.*, u.nombre AS responsable_nombre,
                            pr.nombre AS proyecto_nombre, pr.color AS proyecto_color,
+                           (SELECT m.titulo FROM tarea m WHERE m.id = t.parent_id) AS padre_titulo,
                            NULL AS persona_nombre, 0 AS subtareas_total, 0 AS subtareas_hechas,
                            0 AS comentarios, '[]'::json AS colaboradores,
                            CASE
@@ -1474,7 +1553,7 @@ export const resumenInicio = async (req, res) => {
                     LEFT JOIN proyecto pr ON pr.id = t.proyecto_id
                     WHERE t.organizacion_id IS NOT DISTINCT FROM $1::uuid
                       AND t.archivada_at IS NULL
-                      AND t.parent_id IS NULL ${alcance}
+                      ${nivel} ${alcance}
                       AND (
                         -- Por DÍA, igual que ATRASADA y VENCE_HOY. Comparando
                         -- el instante (NOW mas 7 dias) el ultimo dia
@@ -1919,8 +1998,9 @@ export const obtenerTarea = async (req, res) => {
         const org = req.user?.organizacionId || null;
         if (!await tareaEnOrg(id, org)) return res.status(404).json({ success: false, message: 'Tarea no encontrada.' });
 
-        const [tarea, subRes, comRes, adjRes] = await Promise.all([
+        const [tarea, historial, subRes, comRes, adjRes] = await Promise.all([
             tareaCompleta(id),
+            historialDe(id, org),
             // Las subtareas llegan con los mismos datos que una tarea normal.
             // Antes venían con los contadores en cero fijo, así que en la lista
             // de subtareas no se veía quién responde, para cuándo, ni si esa
@@ -1929,9 +2009,8 @@ export const obtenerTarea = async (req, res) => {
             pool.query(
                 `SELECT t.*, u.nombre AS responsable_nombre, NULL AS persona_nombre,
                         NULL AS proyecto_nombre, NULL AS proyecto_color,
-                        -- Sin las archivadas, igual que en la lista.
-                        (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
-                        (SELECT COUNT(*)::int FROM tarea st WHERE st.parent_id = t.id AND st.archivada_at IS NULL AND st.estado='completada') AS subtareas_hechas,
+                        -- Sin las archivadas ni las canceladas, igual que en la lista.
+                        ${CONTADORES_HIJAS},
                         (SELECT COUNT(*)::int FROM tarea_comentario tc WHERE tc.tarea_id = t.id) AS comentarios,
                         (SELECT COUNT(*)::int FROM tarea_adjunto ta WHERE ta.tarea_id = t.id) AS adjuntos,
                         COALESCE((SELECT json_agg(json_build_object('id', cu.id, 'nombre', cu.nombre))
@@ -1970,6 +2049,7 @@ export const obtenerTarea = async (req, res) => {
             success: true,
             tarea: tarea ? { ...tarea, nivel, puedeTenerSubtareas: nivel < 2 } : tarea,
             subtareas: subRes.rows.map(mapTarea),
+            historial,
             comentarios: comRes.rows.map(c => ({
                 id: c.id, usuarioId: c.usuario_id, autor: c.usuario_nombre || 'Sistema',
                 texto: c.texto, fecha: c.created_at ? new Date(c.created_at).toLocaleString('es-CL') : '',
@@ -2464,11 +2544,7 @@ export const arbolDelProyecto = async (req, res) => {
              SELECT t.*, a.nivel,
                     r.nombre AS responsable_nombre,
                     e.razon_social AS empresa_nombre,
-                    (SELECT COUNT(*)::int FROM tarea st
-                      WHERE st.parent_id = t.id AND st.archivada_at IS NULL) AS subtareas_total,
-                    (SELECT COUNT(*)::int FROM tarea st
-                      WHERE st.parent_id = t.id AND st.archivada_at IS NULL
-                        AND st.estado = 'completada') AS subtareas_hechas
+                    ${CONTADORES_HIJAS}
                FROM arbol a
                JOIN tarea t ON t.id = a.id
                LEFT JOIN usuario r ON r.id = t.responsable_id

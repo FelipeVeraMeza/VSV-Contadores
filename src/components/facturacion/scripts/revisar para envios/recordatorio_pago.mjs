@@ -16,6 +16,8 @@ import 'dotenv/config';
 import { pool } from '../../../../database/db.js';
 import { enviarConReintentos, ENLACE_FLOW_GENERICO } from './mensajes_facturador_masivo.mjs';
 import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
+import { frenosDeTarjeta, tarjetaParaCorreo } from '../../../../services/flow/tarjetaCorreos.js';
+import { TEXTO_AUTORIZACION, textoCargoProgramado } from '../../../../lib/cargoTarjeta.js';
 // Para que estos recordatorios aparezcan en Comunicaciones → Enviados. Antes
 // solo quedaban en la bitácora, y la pantalla de Enviados lee `correo_envio`:
 // se mandaban 40 y en pantalla no se veía ninguno.
@@ -278,6 +280,12 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
     const transferidos = rows.length ? await import('../../../../services/flow/pagosFlow.js')
         .then((m) => m.cobrosConTransferencia(organizacionId)).catch(() => new Set()) : new Set();
 
+    // Alguien ya pidió cobrarla a su tarjeta en unos días (23-12-2026): no se le
+    // recuerda ni se le avisa suspensión. Si rechaza dos veces, vuelve a la lista.
+    // Con el cobro con tarjeta apagado viene vacío, sin mirar la base.
+    const porTarjeta = rows.length ? await frenosDeTarjeta(organizacionId)
+        .catch((e) => { console.warn(`⚠️ Sin revisar las tarjetas inscritas: ${e.message}`); return new Map(); }) : new Map();
+
     // EL FRENO · 21-12-2026 (src/lib/cobranzaPlan.js): en disputa, con acuerdo al
     // día, promesa vigente o comprobante por revisar no se le cobra; y nunca más
     // del tope por semana. El 09-12 hubo clientes con 4 correos en un día.
@@ -302,6 +310,8 @@ export async function obtenerDestinatariosRecordatorio({ periodo = null, soloAct
             excluidos.push({ ...d, motivo: 'ya pagó por Flow; falta aprobarlo en «Pagos por aprobar»' });
         } else if (transferidos.has(d.cobroId)) {
             excluidos.push({ ...d, motivo: 'ya transfirió; falta aprobarlo en «Pagos por aprobar»' });
+        } else if (porTarjeta.has(d.cobroId)) {
+            excluidos.push({ ...d, motivo: porTarjeta.get(d.cobroId) });
         } else if (!correo) {
             excluidos.push({ ...d, motivo: 'no tiene correo válido registrado' });
         } else if (frena({ id: d.cobroId, empresaId: d.empresaId })) {
@@ -440,6 +450,8 @@ export function construirCorreoRecordatorio(razonSocial, {
     tipo = 'recordatorio',
     // Solo para 'suspension': el día de corte, 'AAAA-MM-DD'. Sin él, hoy.
     fechaSuspension = null,
+    // Lo de la tarjeta inscrita (tarjetaParaCorreo, 23-12-2026). null = el correo de siempre.
+    tarjeta = null,
 } = {}) {
     // SIEMPRE EL MISMO CORREO (08-12-2026): el 1.º, 2.º y 3.º aviso de una
     // factura salen idénticos. Antes subía el tono con cada aviso.
@@ -448,6 +460,13 @@ export function construirCorreoRecordatorio(razonSocial, {
     const nombre = razonSocial || 'cliente';
     const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
     const enlace = enlacePago || ENLACE_FLOW_GENERICO;
+    // La tarjeta guardada se AGREGA bajo el botón de pago de siempre: registrarla no
+    // paga esta factura (23-12-2026). `lineaTarjeta` y un enlace con su nombre.
+    const ofrecer = Boolean(tarjeta && !tarjeta.inscrita && tarjeta.enlace);
+    const lineaTarjeta = ofrecer ? TEXTO_AUTORIZACION
+        : tarjeta?.inscrita && tarjeta.dia ? textoCargoProgramado(tarjeta) : null;
+    const enlaceTarjeta = ofrecer ? { texto: 'Registrar una tarjeta para sus próximos pagos', url: tarjeta.enlace }
+        : tarjeta?.inscrita && tarjeta.miTarjeta ? { texto: 'Ver, cambiar o dar de baja la tarjeta', url: tarjeta.miTarjeta } : null;
 
     // "2026-11" → «noviembre de 2026» (asunto) y «Noviembre 2026» (detalle).
     let mesTexto = '';
@@ -521,6 +540,8 @@ export function construirCorreoRecordatorio(razonSocial, {
         '',
         'Realizar pago en línea:',
         enlace,
+        ...(enlaceTarjeta ? ['', `${enlaceTarjeta.texto}:`, enlaceTarjeta.url] : []),
+        ...(lineaTarjeta ? [lineaTarjeta] : []),
         '',
         ...cierre.flatMap((p) => [p, '']),
         'Saludos cordiales,',
@@ -567,7 +588,7 @@ ${suspension ? `<table role="presentation" cellpadding="0" cellspacing="0" style
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px"><tr><td style="background:${VERDE};border-radius:6px">
 <a href="${e(enlace)}" target="_blank" style="display:inline-block;padding:11px 22px;color:#ffffff;font-weight:bold;text-decoration:none;font-size:14px">Realizar pago en línea</a>
 </td></tr></table>
-${cierre.map((t) => `<p style="${P}">${e(t)}</p>`).join('\n')}
+${enlaceTarjeta || lineaTarjeta ? `<p style="margin:-8px 0 22px;color:#5f6b72;font-size:12px">${enlaceTarjeta ? `<a href="${e(enlaceTarjeta.url)}" target="_blank" style="color:${VERDE};font-size:14px;font-weight:bold">${e(enlaceTarjeta.texto)}</a>` : ''}${enlaceTarjeta && lineaTarjeta ? '<br>' : ''}${lineaTarjeta ? e(lineaTarjeta) : ''}</p>\n` : ''}${cierre.map((t) => `<p style="${P}">${e(t)}</p>`).join('\n')}
 <p style="${P}">Saludos cordiales,</p>
 <p style="margin:0 0 12px"><strong>Equipo Simple Pyme</strong><br><span style="color:#5f6b72">Administración y Finanzas</span></p>
 <img src="cid:firma_mati" style="width: 200px; height: auto;">
@@ -685,6 +706,7 @@ export async function enviarRecordatoriosPago({ periodo = null, fechaLimite = nu
             folio: dest.folio, monto: brutoAvisar, periodo: dest.periodo,
             enlacePago: flowDeEsta?.enlace || null,
             tipo, fechaSuspension: corte,
+            tarjeta: await tarjetaParaCorreo({ cobroId: dest.cobroId }),
         });
         const seguimientoId = crypto.randomUUID();
         const mailOptions = {

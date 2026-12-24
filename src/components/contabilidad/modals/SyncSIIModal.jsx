@@ -11,9 +11,9 @@ const indice = (periodo) => { const [a, m] = periodo.split('-').map(Number); ret
 const periodo = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
 const num = (n) => Number(n || 0).toLocaleString('es-CL');
 const nombre = (p, conAnio = true) => `${MESES[Number(p.slice(5, 7)) - 1].toLowerCase()}${conAnio ? ` ${p.slice(0, 4)}` : ''}`;
-const tramo = (desde, hasta) => (desde === hasta ? nombre(desde)
+export const tramo = (desde, hasta) => (desde === hasta ? nombre(desde)
   : `${nombre(desde, desde.slice(0, 4) !== hasta.slice(0, 4))} a ${nombre(hasta)}`);
-const plural = (n, uno, varios) => `${num(n)} ${n === 1 ? uno : varios}`;
+export const plural = (n, uno, varios) => `${num(n)} ${n === 1 ? uno : varios}`;
 
 const Mes = ({ etiqueta, valor, onChange, hoy }) => {
   const anios = Array.from({ length: 4 }, (_, i) => Number(hoy.slice(0, 4)) - i);
@@ -62,7 +62,10 @@ const Calendario = ({ desde, hasta, meses, leyendo, terminado }) => {
   );
 };
 
-const Elegir = ({ onIniciar, hoy }) => {
+// Los meses que se van a extraer. Lo usan esta ventana (una empresa) y la de
+// todas las empresas (ExtraerTodasModal), que agrega cuáles entran y un tope menor.
+export const Elegir = ({ onIniciar, hoy, maximo = 36, puede = () => true, children = null,
+  demora = (_d, _h, meses) => `Demora cerca de ${plural(meses, 'minuto', 'minutos')}.` }) => {
   const [desde, setDesde] = useState(hoy);
   const [hasta, setHasta] = useState(hoy);
   const anterior = periodo(indice(hoy) - 1);
@@ -72,7 +75,7 @@ const Elegir = ({ onIniciar, hoy }) => {
   ];
   const total = indice(hasta) - indice(desde) + 1;
   const problema = total < 1 ? 'El mes «Hasta» debe ser igual o posterior al mes «Desde».'
-    : total > 36 ? 'El máximo es de 36 meses por vez.'
+    : total > maximo ? `El máximo es de ${maximo} meses por vez.`
       : indice(hasta) > indice(hoy) ? 'Ese período todavía no empieza.' : null;
 
   return (
@@ -93,11 +96,12 @@ const Elegir = ({ onIniciar, hoy }) => {
         <ArrowRight className="mb-3 hidden h-4 w-4 shrink-0 text-slate-400 sm:block" />
         <Mes etiqueta="Hasta" valor={hasta} onChange={setHasta} hoy={hoy} />
       </div>
+      {!problema && children?.(desde, hasta)}
       <div className="flex items-center justify-between gap-4 pt-1">
         <p className={`text-[13px] ${problema ? 'text-red-600' : 'text-slate-500'}`}>
-          {problema || `${plural(total, 'mes', 'meses')}. Demora cerca de ${plural(total, 'minuto', 'minutos')}.`}
+          {problema || `${plural(total, 'mes', 'meses')}. ${demora(desde, hasta, total)}`}
         </p>
-        <Button disabled={Boolean(problema)} onClick={() => onIniciar(desde, hasta)}
+        <Button disabled={Boolean(problema) || !puede(desde, hasta)} onClick={() => onIniciar(desde, hasta)}
           className="h-11 shrink-0 rounded-lg bg-emerald-600 px-6 text-sm font-medium text-white hover:bg-emerald-700">
           Extraer
         </Button>
@@ -141,7 +145,7 @@ const ClaveNueva = ({ falla, sid, empresaId, esAdmin, alGuardar }) => {
     if (!clave.trim() || guardando) return;
     setGuardando(true);
     try {
-      await leerOFallar(guardarClaveSiiApi(sid, empresaId, { clave }));
+      await leerOFallar(guardarClaveSiiApi(sid, empresaId, { clave, origen: 'contabilidad' }));
       toast({ title: 'Clave guardada', description: 'Quedó en la ficha del cliente como «Clave SII · Empresa».' });
       alGuardar();
     } catch (e) {
@@ -245,7 +249,7 @@ const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre, empresaId,
               {enCurso ? 'Extrayendo del SII' : 'Extraer del SII'}
             </DialogTitle>
             <DialogDescription className="mt-1 text-[13px] text-slate-500">
-              {empresaNombre}{rango?.desde ? ` · ${tramo(rango.desde, rango.hasta)}` : ' · compras y ventas'}
+              {empresaNombre}{rango?.desde ? ` · ${tramo(rango.desde, rango.hasta)}` : ' · compras, ventas y honorarios'}
             </DialogDescription>
           </div>
           {enCurso ? <Avance avance={avance} onCerrar={cerrar} />

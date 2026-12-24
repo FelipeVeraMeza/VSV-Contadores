@@ -45,19 +45,29 @@ PRUEBAS YA HECHAS
   conciliacion-servicio y el resto de ov-firma-robot (usan la base real: fuera de horario); nada contra Flow de verdad.
 
 QUÉ HACER
-1. Confirma con Felipe cómo se ven en producción Bancos › Pagos por aprobar y el Historial de facturas, y prueba
-   lo que quedó sin probar. Lo nuevo que hagas vuelve a esperar su «súbelo».
-2. Sigue con el cobro automático, en local y apagado, en este orden:
-   a. Pantalla «Cobro automático» en Bancos (46, 47, 48, 50, 20). El servidor ya responde en
-      /api/conciliacion/tarjetas y /tarjetas/vista-previa, /tarjetas/:empresaId/pausa y /baja,
-      /cobros/:cobroId/enlace-tarjeta y /cobrar-tarjeta. Falta agregarlos a src/services/conciliacionService.js
-      y la pestaña en src/components/Bancos.jsx, con las piezas de src/components/bancos/piezas.jsx.
-   b. No ofrecer la tarjeta si está apagado (70), comprobar el cliente al volver de Flow (71) y guardar la
-      constancia de la autorización (72). Van en crear/retornoTarjeta de cargoTarjeta.js.
-   c. Página pública «Mi tarjeta» (07, 08). Copiar el enlace firmado de src/services/renta/enlacePago.js.
-   d. Correos (01, 37, 38, 39, 40). Con el interruptor apagado tienen que salir idénticos a hoy (92).
-   e. Aviso de doble pago después del cargo (26) y medio «Tarjeta (automático)» (33).
-3. Venta de la renta a externos, para enero. Idea de Felipe: el prospecto entra, se revisa su situación (renta, F29,
+1. Confirma con Felipe cómo se ven en producción Bancos › Pagos por aprobar y el Historial de facturas. El buscador
+   dentro de Emitir y Factura exenta y el botón de Cobranza › Control ya se probaron en navegador (23-12, tarde).
+2. Cobro con tarjeta: REHECHO el 23-12 en la tarde y subido a main APAGADO. Regla nueva de Felipe: el cliente
+   solo guarda la tarjeta; una persona pide el cobro viendo el monto; pasan 1 o 2 días y se puede cancelar; si el
+   monto cambia, no se cobra. Reemplaza el «día 3 automático». No existe «cobrar ahora».
+   - Estado de los 100 requerimientos, con evidencia: docs/cobro-automatico-100-requerimientos.md.
+   - Pruebas: node --test qa/casos/cargo-tarjeta*.test.mjs (147).
+   - Falta, en orden: las claves de sandbox de Flow (las saca Felipe) y correr qa/flow-sandbox-tarjeta.mjs;
+     aplicar la migración 2026-12-23_tarjeta_autorizacion.sql.
+   - Decidido: registrar la tarjeta solo la guarda, no paga nada. Hechos el 45 (marca en Cobranza) y el 90 (aviso si un
+     cobro pedido no salió). El 74 (devolver un cargo) queda para la segunda etapa.
+3. Contabilidad con «Todas las empresas»: HECHO el 23-12, subido a main, sin migración. Panel general, botón único
+   «Extraer del SII», claves y problemas, registro y Excel. Detalle: docs/contabilidad-panel-todas.md.
+   Pruebas: node --test qa/casos/contabilidad-todas.test.mjs (32). Falta la primera extracción real: Felipe dice con qué
+   meses. Falta decidir si entran las empresas fuera de cartera que declaran F29.
+4. Tickets: MEJORADO el 23-12, subido a main, sin migración. Filtros en la dirección web, cambiar varias a la vez y
+   deshacer, historial por tarea, «Para ordenar», tablero con cupo por columna, exportar, descripción que no se pisa y
+   «limpiar completadas» que archiva en vez de borrar. Auditoría y 150 requerimientos: docs/tickets-150-requerimientos.md.
+   Pruebas: node --test qa/casos/tickets-mejoras.test.mjs (30, en base desechable). Las suites antiguas de tareas escriben en
+   la base configurada: no se corrieron con estos cambios.
+   En Octopus quedó una observación en 32 tareas de Felipe y la tarea «COBRANZA · Cobro con tarjeta», con una hija para
+   Matías, una para Víctor y una para Felipe: ahí se leen sus respuestas.
+5. Venta de la renta a externos, para enero. Hay 13 preguntas como comentario en la tarea de Octopus; esperar respuesta. Idea de Felipe: el prospecto entra, se revisa su situación (renta, F29,
    declaraciones juradas), ve su precio, contrata, paga, le llega el correo y llena el cuestionario.
    Ya existe: pago por Flow, factura, correo y cuestionario. Falta: la entrada, la revisión, el precio y el descuento.
    Precios netos: enero $150.000, febrero $225.000, marzo $337.500, abril $506.250. Con contabilidad, 50 % menos.
@@ -66,6 +76,7 @@ QUÉ HACER
    de que lo demos de alta.
 
 PENDIENTES DE OTROS
+- Felipe: la tarea SEGURIDAD en Octopus.
 - Flow: activar Cargo Automático, subir el límite de $250.000, claves de prueba, comisión, plazo para reversar.
 - Matías: texto de autorización y cláusula del contrato.
 

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUpRight, ArrowDownRight, Eye, Plus, Loader2, FileCheck,
   CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Award,
-  DownloadCloud, RefreshCcw, BookCopy, ChevronUp, Send,
+  BookCopy, ChevronUp, Send,
   CheckCircle, AlertCircle, Trash2, Undo2, Save, Bot, Search, X
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -22,6 +22,7 @@ import { fetchWithAuth } from '@/services/apiClient';
 import NuevoMovimientoModal from '@/components/contabilidad/modals/NuevoMovimientoModal';
 import AsientoDocumentoModal from '@/components/contabilidad/modals/AsientoDocumentoModal';
 import SyncSIIModal from '@/components/contabilidad/modals/SyncSIIModal';
+import BotonExtraerSii from '@/components/contabilidad/BotonExtraerSii';
 import CampoFecha from '@/components/ui/CampoFecha';
 import {
   TIPO_DTE_CORTO as TIPO_DTE_MAP, CUENTAS_NOMBRE, CUENTAS, soloImputables,
@@ -1595,10 +1596,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button onClick={abrirSyncModal} disabled={targetId === 'ALL'} className={`${BOTON} ${BOTON_SUAVE}`}>
-            {extraccion.enCurso ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
-            {extraccion.enCurso ? `Extrayendo ${extraccion.avance?.porcentaje || 0}%` : 'Extraer del SII'}
-          </Button>
+          <BotonExtraerSii enCurso={extraccion.enCurso} porcentaje={extraccion.avance?.porcentaje} onClick={abrirSyncModal} disabled={targetId === 'ALL'} />
           <Button onClick={() => setIsNuevoModalOpen(true)} className={`${BOTON} ${BOTON_SUAVE}`}>
             <Plus className="h-4 w-4 mr-2" />
             {activeTab === 'ventas' ? 'Nueva venta' : activeTab === 'compras' ? 'Nueva compra' : 'Nuevo honorario'}
@@ -2097,9 +2095,7 @@ const MovimientosContables = ({ empresaId, onGenerarBorrador, mes: mesProp, anio
             ) : (
               <p className="text-slate-500 text-sm mt-1">No hay {activeTab} para este período.</p>
             )}
-            <Button onClick={abrirSyncModal} disabled={targetId === 'ALL'} className={`${BOTON} ${BOTON_SUAVE} mt-4`}>
-              <DownloadCloud className="h-4 w-4 mr-2" /> Extraer del SII
-            </Button>
+            <BotonExtraerSii enCurso={extraccion.enCurso} porcentaje={extraccion.avance?.porcentaje} onClick={abrirSyncModal} disabled={targetId === 'ALL'} className="mt-4" />
           </div>
         ) : (
           <>

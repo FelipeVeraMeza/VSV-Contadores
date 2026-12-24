@@ -536,7 +536,7 @@ export async function enlaceDeDeuda({ organizacionId, empresaId, cobroIds = null
 // uno, sirve el de un contacto activo (31-10-2026): sin esto, una empresa sin
 // correo corporativo quedaba sin enlace aunque se le hubiera mandado la factura
 // a su contador.
-async function correoDeContacto(empresaId) {
+export async function correoDeContacto(empresaId) {
   if (!empresaId) return null
   const { rows } = await pool.query(
     `SELECT lower(trim(email)) AS email FROM empresa_contacto
@@ -798,7 +798,7 @@ async function bloquearPago(c, { organizacionId, origen, id }) {
       [id, organizacionId || null])
     if (!p) throw new ErrorPago('No existe ese pago.', 404)
     if (p.estado !== 'pagado') throw new ErrorPago('Ese pago no está pagado en Flow.')
-    return { monto: Number(p.monto), fecha: p.dia_pago, medio: MEDIO_FLOW, pagador: p.pagador, fila: p }
+    return { monto: Number(p.monto), fecha: p.dia_pago, medio: p.origen === 'tarjeta' ? 'tarjeta' : MEDIO_FLOW, pagador: p.pagador, fila: p }
   }
   if (origen === 'banco') {
     const propia = await empresaPropia(organizacionId, c)

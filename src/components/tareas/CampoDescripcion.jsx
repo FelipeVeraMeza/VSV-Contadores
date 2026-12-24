@@ -32,7 +32,8 @@ const MINIMO_PX = 56;
 
 /**
  * @param {string} valor            el texto actual
- * @param {(v: string) => void} onGuardar  se llama al salir del campo, si cambió
+ * @param {(v: string, base: string) => void} onGuardar  se llama al salir del campo, si cambió;
+ *                                  `base` es el texto que había al empezar a escribir
  * @param {React.ReactNode} vista   cómo se ve el texto con sus imágenes dibujadas
  * @param {boolean} hayImagenes     si el texto trae marcas de imagen
  */
@@ -62,11 +63,20 @@ const CampoDescripcion = ({
 
     // Al entrar en modo edición, y cada vez que cambia el texto desde fuera
     // (abrir otra tarea, por ejemplo).
-    useEffect(() => { if (editando) ajustar(); }, [editando, valor, ajustar]);
+    useEffect(() => {
+        // El campo no es controlado: si otra persona cambió el texto y nadie está
+        // escribiendo acá, hay que mostrarlo. Si no, al pasar por el campo se
+        // guardaba de nuevo la versión vieja encima de la suya.
+        const el = ref.current;
+        if (el && document.activeElement !== el) el.value = valor || '';
+        if (editando) ajustar();
+    }, [editando, valor, ajustar]);
 
     const salir = (e) => {
         const v = e.target.value.trim();
-        if (v !== (valor || '')) onGuardar(v);
+        const base = e.target.dataset.base ?? (valor || '');
+        delete e.target.dataset.base;
+        if (v !== base.trim()) onGuardar(v, base);
         // Solo se vuelve a la vista dibujada si hay algo que dibujar distinto.
         if (hayImagenes) setEditando(false);
     };
@@ -93,6 +103,7 @@ const CampoDescripcion = ({
             key={idCampo}
             data-imagen-inline="descripcion"
             defaultValue={valor}
+            onFocus={(e) => { e.target.dataset.base = valor || ''; }}
             onInput={ajustar}
             onBlur={salir}
             placeholder={placeholder}

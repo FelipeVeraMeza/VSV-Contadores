@@ -21,7 +21,7 @@ import {
   // Gestión de cobranza (27-10-2026).
   getResumenGestionApi, getSugerenciasPagoApi, registrarGestionApi,
 } from '@/services/cobrosService';
-import { pagarCobroApi } from '@/services/conciliacionService';
+import { pagarCobroApi, marcasTarjetasApi } from '@/services/conciliacionService';
 import {
   diasDeAtraso, TRAMOS, tramoDe, resumenTramos, agruparPorEmpresa, motivoSuspension,
   estadoPromesa,
@@ -583,6 +583,7 @@ const CobrosMensuales = () => {
   // dashboard lleva a la lista ya filtrada en lo que muestra.
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const irATarjetas = () => { try { localStorage.setItem('bancos.pestana', 'tarjetas'); } catch { /* nada */ } navigate('/bancos'); };
   const FILTROS_VALIDOS = ['TODOS', 'POR_EMITIR', 'PENDIENTE_PAGO', 'EN_PLAZO', 'VENCIDOS', 'PENDIENTE_RECIBO', 'PAGADA', 'ANULADA', 'EN_CERO', 'CORREO', 'SIN_COBRO', 'SIN_FACTURA'];
   const filtroUrl = searchParams.get('filtro');
   const [filtro, setFiltro] = useState(FILTROS_VALIDOS.includes(filtroUrl) ? filtroUrl : 'TODOS');
@@ -633,6 +634,7 @@ const CobrosMensuales = () => {
   // GESTIÓN DE COBRANZA · 27-10-2026
   const [gestion, setGestion] = useState({});         // por empresa: último contacto, promesa, saldo a favor, teléfono, responsable
   const [sugerencias, setSugerencias] = useState({}); // por cobro: pagos por aprobar que calzan
+  const [tarjetas, setTarjetas] = useState({});       // por cobro: si el cliente tiene su tarjeta guardada (lib/cargoTarjeta)
   const [fichaDe, setFichaDe] = useState(null);       // empresaId con la ficha de cobranza abierta
   const [marcados, setMarcados] = useState(leerMarcados); // ids marcados en la tabla (acciones masivas)
   useEffect(() => {
@@ -763,6 +765,8 @@ const CobrosMensuales = () => {
         .then(d => { if (d?.success) setGestion(d.porEmpresa || {}); }).catch(() => {});
       getSugerenciasPagoApi(user.sessionId).then(r => r.json())
         .then(d => { if (d?.success) setSugerencias(d.porCobro || {}); }).catch(() => {});
+      marcasTarjetasApi(user.sessionId).then(r => r.json())
+        .then(d => { if (d?.success) setTarjetas(d.porCobro || {}); }).catch(() => {});
       getWhatsappCobranza(user.sessionId).then(d => setWhatsapps(d.porEmpresa || {})).catch(() => {});
     } catch {
       if (vigente()) toast({ variant: 'destructive', title: 'Error', description: 'No se pudieron cargar los cobros.' });
@@ -2169,6 +2173,15 @@ const CobrosMensuales = () => {
                               className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 px-1.5 py-0.5 rounded shrink-0"
                               title={`Hay un pago ${sug.origen === 'flow' ? 'de Flow' : 'en la cartola'} por ${clp(sug.monto)} del ${sug.fecha}${sug.detalle ? ` (${sug.detalle})` : ''} que calza con esta factura. Clic para ligarlo.`}>
                               pago que calza
+                            </button>
+                          )}
+                          {/* La tarjeta guardada (23-12-2026). Con el cobro ya pedido se ve el
+                              día: a ese cliente no hay que llamarlo a cobrar. */}
+                          {tarjetas[c.id] && ['POR_EMITIR', 'PENDIENTE_PAGO'].includes(c.estado) && (
+                            <button type="button" onClick={irATarjetas} title={`${tarjetas[c.id].texto} Clic para ver los cobros con tarjeta.`}
+                              className={`text-xs px-1.5 py-0.5 rounded shrink-0 border whitespace-nowrap tabular-nums ${tarjetas[c.id].cobro
+                                ? 'text-sky-700 bg-sky-50 border-sky-200 hover:bg-sky-100' : 'text-slate-600 bg-white border-[#efe8dd] hover:bg-slate-50'}`}>
+                              {tarjetas[c.id].tarjeta}{tarjetas[c.id].cobro && ` · se cobra el ${tarjetas[c.id].cobro.slice(8, 10)}-${tarjetas[c.id].cobro.slice(5, 7)}`}
                             </button>
                           )}
                           {g.saldoFavor > 0 && (

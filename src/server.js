@@ -36,6 +36,7 @@ import reunionesRoutes from './routes/reuniones.routes.js';
 import dteRoutes from "./routes/dte.routes.js";
 import accountingRoutes from './routes/accounting.routes.js';
 import reporteriaRoutes from './routes/reporteria.routes.js';
+import contabilidadPanelRoutes from './routes/contabilidadPanel.routes.js';
 import gastosMenoresRoutes from './routes/gastosMenores.routes.js';
 import rrhhRoutes from './routes/rrhh.routes.js';
 import rentaRoutes from './routes/renta.routes.js';
@@ -179,6 +180,8 @@ app.use('/api/reuniones', apiLimiter, requireSession, reunionesRoutes);
 // router no vuelve a consultar la base.
 // ============================================================================
 app.use('/api/accounting', apiLimiter, requireSession, requireModulo('contabilidad'), accountingRoutes);
+// «Todas las empresas» en Contabilidad: panel, extracción del SII y registro (23-12-2026).
+app.use('/api/contabilidad', apiLimiter, requireSession, requireModulo('contabilidad'), contabilidadPanelRoutes);
 // REPORTERÍA · 28-10-2026. Dashboard y libros auxiliares de Contabilidad: mismo candado de módulo.
 app.use('/api/reporteria', apiLimiter, requireSession, requireModulo('contabilidad'), reporteriaRoutes);
 // Gastos menores que sube el cliente: el contador los autoriza y se contabilizan (10-11-2026).
@@ -483,7 +486,7 @@ if (!SOLO_API) {
     // 38 de los 40 de la bandeja (19-10-2026) venian del boton de la web, que no
     // avisa. Ahora se traen solos cada dia a las 07:00. No aprueba nada.
     iniciarSincronizacionFlow();
-    // Cargo a las tarjetas inscritas el día 3, solo a los impagos (09-12-2026).
+    // Cobros con tarjeta que una persona pidió 1 o 2 días antes (09-12-2026, regla del 23-12).
     // Apagado salvo FLOW_CARGO_AUTOMATICO=1; ver utils/cargoTarjetaAutomatico.js.
     iniciarCargoTarjeta();
     // Renta: si en una semana no envía el formulario, se le insiste por correo

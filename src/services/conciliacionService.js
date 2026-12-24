@@ -60,6 +60,23 @@ export const automaticosApi = (sessionId, dias = 30) =>
 export const aplicarAutomaticosApi = (sessionId) =>
   fetchWithAuth('/conciliacion/automaticos/aplicar', sessionId, { method: 'POST' });
 
+// Cobro con la tarjeta guardada · 23-12-2026 (services/flow/cargoTarjeta.js).
+export const tarjetasApi = (sessionId) => fetchWithAuth('/conciliacion/tarjetas', sessionId);
+export const vistaPreviaTarjetasApi = (sessionId) => fetchWithAuth('/conciliacion/tarjetas/vista-previa', sessionId);
+// Por cobro: { tarjeta, cobro, texto }. Vacío con el cobro con tarjeta apagado.
+export const marcasTarjetasApi = (sessionId) => fetchWithAuth('/conciliacion/tarjetas/marcas', sessionId);
+export const enlaceTarjetaApi = (sessionId, empresaId) =>
+  fetchWithAuth(`/conciliacion/tarjetas/${empresaId}/enlace`, sessionId, { method: 'POST' });
+/** datos: { cobros: [{ cobroId, monto, revisado }], espera: 1 | 2, avisar } */
+export const pedirCobrosTarjetaApi = (sessionId, datos) =>
+  fetchWithAuth('/conciliacion/tarjetas/pedir', sessionId, { method: 'POST', body: datos });
+export const cancelarCobroTarjetaApi = (sessionId, solicitudId) =>
+  fetchWithAuth(`/conciliacion/tarjetas/pedidos/${solicitudId}/cancelar`, sessionId, { method: 'POST' });
+export const pausarTarjetaApi = (sessionId, empresaId, datos) =>
+  fetchWithAuth(`/conciliacion/tarjetas/${empresaId}/pausa`, sessionId, { method: 'POST', body: datos });
+export const bajaTarjetaApi = (sessionId, empresaId) =>
+  fetchWithAuth(`/conciliacion/tarjetas/${empresaId}/baja`, sessionId, { method: 'POST' });
+
 // Lo que no cuadra entre facturas, Flow y banco.
 export const saludConciliacionApi = (sessionId) =>
   fetchWithAuth('/conciliacion/salud', sessionId);

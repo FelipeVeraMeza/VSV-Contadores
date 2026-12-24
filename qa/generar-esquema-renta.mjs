@@ -18,7 +18,12 @@ import pg from 'pg';
 
 // `node qa/generar-esquema-renta.mjs bancos` copia las de Tesorería (05-12-2026).
 const BANCOS = process.argv[2] === 'bancos';
-const TABLAS = BANCOS ? [
+// `node qa/generar-esquema-renta.mjs tickets` copia las del módulo de Tickets (23-12-2026).
+const TICKETS = process.argv[2] === 'tickets';
+const TABLAS = TICKETS ? [
+  'organizacion', 'usuario', 'audita', 'plan', 'empresa', 'persona', 'proyecto', 'proyecto_integrante', 'tarea', 'tarea_colaborador',
+  'tarea_comentario', 'tarea_adjunto', 'tarea_vinculo', 'notificacion', 'bitacora_sistema',
+] : BANCOS ? [
   'organizacion', 'usuario', 'audita', 'plan', 'empresa', 'empresa_contacto', 'persona', 'persona_empresa', 'persona_correo',
   'cuenta_bancaria', 'movimientos_bancarios', 'pago_flow', 'cobro_mensual', 'cobro_abono', 'conciliacion_pago', 'saldo_favor', 'renta_formulario',
   'comprobantes', 'comprobantes_detalle', 'movimientos_caja', 'documentos_emitidos', 'documentos_emitidos_empresa',
@@ -29,7 +34,7 @@ const TABLAS = BANCOS ? [
   'empresa_ficha_tributaria', 'pago_flow', 'cobro_mensual', 'tarea', 'bitacora_sistema', 'proceso_en_curso',
   'renta_formulario', 'renta_evento',
 ];
-const SALIDA = fileURLToPath(new URL(`./fixtures/esquema-${BANCOS ? 'bancos' : 'renta'}.sql`, import.meta.url));
+const SALIDA = fileURLToPath(new URL(`./fixtures/esquema-${TICKETS ? 'tickets' : BANCOS ? 'bancos' : 'renta'}.sql`, import.meta.url));
 
 const c = new pg.Client({
   user: process.env.DBS_USER, password: process.env.DBS_PASSWORD, host: process.env.DBS_HOST,

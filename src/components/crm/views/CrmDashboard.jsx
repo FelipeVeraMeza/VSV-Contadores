@@ -7,6 +7,7 @@ import {
     Printer, Sliders, CheckCircle2, Ticket, Activity, Check, Search,
     Clock, AlertTriangle
 } from 'lucide-react';
+import { estaAtrasada } from '@/lib/tareas';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { toast } from '@/components/ui/use-toast';
 import { avisarFinalizada } from '@/components/tareas/deshacer';
@@ -200,7 +201,7 @@ const NuevaTareaModal = ({ onClose, onCreated, initialTipo = 'tarea' }) => {
 // «media» es el valor por defecto y no aporta nada repetirlo en cada fila.
 const TareaRow = ({ t, onComplete, onDelete }) => {
     const vence = t.venceAt ? new Date(t.venceAt) : null;
-    const vencida = vence && vence < new Date();
+    const vencida = estaAtrasada(t);
     return (
         <div className="flex items-center gap-3 py-2.5 border-b border-[#f4efe6] last:border-0 group">
             <button onClick={() => onComplete(t)} title="Cerrar la tarea (se puede deshacer)"
@@ -358,18 +359,17 @@ const CrmDashboard = ({ onCrear }) => {
     // toca las propias y sin subtareas, y el texto lo explica antes de apretar.
     const limpiarCompletadas = async () => {
         if (!window.confirm(
-            'Se van a borrar tus tareas completadas: las que creaste o tienes asignadas, ' +
-            'junto con sus comentarios y adjuntos.\n\n' +
-            'No se tocan las tareas de otras personas, ni las archivadas, ni las que tienen ' +
-            'subtareas colgando.\n\nEsto no se puede deshacer. ¿Continuar?')) return;
+            'Se van a archivar tus tareas completadas: las que creaste o tienes asignadas.\n\n' +
+            'No se tocan las de otras personas ni las que tienen subtareas.\n\n' +
+            'No se borra nada: quedan en Tickets › Archivadas. ¿Continuar?')) return;
         try {
             const r = await limpiarTareasCompletadasApi(getSessionId(), esAdmin && scope === 'equipo' ? '' : 'mias');
             const d = await r.json(); if (!d.success) throw new Error(d.message);
             cargarCompletadas();
             toast({
-                title: `${d.eliminadas} tarea(s) eliminada(s)`,
+                title: d.archivadas === 1 ? '1 tarea archivada' : `${d.archivadas} tareas archivadas`,
                 description: d.conSubtareas
-                    ? `Quedaron ${d.conSubtareas} sin borrar por tener subtareas.`
+                    ? `Quedaron ${d.conSubtareas} sin archivar por tener subtareas.`
                     : undefined,
             });
         } catch (e) { toast({ variant: 'destructive', title: 'Error', description: e.message }); cargarCompletadas(); }
@@ -403,8 +403,8 @@ const CrmDashboard = ({ onCrear }) => {
     // Se separa en una pasada: `vencidas.includes()` recorría el arreglo entero
     // por cada tarea, y con cientos de filas eso se nota al escribir.
     const [vencidas, proximas] = useMemo(() => {
-        const ahora = Date.now(), v = [], p = [];
-        pendientes.forEach(t => ((t.venceAt && new Date(t.venceAt).getTime() < ahora) ? v : p).push(t));
+        const v = [], p = [];
+        pendientes.forEach(t => (estaAtrasada(t) ? v : p).push(t));
         return [v, p];
     }, [pendientes]);
 
@@ -675,7 +675,7 @@ const CrmDashboard = ({ onCrear }) => {
                                         </button>
                                     </div>
                                     {tab === 'completadas' && completadas.length > 0 && (
-                                        <button onClick={limpiarCompletadas} className="text-xs text-slate-500 hover:text-red-700 flex items-center gap-1 shrink-0"><Trash2 size={12} /> Borrar las mías</button>
+                                        <button onClick={limpiarCompletadas} className="text-xs text-slate-500 hover:text-slate-800 shrink-0">Archivar las mías</button>
                                     )}
                                 </div>
                                 {tab === 'pendientes' ? (

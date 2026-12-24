@@ -2142,7 +2142,7 @@ export const guardarClaveSiiF29 = async (req, res) => {
         // La bitácora dice QUIÉN cambió qué y de qué empresa; nunca el valor.
         await registrar(req, {
             modulo: 'iva', accion: 'cambiar_clave_sii', entidad: 'empresa', entidadId: empresaId,
-            descripcion: `Cambió ${que} de ${e?.razon_social || 'la empresa'} desde el F29`,
+            descripcion: `Cambió ${que} de ${e?.razon_social || 'la empresa'} desde ${req.body?.origen === 'contabilidad' ? 'Contabilidad' : 'el F29'}`,
         });
         return res.json({ success: true, message: `Guardado: ${que}.` });
     } catch (error) {

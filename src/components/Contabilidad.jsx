@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
-import { Hammer, Building2 } from 'lucide-react';
+import { Hammer, Building2, Layers } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 
 import MovimientosContables from '@/components/contabilidad/MovimientosContables';
@@ -12,6 +12,7 @@ import ReportesHub from '@/components/contabilidad/ReportesHub';
 import GestionCaja from '@/components/contabilidad/GestionCaja';
 import GastosMenoresContador from '@/components/contabilidad/GastosMenoresContador';
 import DashboardContabilidad from '@/components/contabilidad/DashboardContabilidad';
+import PanelTodasLasEmpresas from '@/components/contabilidad/PanelTodasLasEmpresas';
 import CampoFecha from '@/components/ui/CampoFecha';
 import { hoyChile } from '@/lib/hoyChile';
 
@@ -29,6 +30,38 @@ const hoy = () => hoyChile();
 // cambiar de empresa— y un objeto compartido entre los dos se mutaría en uno y
 // aparecería cambiado en el otro.
 const rangoPorDefecto = () => ({ desde: '2025-01-01', hasta: hoy() });
+const rangoDelMes = (p) => {
+  const [a, m] = p.split('-').map(Number);
+  return { desde: `${p}-01`, hasta: `${p}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}` };
+};
+
+// Cambia la empresa de arriba con el mismo selector de siempre (avisa y queda
+// guardada). Devuelve false si el selector no la tiene: entonces abre su lista.
+const cambiarEmpresa = (detail) => !window.dispatchEvent(new CustomEvent('octopus:elegir-empresa', { detail, cancelable: true }));
+
+const PideEmpresa = ({ onVerTodas }) => (
+  <div className="flex flex-col items-center justify-center min-h-[60dvh] text-center px-6">
+    <div className="bg-amber-500/10 p-5 rounded-full mb-5 border border-amber-500/20">
+      <Building2 className="h-10 w-10 text-amber-600" />
+    </div>
+    <h2 className="text-xl font-semibold text-slate-900 tracking-tight">Elige una empresa</h2>
+    <p className="text-slate-500 text-sm mt-3 max-w-md leading-relaxed">
+      Esta sección trabaja sobre <b>una</b> empresa a la vez: cada asiento tiene que quedar en su libro.
+    </p>
+    <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+      <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('octopus:elegir-empresa'))}
+        className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2">
+        <Building2 size={16} /> Elegir empresa
+      </button>
+      {onVerTodas && (
+        <button type="button" onClick={onVerTodas}
+          className="h-11 px-5 rounded-xl border border-[#e6dccb] bg-white hover:bg-slate-50 text-slate-800 text-sm font-medium inline-flex items-center gap-2">
+          <Layers size={16} className="text-slate-400" /> Ver el panel de todas
+        </button>
+      )}
+    </div>
+  </div>
+);
 
 const EnConstruccion = ({ titulo }) => (
   <div className="h-[55dvh] flex flex-col items-center justify-center text-center">
@@ -84,7 +117,7 @@ const SelectorRango = ({ rango, setRango }) => {
 };
 
 const Contabilidad = () => {
-  const { selectedCompany } = useAuth();
+  const { selectedCompany, user } = useAuth();
   const empresaId = selectedCompany?.id;
   const [searchParams, setSearchParams] = useSearchParams();
   // Sin `?sub=` se abre la portada (10-12-2026): lo primero es ver qué falta.
@@ -126,11 +159,21 @@ const Contabilidad = () => {
   //
   // Depende SOLO de empresaId: si dependiera de más cosas, se dispararía en
   // cada render y borraría el rango que el usuario acaba de elegir.
+  //
+  // Única excepción (23-12-2026): abrir una empresa DESDE el panel de todas. Ahí
+  // la persona viene mirando ese período y las cifras de esa fila son de él.
+  const conservarRango = useRef(false);
   useEffect(() => {
-    setRango(rangoPorDefecto());
+    if (!conservarRango.current) setRango(rangoPorDefecto());
+    conservarRango.current = false;
   }, [empresaId]);
+  const irAEmpresa = (detail) => {
+    conservarRango.current = true;
+    if (!cambiarEmpresa(detail)) conservarRango.current = false;
+  };
 
-  // CONTABILIDAD EXIGE UNA EMPRESA. Sin excepciones, tampoco para el Administrador.
+  // PARA CONTABILIZAR HAY QUE ELEGIR UNA EMPRESA. Sin excepciones, tampoco para
+  // el Administrador.
   //
   // Antes el consolidado «Todas las empresas» estaba permitido para los
   // administradores, y era una trampa: se abría el módulo, el selector quedaba
@@ -139,26 +182,25 @@ const Contabilidad = () => {
   // mes de un cliente creyendo que era el de otro. El 25-08-2026 había 29
   // asientos así.
   //
-  // Ver la suma de todas las empresas es una pregunta legítima, pero es una
-  // pregunta de REPORTES, no de un módulo donde cada botón escribe asientos.
+  // Desde el 23-12-2026 (pedido de Felipe) el DASHBOARD con «Todas las empresas»
+  // muestra el panel general: solo lee, no escribe ningún asiento. Las demás
+  // secciones siguen pidiendo una empresa.
   if (!empresaId) {
+    const esCliente = user?.rol === 'Cliente';
+    if (sub !== 'dashboard' || esCliente) {
+      return <PideEmpresa onVerTodas={esCliente ? null : () => setSearchParams({ sub: 'dashboard' })} />;
+    }
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60dvh] text-center px-6">
-        <div className="bg-amber-500/10 p-5 rounded-full mb-5 border border-amber-500/20">
-          <Building2 className="h-10 w-10 text-amber-600" />
+      <div className="space-y-6 animate-in fade-in duration-500">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">Todas las empresas</h1>
+            <p className="text-slate-500 text-sm">Contabilidad · panel general</p>
+          </div>
+          <SelectorRango rango={rango} setRango={setRango} />
         </div>
-        <h2 className="text-xl font-semibold text-slate-900 tracking-tight">Elige una empresa</h2>
-        <p className="text-slate-500 text-sm mt-3 max-w-md leading-relaxed">
-          Contabilidad trabaja sobre <b>una</b> empresa a la vez.
-        </p>
-        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('octopus:elegir-empresa'))}
-          className="mt-4 h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center gap-2">
-          <Building2 size={16} /> Elegir empresa
-        </button>
-        <p className="text-slate-400 text-xs mt-4 max-w-md leading-relaxed">
-          No se puede contabilizar con «Todas las empresas»: el asiento quedaría sin dueño y
-          después no hay forma de saber a qué libro pertenecía.
-        </p>
+        <PanelTodasLasEmpresas rango={rango} onRango={(p) => setRango(rangoDelMes(p))}
+          onAbrirEmpresa={(f) => irAEmpresa({ empresaId: f.empresaId })} sinPermiso={<PideEmpresa />} />
       </div>
     );
   }
@@ -196,12 +238,15 @@ const Contabilidad = () => {
           <h1 className="text-[20px] md:text-[22px] font-semibold tracking-[-0.01em] text-slate-900">
             {sub === 'dashboard' && nombreEmpresa ? nombreEmpresa : (TITULOS[sub] || 'Contabilidad')}
           </h1>
-          {/* De qué empresa es lo que estás viendo. Acá ya no hay caso «todas»:
-              sin empresa la pantalla ni siquiera llega a este punto. */}
+          {/* De qué empresa es lo que estás viendo. Sin empresa la pantalla no
+              llega a este punto: «Todas» tiene su propio panel, más arriba. */}
           <p className="text-slate-500 text-sm">
             {sub === 'dashboard'
               ? `Contabilidad${selectedCompany?.esPrincipal ? ' · empresa principal (libros propios de la firma)' : ''}`
               : nombreEmpresa}
+            {sub === 'dashboard' && user?.rol !== 'Cliente' && (
+              <button type="button" onClick={() => irAEmpresa({ todas: true })} className="ml-2 text-emerald-700 hover:underline">Ver todas las empresas</button>
+            )}
           </p>
         </div>
         {usaRango && <SelectorRango rango={rango} setRango={setRango} />}

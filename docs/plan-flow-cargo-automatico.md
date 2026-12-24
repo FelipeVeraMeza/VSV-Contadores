@@ -1,5 +1,7 @@
 # Plan · Cobro automático con tarjeta inscrita (Flow «Cargo Automático»)
 
+> **La decisión D3 (cobrar solo el día 3) ya no vale.** Desde el 23-12-2026 nunca se carga una tarjeta sin que una persona lo pida, y pasan 1 o 2 días para poder cancelarlo. Registrar la tarjeta solo la guarda. La regla vigente está en [cobro-automatico-100-requerimientos.md](cobro-automatico-100-requerimientos.md).
+
 09-12-2026 · **El motor ya está hecho y apagado.** Estado al día y lista de 100 requerimientos: [cobro-automatico-100-requerimientos.md](cobro-automatico-100-requerimientos.md) (23-12-2026). Este documento conserva las decisiones D1–D7 y la matriz de pruebas.
 
 ## Objetivo

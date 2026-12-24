@@ -3,7 +3,10 @@
 **Última revisión:** 5 de septiembre de 2026
 **Estado:** en construcción por fases (ver el final del documento)
 
-> **Lo último (26-ago-2026):** el caso «Tareas Victor» — 225 tareas importadas
+> **Desde el 23-12-2026** lo vigente está en [tickets-150-requerimientos.md](tickets-150-requerimientos.md): historial
+> por tarea, cambios en grupo, filtros nuevos y lo que falta. Donde este documento diga otra cosa, manda aquel.
+>
+> **Antes (26-ago-2026):** el caso «Tareas Victor» — 225 tareas importadas
 > que su dueño no veía. De ahí salió el **tercer camino de visibilidad** (si ves
 > la madre, ves sus subtareas), la herencia del responsable y el traspaso en
 > cascada. Está en la **sección 13**, al final.

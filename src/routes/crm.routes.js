@@ -18,6 +18,7 @@ import {
 import { requireSession, requireModulo } from '../middleware/auth.js';
 import { uuidValido } from '../middleware/uuid.middleware.js';
 import { exigirPermisoTarea } from '../utils/permisosTarea.js';
+import { tareasEnLote } from '../controllers/tareasLote.controllers.js';
 import { validarUuidParams } from '../middleware/uuid.middleware.js';
 
 const router = Router();
@@ -82,6 +83,7 @@ router.delete('/adjuntos/:adjuntoId', requireSession, uuidValido('adjuntoId'), e
 router.get('/tareas', requireSession, listarTareas);
 router.post('/tareas', requireSession, crearTarea);
 // Rutas específicas antes de la genérica /:id para que no las capture como id.
+router.post('/tareas/lote', requireSession, tareasEnLote);
 router.delete('/tareas/completadas', requireSession, eliminarTareasCompletadas);
 // RF-14 · Permisos por tarea. Arrancan en MODO PERMISIVO: registran en la
 // bitacora lo que habrian bloqueado y dejan pasar. Se activan de verdad con

@@ -22,6 +22,8 @@ const RegisterPage = lazy(() => import('../components/autenticacion/RegisterPage
 const BajaCorreo = lazy(() => import('../components/publico/BajaCorreo.jsx'));
 const PagoResultado = lazy(() => import('../components/publico/PagoResultado.jsx'));
 const PagarRenta = lazy(() => import('../components/publico/PagarRenta.jsx'));
+const AbrirTarjeta = lazy(() => import('../components/publico/AbrirTarjeta.jsx'));
+const MiTarjeta = lazy(() => import('../components/publico/MiTarjeta.jsx'));
 const FormularioRenta = lazy(() => import('../components/publico/FormularioRenta.jsx'));
 const FormularioContrato = lazy(() => import('../components/publico/FormularioContrato.jsx'));
 const AgendarReunion = lazy(() => import('../components/publico/AgendarReunion.jsx'));
@@ -96,7 +98,7 @@ function App() {
       {/* La de afuera cubre el login, las públicas y el propio MainPage; cada
           sección tiene además la suya dentro de MainPage, con el menú a salvo. */}
       <ErrorDePantalla>
-      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || (['/formulario-renta', '/formulario-contrato', '/agendar', '/pago', '/baja'].includes(rutaSinBase(window.location.pathname)) || /^\/(reunion|pagar)\//.test(rutaSinBase(window.location.pathname))) || landingEnLaRaiz() || user?.rol === 'Cliente' ? (
+      <Suspense fallback={esRutaPublicaOv(rutaSinBase(window.location.pathname)) || (['/formulario-renta', '/formulario-contrato', '/agendar', '/pago', '/baja'].includes(rutaSinBase(window.location.pathname)) || /^\/(reunion|pagar|tarjeta|mi-tarjeta)\//.test(rutaSinBase(window.location.pathname))) || landingEnLaRaiz() || user?.rol === 'Cliente' ? (
         // Quien llega desde un anuncio no ve la pantalla negra del CRM.
         <div className="alto-pantalla w-full flex items-center justify-center bg-[#f6f7f5]">
           <Loader2 className="h-8 w-8 text-[#1fa34a] animate-spin" />
@@ -138,6 +140,10 @@ function App() {
           {/* El link de pago de la Operación Renta (21-12-2026): revisa Flow y,
               si Flow anuló el link, crea otro. Pública como /pago. */}
           <Route path="/pagar/:token" element={<PagarRenta />} />
+          {/* La tarjeta del cobro automático (23-12-2026): registrarla desde el correo
+              de la factura, y verla, cambiarla o darla de baja. Públicas como /pago. */}
+          <Route path="/tarjeta/:token" element={<AbrirTarjeta />} />
+          <Route path="/mi-tarjeta/:token" element={<MiTarjeta />} />
 
           {/* Operación Renta (04-12-2026): el cliente entra con el RUT de su empresa. */}
           <Route path="/formulario-renta" element={<FormularioRenta />} />

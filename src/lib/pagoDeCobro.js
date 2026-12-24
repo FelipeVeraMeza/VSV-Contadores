@@ -186,9 +186,12 @@ export function coincideBusqueda(c = {}, texto = '') {
  * Lo que dice la fila cuando el cobro está pagado: «Flow · orden SP12…»,
  * «Transferencia · registró Matías». Vacío si no se sabe.
  */
+// 23-12-2026: un cargo a la tarjeta inscrita (orden TJ-…, services/flow/cargoTarjeta.js)
+// se lee «Tarjeta (automático)», para no confundirlo con una tarjeta pasada a mano.
+export const esCargoATarjeta = (orden) => /^TJ-/.test(String(orden || ''));
 export function comoSePago(c = {}) {
   const partes = [];
-  if (c.medioPago) partes.push(NOMBRE_MEDIO[c.medioPago] || c.medioPago);
+  if (c.medioPago) partes.push(c.medioPago === 'tarjeta' && esCargoATarjeta(c.flowOrden) ? 'Tarjeta (automático)' : NOMBRE_MEDIO[c.medioPago] || c.medioPago);
   if (c.flowOrden) partes.push(`orden ${c.flowOrden}`);
   if (c.pagoRegistradoPor) partes.push(`registró ${c.pagoRegistradoPor}`);
   return partes.join(' · ');

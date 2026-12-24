@@ -2,7 +2,7 @@ import { Router } from 'express';
 import {
     verBandeja, sincronizar, aprobar, aprobarContratos, aprobarEnBloque, vincularYaPagada, deshacer, descartar,
     marcarDeposito, archivarAnteriores, enlaceDeCobro, candidatosDeCobro, pagarCobro, abonosParaEmitir,
-    verTarjetas, vistaPreviaTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, cobrarConTarjeta,
+    verTarjetas, vistaPreviaTarjetas, marcasTarjetas, enlaceTarjeta, pausarTarjeta, bajaTarjeta, pedirCobrosTarjeta, cancelarCobroTarjeta,
     verAutomaticos, aplicarAutomaticos, verSalud,
 } from '../controllers/flow.controllers.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -34,13 +34,16 @@ router.post('/cobros/:cobroId/pagar', pagarCobro);
 // «El cliente ya pagó» al emitir: el abono de la cartola con que pagó (11-12-2026).
 router.get('/abonos-para-emitir', abonosParaEmitir);
 
-// Tarjeta inscrita y cargo automático (09-12-2026, services/flow/cargoTarjeta.js).
-// Ver y armar el enlace: el equipo de cobranza. Cobrar a mano, pausar y dar de
-// baja una tarjeta: solo administradores (RQ-52).
+// Tarjeta guardada y sus cobros (09-12-2026, services/flow/cargoTarjeta.js).
+// Ver, armar el enlace y cancelar un cobro pedido: el equipo de cobranza. Pedir un
+// cobro, pausar y dar de baja una tarjeta: solo administradores (RQ-52). No hay
+// «cobrar ahora»: entre el pedido y el cargo pasan 1 o 2 días (23-12-2026).
 router.get('/tarjetas', verTarjetas);
 router.get('/tarjetas/vista-previa', vistaPreviaTarjetas);
-router.post('/cobros/:cobroId/enlace-tarjeta', enlaceTarjeta);
-router.post('/cobros/:cobroId/cobrar-tarjeta', requireAdmin, cobrarConTarjeta);
+router.get('/tarjetas/marcas', marcasTarjetas);   // «Tarjeta ···1234» en Cobranza
+router.post('/tarjetas/pedir', requireAdmin, pedirCobrosTarjeta);
+router.post('/tarjetas/pedidos/:id/cancelar', cancelarCobroTarjeta);
+router.post('/tarjetas/:empresaId/enlace', enlaceTarjeta);
 router.post('/tarjetas/:empresaId/pausa', requireAdmin, pausarTarjeta);
 router.post('/tarjetas/:empresaId/baja', requireAdmin, bajaTarjeta);
 

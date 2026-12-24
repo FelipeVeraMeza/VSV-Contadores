@@ -215,6 +215,12 @@ const CampanaNotificaciones = () => {
         // acepta ese parámetro—, así que lleva a la lista, donde la que está en
         // curso aparece arriba y marcada.
         else if (a.entidad === 'reunion') navigate('/comunicaciones?sub=reuniones');
+        // Terminó «Extraer del SII: todas las empresas» (23-12-2026): el panel
+        // general, que solo se ve sin una empresa elegida arriba.
+        else if (a.entidad === 'contabilidad_panel') {
+            window.dispatchEvent(new CustomEvent('octopus:elegir-empresa', { detail: { todas: true }, cancelable: true }));
+            navigate('/contabilidad?sub=dashboard&ver=problemas');
+        }
         // Oficina virtual (20-10-2026): el aviso abre esa solicitud en el módulo.
         // Tras extraer del SII (10-12-2026): la revisión de esa empresa y período.
         else if (a.entidad === 'contabilizar') {

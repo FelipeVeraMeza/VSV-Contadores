@@ -58,12 +58,15 @@ const SECCIONES = {
 // del menú: es la misma pregunta —«¿qué tengo yo?»— mirada de dos formas, y
 // partir el menú por eso lo alarga sin que nadie lo pida.
 const MisTareas = () => {
-  const [vista, setVista] = useState('asignadas');
+  // La pestaña va en la dirección: así Inicio lleva a la correcta y recargar no la pierde.
+  const [params, setParams] = useSearchParams();
   const PESTANAS = [
     ['asignadas', 'Asignadas a mí', 'Las que tienes que hacer tú'],
     ['colaboro',  'Donde colaboro', 'Participas, pero el responsable es otro'],
     ['mias',      'Todo lo mío',    'Las dos juntas'],
   ];
+  const vista = PESTANAS.some(([v]) => v === params.get('de')) ? params.get('de') : 'asignadas';
+  const setVista = (v) => { const p = new URLSearchParams(params); if (v === 'asignadas') p.delete('de'); else p.set('de', v); p.delete('tarea'); setParams(p, { replace: true }); };
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2">
       <div className="flex items-center gap-1 flex-shrink-0">
@@ -111,7 +114,7 @@ const Tareas = () => {
 
   const renderSub = () => {
     switch (sub) {
-      case 'inicio':    return <InicioPanel modo="todas" />;
+      case 'inicio':    return <InicioPanel />;
       case 'proyectos': return <ProyectosPanel />;
       case 'equipo':    return esAdmin ? <TareasPanel modo="equipo" /> : <SinPermiso />;
       case 'mias':      return <MisTareas />;

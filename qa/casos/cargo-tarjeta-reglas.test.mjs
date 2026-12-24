@@ -1,168 +1,176 @@
 // ============================================================================
-// ¿SE LE COBRA HOY A LA TARJETA? · reglas · 09-12-2026
+// ¿SE LE COBRA HOY A LA TARJETA? · reglas · 09-12-2026, regla nueva el 23-12-2026
 // ----------------------------------------------------------------------------
-// src/lib/cargoTarjeta.js, sin base ni Flow. Casos de la matriz de
-// docs/plan-flow-cargo-automatico.md (C01…, R…) y de lo decidido el 09-12:
-// se factura el 28, el día 3 se cobra SOLO a quien sigue impago.
-// P = a favor (se cobra) · C = en contra (no se cobra).
+// src/lib/cargoTarjeta.js, sin base ni Flow. Lo que decidió Felipe el 23-12: nunca
+// se carga sin que alguien lo pida viendo el monto, y pasan 1 o 2 días para poder
+// cancelarlo. P = a favor (se cobra) · C = en contra (no se cobra).
 // ============================================================================
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    decidirCargo, bloqueoPorEstado, vencimientoDe, ordenDeCargo, sumarDias, TOPE_ABSOLUTO, TOPE_MAXIMO, topeDeCargo,
+    decidirCargo, avisosDeCargo, bloqueoPorEstado, cargoProgramado, marcaDeTarjeta, esperaDe, vencimientoDe, ordenDeCargo, sumarDias,
+    TOPE_ABSOLUTO, TOPE_MAXIMO, topeDeCargo, TEXTO_AUTORIZACION,
 } from '../../src/lib/cargoTarjeta.js';
 
-// Factura de noviembre: emitida el 28-11, vence el 05-12, cliente con tarjeta.
+// Factura de noviembre, pedida el 1 de diciembre para el 3.
+const PEDIDO = { id: 'ped-1', monto: 71995, dia: '2026-12-03' };
 const base = (extra = {}) => ({
     estado: 'PENDIENTE_PAGO', folio: '1850', esPrueba: false,
     saldo: 71995, referencia: 71995,
-    vence: '2026-12-05', periodo: '2026-11', emitida: '2026-11-28',
+    vence: '2026-12-05', periodo: '2026-11',
     pagadoPorFlow: false, transferido: false, enCartera: true,
     tarjeta: { estado: 'inscrita', pausaMes: null },
-    intentos: [],
+    solicitud: PEDIDO, intentos: [],
     ...extra,
 });
 const accion = (c, hoy) => decidirCargo(c, hoy).accion;
+const intento = (vuelta, estado, dia, solicitudId = 'ped-1') => ({ intento: vuelta, vuelta, estado, dia, solicitudId });
 
-describe('El día 3: solo a quien sigue impago', () => {
-    test('C01 P · día 3, factura impaga, tarjeta inscrita → se cobra (intento 1)', () => {
-        assert.deepEqual(decidirCargo(base(), '2026-12-03'), { accion: 'cobrar', motivo: 'cargo del mes', intento: 1 });
+describe('Sin pedido no hay cargo', () => {
+    test('C · impaga, con tarjeta y vencida: ningún día se cobra sola', () => {
+        for (let d = '2026-11-28'; d <= '2027-02-28'; d = sumarDias(d, 1)) assert.equal(accion(base({ solicitud: null }), d), 'pedir', d);
     });
-    test('C01a C · facturado el 28 y ya pagado → no se cobra', () => {
-        assert.equal(accion(base({ estado: 'PAGADA' }), '2026-12-03'), 'saltar');
-    });
-    test('C01a C · pagó por Flow, falta el visto bueno → no se cobra', () => {
-        assert.match(decidirCargo(base({ pagadoPorFlow: true }), '2026-12-03').motivo, /Flow/);
-    });
-    test('C04 C · transfirió, falta el visto bueno → no se cobra', () => {
-        assert.match(decidirCargo(base({ transferido: true }), '2026-12-03').motivo, /transfirió/);
-    });
-    test('C01c C · el 1 y el 2 todavía no se cobra (aunque esté emitida)', () => {
-        assert.equal(accion(base(), '2026-12-01'), 'esperar');
+    test('P · pedida para el 3: el 1 y el 2 espera, el 3 se cobra', () => {
+        assert.deepEqual(decidirCargo(base(), '2026-12-01'), { accion: 'esperar', motivo: 'se cobra el 03-12-2026', dia: '2026-12-03', vuelta: 1 });
         assert.equal(accion(base(), '2026-12-02'), 'esperar');
+        assert.deepEqual(decidirCargo(base(), '2026-12-03'), { accion: 'cobrar', motivo: 'pedido', vuelta: 1 });
     });
-    test('C01c P · emitida el 1 → se cobra el 3, no antes', () => {
-        const c = base({ emitida: '2026-12-01' });
-        assert.equal(accion(c, '2026-12-02'), 'esperar');
-        assert.equal(accion(c, '2026-12-03'), 'cobrar');
+    test('P · la pasada del 3 no corrió → todavía se cobra hasta 3 días después; más tarde se cae', () => {
+        assert.equal(accion(base(), '2026-12-06'), 'cobrar');
+        const tarde = decidirCargo(base(), '2026-12-07');
+        assert.equal(tarde.accion, 'revisar'); assert.equal(tarde.detener, true); assert.match(tarde.motivo, /pedirlo de nuevo/);
     });
-    test('C01b C · día 3 y la factura aún sin emitir → espera', () => {
-        assert.equal(accion(base({ estado: 'POR_EMITIR', folio: null, emitida: null }), '2026-12-03'), 'esperar');
-    });
-    test('C01b P · emitida el 10 (atrasada) → se cobra el 11, no el 10', () => {
-        const c = base({ emitida: '2026-12-10', vence: '2026-12-05' });
-        assert.equal(accion(c, '2026-12-10'), 'esperar');
-        assert.equal(accion(c, '2026-12-11'), 'cobrar');
-    });
-    test('C P · si la corrida del 3 no pasó, el 4 todavía cobra (no se pierde)', () => {
-        assert.equal(accion(base(), '2026-12-04'), 'cobrar');
-    });
-    test('C C · sin tarjeta inscrita no se cobra', () => {
-        assert.equal(accion(base({ tarjeta: { estado: 'sin_tarjeta' } }), '2026-12-03'), 'saltar');
-        assert.equal(accion(base({ tarjeta: { estado: 'baja' } }), '2026-12-03'), 'saltar');
-        assert.equal(accion(base({ tarjeta: null }), '2026-12-03'), 'saltar');
-    });
-    test('C06 C · anulada (o con nota de crédito total, saldo 0) → no se cobra', () => {
-        assert.equal(accion(base({ estado: 'ANULADA' }), '2026-12-03'), 'saltar');
-        assert.equal(accion(base({ saldo: 0 }), '2026-12-03'), 'saltar');
-    });
-    test('C07 P · abono parcial → se cobra (el monto es el saldo, lo pone el servicio)', () => {
-        assert.equal(accion(base({ saldo: 30000 }), '2026-12-03'), 'cobrar');
-    });
-    test('C C · cobro de prueba nunca se cobra', () => {
-        assert.equal(accion(base({ esPrueba: true }), '2026-12-03'), 'saltar');
+    test('la espera es de 1 o 2 días; cualquier otra cosa son 2', () => {
+        assert.equal(esperaDe(1), 1); assert.equal(esperaDe('1'), 1); assert.equal(esperaDe(2), 2);
+        for (const x of [0, -1, 3, 1.5, '', null, undefined, 'hoy', NaN]) assert.equal(esperaDe(x), 2, String(x));
     });
 });
 
-describe('Reintento y tope de dos intentos', () => {
-    const rechazo3 = [{ intento: 1, estado: 'rechazado', dia: '2026-12-03' }];
-    test('C08 C · rechazó el 3 → el 4 no reintenta', () => {
-        assert.equal(accion(base({ intentos: rechazo3 }), '2026-12-04'), 'esperar');
+describe('El monto queda fijo en lo que se vio', () => {
+    test('C · el saldo bajó (abono, nota de crédito) o subió → no se cobra y se cierra', () => {
+        for (const saldo of [30000, 71994, 71996, 90000]) {
+            const d = decidirCargo(base({ saldo }), '2026-12-03');
+            assert.deepEqual([d.accion, d.detener], ['revisar', true], String(saldo));
+            assert.match(d.motivo, /se pidió cobrar \$71\.995 y ahora debe/);
+        }
     });
-    test('C08 P · rechazó el 3 → el 5 (vencimiento) reintenta con el intento 2', () => {
-        assert.deepEqual(decidirCargo(base({ intentos: rechazo3 }), '2026-12-05'), { accion: 'cobrar', motivo: 'reintento', intento: 2 });
-    });
-    test('C08 P · un error (no rechazo) también cuenta como intento fallido', () => {
-        assert.equal(decidirCargo(base({ intentos: [{ intento: 1, estado: 'error', dia: '2026-12-03' }] }), '2026-12-05').intento, 2);
-    });
-    test('C08 C · rechazó dos veces → no más: cobranza normal', () => {
-        const dos = [...rechazo3, { intento: 2, estado: 'rechazado', dia: '2026-12-05' }];
-        assert.match(decidirCargo(base({ intentos: dos }), '2026-12-06').motivo, /dos veces/);
-    });
-    test('C08 C · primer intento el 5 (emitida tarde) → el reintento es el 6, nunca el mismo día', () => {
-        const c = base({ intentos: [{ intento: 1, estado: 'rechazado', dia: '2026-12-05' }] });
-        assert.equal(accion(c, '2026-12-05'), 'esperar');
-        assert.equal(accion(c, '2026-12-06'), 'cobrar');
-    });
-    test('C02 C · ya cobrado con la tarjeta (esperando visto bueno) → no otra vez', () => {
-        assert.equal(accion(base({ intentos: [{ intento: 1, estado: 'pagado', dia: '2026-12-03' }] }), '2026-12-05'), 'saltar');
-    });
-    test('C03 C · un cargo sin confirmar en Flow bloquea: revisar, nunca cobrar', () => {
-        assert.equal(accion(base({ intentos: [{ intento: 1, estado: 'dudoso', dia: '2026-12-03' }] }), '2026-12-05'), 'revisar');
-        assert.equal(accion(base({ intentos: [{ intento: 1, estado: 'creando', dia: '2026-12-03' }] }), '2026-12-05'), 'revisar');
-    });
-    test('C P · rechazó al inscribir (intento 0) → el día 3 igual intenta', () => {
-        assert.equal(decidirCargo(base({ intentos: [{ intento: 0, estado: 'rechazado', dia: '2026-11-29' }] }), '2026-12-03').intento, 1);
+    test('P · con un abono anterior al pedido se cobra el resto', () => {
+        assert.equal(accion(base({ saldo: 30000, solicitud: { ...PEDIDO, monto: 30000 } }), '2026-12-03'), 'cobrar');
     });
 });
 
-describe('Lo que no se cobra solo', () => {
-    test('RQ-16 C · deuda de un mes anterior no se cobra sola', () => {
-        assert.match(decidirCargo(base(), '2027-01-03').motivo, /mes anterior/);
+describe('Entre el pedido y el cargo pudo pasar algo', () => {
+    for (const [que, extra, motivo] of [
+        ['pagada', { estado: 'PAGADA' }, /pagada/], ['anulada', { estado: 'ANULADA' }, /anulada/],
+        ['pagó por Flow, falta el visto bueno', { pagadoPorFlow: true }, /Flow/],
+        ['transfirió, falta el visto bueno', { transferido: true }, /transfirió/],
+        ['nota de crédito total', { saldo: 0 }, /saldo/], ['cobro de prueba', { esPrueba: true }, /prueba/],
+        ['ya se cargó y espera el visto bueno', { intentos: [intento(1, 'pagado', '2026-12-03')] }, /ya se cobró/],
+        ['en pausa este mes', { tarjeta: { estado: 'inscrita', pausaMes: '2026-12' } }, /pausa/],
+        ['sin tarjeta', { tarjeta: { estado: 'sin_tarjeta' } }, /tarjeta/], ['tarjeta de baja', { tarjeta: { estado: 'baja' } }, /tarjeta/], ['sin ficha en Flow', { tarjeta: null }, /tarjeta/],
+    ]) {
+        test(`C · ${que} → no se cobra`, () => {
+            const d = decidirCargo(base(extra), '2026-12-03');
+            assert.equal(d.accion, 'saltar'); assert.match(d.motivo, motivo);
+        });
+    }
+    test('C · aún sin emitir → espera', () => assert.equal(accion(base({ estado: 'POR_EMITIR', folio: null }), '2026-12-03'), 'esperar'));
+    test('P · la pausa de otro mes no afecta', () => assert.equal(accion(base({ tarjeta: { estado: 'inscrita', pausaMes: '2026-11' } }), '2026-12-03'), 'cobrar'));
+    test('C · un cargo sin confirmar en Flow bloquea siempre, y nunca cierra el pedido', () => {
+        for (const estado of ['dudoso', 'creando']) for (const hoy of ['2026-12-03', '2026-12-20']) {
+            const d = decidirCargo(base({ intentos: [intento(1, estado, '2026-12-03')] }), hoy);
+            assert.deepEqual([d.accion, d.detener], ['revisar', undefined]);
+        }
     });
-    test('C · todavía no es el mes de pago → espera', () => {
-        assert.equal(accion(base(), '2026-11-29'), 'esperar');
+    test('C · con un pago sin ligar se revisa; si pasan los días sin aclararlo, el pedido se cierra', () => {
+        const c = base({ pagoSinLigar: { monto: 70000, dia: '2026-12-01' } });
+        assert.deepEqual([decidirCargo(c, '2026-12-03').accion, decidirCargo(c, '2026-12-03').detener], ['revisar', undefined]);
+        assert.equal(decidirCargo(c, '2026-12-07').detener, true);
     });
-    test('RQ-20 C · pausado este mes', () => {
-        assert.match(decidirCargo(base({ tarjeta: { estado: 'inscrita', pausaMes: '2026-12' } }), '2026-12-03').motivo, /pausado/);
+});
+
+describe('Si la tarjeta rechaza', () => {
+    const rechazo = [intento(1, 'rechazado', '2026-12-03')];
+    test('un solo reintento, 2 días después', () => {
+        assert.equal(accion(base({ intentos: rechazo }), '2026-12-03'), 'esperar');
+        assert.equal(accion(base({ intentos: rechazo }), '2026-12-04'), 'esperar');
+        assert.deepEqual(decidirCargo(base({ intentos: rechazo }), '2026-12-05'), { accion: 'cobrar', motivo: 'reintento', vuelta: 2 });
     });
-    test('RQ-20 P · la pausa de otro mes no afecta', () => {
-        assert.equal(accion(base({ tarjeta: { estado: 'inscrita', pausaMes: '2026-11' } }), '2026-12-03'), 'cobrar');
+    test('P · un error (no rechazo) también cuenta como intento', () => {
+        assert.equal(decidirCargo(base({ intentos: [intento(1, 'error', '2026-12-03')] }), '2026-12-05').vuelta, 2);
     });
-    test('RQ-15 C · más del doble de lo que paga normalmente → revisar', () => {
-        assert.equal(accion(base({ saldo: 150000, referencia: 71995 }), '2026-12-03'), 'revisar');
+    test('C · dos rechazos → no más', () => {
+        assert.match(decidirCargo(base({ intentos: [...rechazo, intento(2, 'rechazado', '2026-12-05')] }), '2026-12-06').motivo, /dos veces/);
     });
-    test('RQ-15 P · justo el doble todavía se cobra', () => {
-        assert.equal(accion(base({ saldo: 143990, referencia: 71995 }), '2026-12-03'), 'cobrar');
+    test('P · un pedido nuevo parte de cero, con el aviso de que ya rechazó', () => {
+        const c = base({ solicitud: null, intentos: [...rechazo, intento(2, 'rechazado', '2026-12-05')] });
+        assert.equal(accion(c, '2026-12-10'), 'pedir');
+        assert.deepEqual(avisosDeCargo(c, '2026-12-10'), ['la tarjeta ya rechazó el 05-12-2026']);
+        assert.equal(decidirCargo({ ...c, solicitud: { ...PEDIDO, id: 'ped-2', dia: '2026-12-12' } }, '2026-12-12').vuelta, 1);
     });
-    test('C · el tope parte en los $250.000 de Flow y nunca pasa de $500.000', () => {
-        assert.equal(TOPE_ABSOLUTO, 250000);
-        assert.equal(topeDeCargo(undefined), 250000);
-        assert.equal(topeDeCargo('400000'), 400000);
-        assert.equal(topeDeCargo('9000000'), TOPE_MAXIMO);
+});
+
+describe('Lo raro se avisa antes de pedir; lo que Flow no deja, se bloquea', () => {
+    const aviso = (extra, hoy = '2026-12-03') => avisosDeCargo(base({ solicitud: null, ...extra }), hoy);
+    test('nada raro → sin avisos', () => assert.deepEqual(aviso({}), []));
+    test('más del doble de lo habitual sí, justo el doble no', () => {
+        assert.match(aviso({ saldo: 150000 })[0], /más del doble/); assert.deepEqual(aviso({ saldo: 143990 }), []);
     });
-    test('C · factura puntual o cliente con un pago sin ligar → revisar', () => {
-        assert.equal(accion(base({ puntual: true }), '2026-12-03'), 'revisar');
-        assert.equal(accion(base({ pagoSinLigar: { monto: 70000, dia: '2026-12-01' } }), '2026-12-03'), 'revisar');
+    test('puntual, fuera de cartera y deuda de un mes anterior', () => {
+        assert.match(aviso({ puntual: true })[0], /puntual/); assert.match(aviso({ enCartera: false })[0], /cartera/);
+        assert.match(aviso({}, '2027-01-03')[0], /mes anterior/);
     });
-    test('RQ-15 C · sobre el tope absoluto → revisar aunque no haya referencia', () => {
-        assert.equal(accion(base({ saldo: TOPE_ABSOLUTO + 1, referencia: 0 }), '2026-12-03'), 'revisar');
+    test('C · sobre el tope o bajo el mínimo de Flow no se puede ni pedir', () => {
+        assert.equal(accion(base({ solicitud: null, saldo: TOPE_ABSOLUTO + 1 }), '2026-12-03'), 'revisar');
+        assert.equal(accion(base({ solicitud: null, saldo: 200 }), '2026-12-03'), 'revisar');
     });
-    test('RQ-21 C · fuera de cartera → revisar', () => {
-        assert.equal(accion(base({ enCartera: false }), '2026-12-03'), 'revisar');
+    test('el tope parte en los $250.000 de Flow y nunca pasa de $500.000', () => {
+        assert.equal(TOPE_ABSOLUTO, 250000); assert.equal(topeDeCargo(undefined), 250000);
+        assert.equal(topeDeCargo('400000'), 400000); assert.equal(topeDeCargo('9000000'), TOPE_MAXIMO);
     });
-    test('C · saldo bajo el mínimo de Flow → revisar', () => {
-        assert.equal(accion(base({ saldo: 200 }), '2026-12-03'), 'revisar');
+});
+
+describe('45 · La marca «Tarjeta ···1234» en Cobranza', () => {
+    const fila = (c, hoy) => marcaDeTarjeta({ ultimos: '4242', monto: c.saldo, solicitud: c.solicitud, ...decidirCargo(c, hoy) }, hoy);
+    test('pedida: dice el día, el monto y quién la pidió', () => {
+        assert.deepEqual(fila(base({ solicitud: { ...PEDIDO, por: 'Matías' } }), '2026-12-01'), { tarjeta: 'Tarjeta ···4242', cobro: '2026-12-03',
+            texto: 'Se cargan $71.995 el 03-12-2026 (lo pidió Matías). No hace falta llamar a cobrar.' });
+        assert.equal(fila(base(), '2026-12-03').cobro, '2026-12-03', 'el mismo día');
+    });
+    test('rechazó una vez: dice cuándo se reintenta', () => {
+        const m = fila(base({ intentos: [intento(1, 'rechazado', '2026-12-03')] }), '2026-12-04');
+        assert.equal(m.cobro, '2026-12-05'); assert.match(m.texto, /rechazó: se reintenta \$71\.995 el 05-12-2026/);
+    });
+    test('C · sin pedido, ya pagada, rechazada dos veces o con el monto cambiado: ningún día', () => {
+        assert.match(fila(base({ solicitud: null }), '2026-12-01').texto, /Nadie ha pedido este cobro/);
+        for (const [c, dice] of [[{ transferido: true }, /ya transfirió/], [{ saldo: 50000 }, /pedirlo de nuevo/],
+            [{ intentos: [intento(1, 'rechazado', '2026-12-03'), intento(2, 'rechazado', '2026-12-05')] }, /rechazó dos veces/]]) {
+            const m = fila(base(c), '2026-12-05'); assert.equal(m.cobro, null); assert.match(m.texto, dice);
+        }
     });
 });
 
 describe('Piezas', () => {
+    test('cargoProgramado: sin pedido no se le promete ningún día', () => {
+        assert.equal(cargoProgramado(base({ solicitud: null }), '2026-12-01'), null);
+        assert.deepEqual(cargoProgramado(base(), '2026-12-01'), { dia: '2026-12-03', reintento: false });
+        assert.deepEqual(cargoProgramado(base({ intentos: [intento(1, 'rechazado', '2026-12-03')] }), '2026-12-04'), { dia: '2026-12-05', reintento: true });
+    });
     test('sin vencimiento → el 5 del mes siguiente al servicio', () => {
         assert.equal(vencimientoDe({ periodo: '2026-11' }), '2026-12-05');
         assert.equal(vencimientoDe({ periodo: '2026-12' }), '2027-01-05');
         assert.equal(vencimientoDe({ vence: '2026-12-07', periodo: '2026-11' }), '2026-12-07');
     });
-    test('C02 · el número de orden es fijo por factura e intento y cabe en 45', () => {
+    test('el número de orden es fijo por factura e intento y cabe en 45', () => {
         const id = 'a1b2c3d4-e5f6-4789-8abc-def012345678';
-        assert.equal(ordenDeCargo(id, 1), ordenDeCargo(id, 1));
-        assert.notEqual(ordenDeCargo(id, 1), ordenDeCargo(id, 2));
+        assert.equal(ordenDeCargo(id, 1), ordenDeCargo(id, 1)); assert.notEqual(ordenDeCargo(id, 1), ordenDeCargo(id, 2));
         assert.ok(ordenDeCargo(id, 12).length <= 45);
     });
     test('sumarDias cruza meses y años', () => {
-        assert.equal(sumarDias('2026-12-31', 1), '2027-01-01');
-        assert.equal(sumarDias('2026-11-28', 6), '2026-12-04');
+        assert.equal(sumarDias('2026-12-31', 1), '2027-01-01'); assert.equal(sumarDias('2026-11-28', 6), '2026-12-04');
     });
-    test('bloqueoPorEstado: null cuando nada lo impide', () => {
-        assert.equal(bloqueoPorEstado(base()), null);
+    test('bloqueoPorEstado: null cuando nada lo impide', () => assert.equal(bloqueoPorEstado(base()), null));
+    test('el texto que autoriza el cliente ya no promete un día fijo ni cobra al registrar', () => {
+        assert.doesNotMatch(TEXTO_AUTORIZACION, /día 3|cada mes|automátic/); assert.match(TEXTO_AUTORIZACION, /no se cobra ninguna/);
     });
 });

@@ -19,11 +19,12 @@ import {
     User, ListChecks, MessageSquare, Calendar,
 } from 'lucide-react';
 import { PRIO_BARRA } from '@/components/tareas/estilos';
+import { cuandoTexto, estaAtrasada } from '@/lib/tareas';
 
 
 // El borde de arriba es lo que distingue una columna de otra a distancia.
 const COLUMNAS = [
-    { estado: 'pendiente',   label: 'Activas',      icon: Circle,       color: 'text-blue-600',    barra: 'bg-blue-500' },
+    { estado: 'pendiente',   label: 'Pendientes',   icon: Circle,       color: 'text-blue-600',    barra: 'bg-blue-500' },
     { estado: 'en_proceso',  label: 'En proceso',   icon: CircleDot,    color: 'text-amber-600',   barra: 'bg-amber-500' },
     { estado: 'en_revision', label: 'En revisión',  icon: Eye,          color: 'text-sky-600',  barra: 'bg-sky-500' },
     { estado: 'completada',  label: 'Finalizadas',  icon: CheckCircle2, color: 'text-emerald-600', barra: 'bg-emerald-500' },
@@ -32,14 +33,15 @@ const CANCELADA = { estado: 'cancelada', label: 'Canceladas', icon: X, color: 't
 
 const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }) : null;
 
-const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar }) => {
-    const vencida = t.venceAt && new Date(t.venceAt) < new Date() && t.estado !== 'completada';
+const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar, onMover }) => {
+    const vencida = estaAtrasada(t);
     const hecha = t.estado === 'completada';
     return (
         <div
             draggable
             onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onArrastrar(t); }}
-            onClick={() => onAbrir(t.id)}
+            onClick={() => onAbrir(t.id)} tabIndex={0} role="button"
+            onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onAbrir(t.id); }}
             className={`relative bg-white border rounded-xl p-2.5 pl-3.5 cursor-pointer transition-colors active:cursor-grabbing overflow-hidden
                 ${seleccionada ? 'border-emerald-500 ring-1 ring-emerald-500/30' : 'border-[#efe8dd] hover:border-emerald-500/50'}`}
         >
@@ -52,6 +54,7 @@ const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar }) => {
             <p className={`text-xs font-bold leading-snug ${hecha ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                 {t.titulo}
             </p>
+            {t.padreTitulo && <p className="text-xs text-slate-400 truncate mt-0.5" title={t.padreTitulo}>en {t.padreTitulo}</p>}
 
             {t.proyectoNombre && (
                 <span className="text-xs font-medium block mt-1 text-slate-600">
@@ -61,13 +64,14 @@ const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar }) => {
 
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
                 {t.venceAt && (
-                    <span className={`text-xs font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
+                    <span title={`Vence ${cuandoTexto(t.venceAt)}`} className={`text-xs font-bold flex items-center gap-0.5 ${vencida ? 'text-red-600' : 'text-slate-500'}`}>
                         <Calendar size={9} /> {fechaCorta(t.venceAt)}
                     </span>
                 )}
                 {t.subtareasTotal > 0 && (
                     <span className="text-xs text-slate-500 flex items-center gap-0.5"><ListChecks size={9} /> {t.subtareasHechas}/{t.subtareasTotal}</span>
                 )}
+                {t.subtareasAtrasadas > 0 && <span className="text-xs text-red-600">{t.subtareasAtrasadas} atrasada{t.subtareasAtrasadas === 1 ? '' : 's'}</span>}
                 {t.comentarios > 0 && (
                     <span className="text-xs text-slate-500 flex items-center gap-0.5"><MessageSquare size={9} /> {t.comentarios}</span>
                 )}
@@ -79,11 +83,16 @@ const Tarjeta = ({ t, seleccionada, onAbrir, onArrastrar }) => {
                     <span className="text-xs text-slate-500 truncate">{t.responsableNombre}</span>
                 </div>
             )}
+            {/* Con el dedo no se puede arrastrar: en el celular se elige. */}
+            <select value={t.estado || 'pendiente'} onClick={(e) => e.stopPropagation()} onChange={(e) => onMover(t, e.target.value)} aria-label={`Mover «${t.titulo}» a otra columna`}
+                className="md:hidden mt-2 w-full bg-[#f6f3ee] rounded-md px-2 py-1.5 text-xs text-slate-600">
+                {[...COLUMNAS, CANCELADA].map((c) => <option key={c.estado} value={c.estado}>{c.label}</option>)}
+            </select>
         </div>
     );
 };
 
-const TableroTareas = ({ tareas, selId, onAbrir, onMover }) => {
+const TableroTareas = ({ tareas, selId, onAbrir, onMover, totales = null }) => {
     // Qué se está arrastrando y sobre qué columna está. Lo segundo es solo para
     // pintar el destino: sin esa señal uno suelta a ciegas.
     const [arrastrando, setArrastrando] = useState(null);
@@ -123,7 +132,9 @@ const TableroTareas = ({ tareas, selId, onAbrir, onMover }) => {
                                 <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                                     <Icono size={12} className={col.color} /> {col.label}
                                 </span>
-                                <span className="text-xs font-medium text-slate-400 tabular-nums">{items.length}</span>
+                                <span className="text-xs font-medium text-slate-500 tabular-nums" title={(totales?.[col.estado] || 0) > items.length ? `Se ven ${items.length} de ${totales[col.estado]}. «Ver más» trae el resto.` : undefined}>
+                                    {(totales?.[col.estado] || 0) > items.length ? `${items.length} de ${totales[col.estado]}` : items.length}
+                                </span>
                             </div>
                             <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2 scrollbar-thin">
                                 {items.length === 0 ? (
@@ -132,7 +143,7 @@ const TableroTareas = ({ tareas, selId, onAbrir, onMover }) => {
                                     </p>
                                 ) : items.map(t => (
                                     <Tarjeta key={t.id} t={t} seleccionada={selId === t.id}
-                                        onAbrir={onAbrir} onArrastrar={setArrastrando} />
+                                        onAbrir={onAbrir} onArrastrar={setArrastrando} onMover={onMover} />
                                 ))}
                             </div>
                         </div>

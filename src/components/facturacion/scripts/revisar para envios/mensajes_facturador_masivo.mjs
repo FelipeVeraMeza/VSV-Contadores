@@ -9,6 +9,8 @@ import pdf from 'pdf-parse/lib/pdf-parse.js';
 import { pool } from '../../../../database/db.js';
 import { cerrarSesionSii } from '../../../../utils/siiSesion.js';
 import { enlaceParaCorreo } from '../../../../services/flow/pagosFlow.js';
+import { tarjetaParaCorreo } from '../../../../services/flow/tarjetaCorreos.js';
+import { TEXTO_AUTORIZACION, textoCargoProgramado } from '../../../../lib/cargoTarjeta.js';
 import { rutDelReceptor, empresaDelReceptor } from '../../../../lib/receptorDeFactura.js';
 import crypto from 'crypto';
 import { enviarEmail } from '../../../../services/correo/resendApi.js';
@@ -844,8 +846,7 @@ RUT: 78.306.207-0
 N° Cuenta: 70809538
 Correo: MATIAS.OLIVOS@VSVCONSULTORES.COM
 
-🌐 Pago en línea:
-${datosFactura.enlacePago || ENLACE_FLOW_GENERICO}
+${bloquePagoEnLinea(datosFactura)}
 
 Una vez realizado el pago, agradecemos enviar el comprobante para su registro.
 
@@ -856,6 +857,36 @@ Simple Pyme`;
     return { asunto, textoCorreo };
 }
 
+// TARJETA INSCRITA · 23-12-2026 (services/flow/tarjetaCorreos.js · tarjetaParaCorreo).
+// Con el cobro automático apagado `datosFactura.tarjeta` no existe y el correo
+// queda igual que siempre. Con él se AGREGA algo al pago de siempre: a quien no la
+// tiene, el enlace para registrarla y lo que autoriza (registrarla no paga esta
+// factura, decidido el 23-12); a quien ya la tiene, qué día se le va a cargar, si
+// alguien ya pidió el cobro.
+const TITULO_TARJETA = '💳 Registrar una tarjeta para sus próximos pagos:';
+function bloquePagoEnLinea({ enlacePago, tarjeta }) {
+    const enLinea = `🌐 Pago en línea:\n${enlacePago || ENLACE_FLOW_GENERICO}`;
+    if (tarjeta && !tarjeta.inscrita && tarjeta.enlace) return `${enLinea}\n\n${TITULO_TARJETA}\n${tarjeta.enlace}\n${TEXTO_AUTORIZACION}`;
+    if (!tarjeta?.inscrita) return enLinea;
+    return [enLinea,
+        tarjeta.dia ? `💳 ${textoCargoProgramado(tarjeta)}` : null,
+        tarjeta.miTarjeta ? `Ver, cambiar o dar de baja la tarjeta:\n${tarjeta.miTarjeta}` : null].filter(Boolean).join('\n\n');
+}
+
+/** El correo en HTML. El enlace para registrar la tarjeta va con nombre, no como dirección. */
+export function htmlCorreoFactura(textoCorreo, { tarjeta } = {}) {
+    let cuerpo = textoCorreo.replace(/\n/g, '<br>');
+    if (tarjeta && !tarjeta.inscrita && tarjeta.enlace) {
+        cuerpo = cuerpo.replace(`${TITULO_TARJETA}<br>${tarjeta.enlace}<br>${TEXTO_AUTORIZACION}`,
+            `<a href="${tarjeta.enlace}" target="_blank" style="color:#199b4d;font-weight:bold">Registrar una tarjeta para sus próximos pagos</a><br><span style="color:#5f6b72;font-size:12px">${TEXTO_AUTORIZACION}</span>`);
+    }
+    return `<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.5;">
+                    ${cuerpo}
+                    <br><br>
+                    <img src="cid:firma_mati" style="width: 200px; height: auto;">
+                   </div>`;
+}
+
 // EL ENLACE DE FLOW DE ESTA FACTURA · 31-10-2026
 // Un cobro creado con la API de Flow por el saldo de la factura, en vez del
 // botón genérico. Sin vencimiento: sirve aunque el cliente pague meses después.
@@ -863,11 +894,13 @@ Simple Pyme`;
 // masivo, lote del Cobro del Mes, reenvío individual y masivo, robot por
 // folios), para que ninguno quede con el genérico. Si no hay cobro en el
 // sistema o Flow no responde, el genérico, como antes.
-export async function ponerEnlacePago(datosFactura = {}, correo = null, { crear = enlaceParaCorreo } = {}) {
+export async function ponerEnlacePago(datosFactura = {}, correo = null, { crear = enlaceParaCorreo, tarjeta = tarjetaParaCorreo } = {}) {
     if (datosFactura.pagada || datosFactura.enlacePago) return datosFactura;
     const cobroId = await cobroDelCorreo(datosFactura.folio, {
         cobroId: datosFactura.cobroId, tipoDte: datosFactura.tipoDte, rut: datosFactura.rut,
     });
+    // null con el cobro con tarjeta apagado.
+    datosFactura.tarjeta = cobroId ? await tarjeta({ cobroId }) : null;
     const r = cobroId ? await crear({ cobroId, correos: correo }) : null;
     datosFactura.enlacePago = r?.enlace || null;
     console.log(datosFactura.enlacePago
@@ -891,11 +924,7 @@ async function enviarCorreo(datosFactura, datosExtraidos, rutaPDF) {
             from: `"Matias Olivos" <matias.olivos@vsvconsultores.com>`,
             to: datosExtraidos.correo,
             subject: asunto,
-            html: `<div style="font-family: Arial, sans-serif; color: #333; line-height: 1.5;">
-                    ${textoCorreo.replace(/\n/g, '<br>')}
-                    <br><br>
-                    <img src="cid:firma_mati" style="width: 200px; height: auto;">
-                   </div>`,
+            html: htmlCorreoFactura(textoCorreo, datosFactura),
             attachments: [
                 { filename: `Factura_${datosFactura.folio}.pdf`, path: rutaPDF },
                 { filename: 'firma mati.jpeg', path: './src/components/facturacion/data/firma mati.jpeg', cid: 'firma_mati' }

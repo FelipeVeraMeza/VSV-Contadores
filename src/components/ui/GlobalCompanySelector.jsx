@@ -109,8 +109,19 @@ const GlobalCompanySelector = () => {
 
     // Las pantallas que necesitan una empresa traen su propio botón «Elegir
     // empresa»: abre esta misma lista sin que haya que buscarla arriba.
+    // Con `detail.empresaId` o `detail.todas` (23-12-2026, panel general de
+    // Contabilidad) se cambia de inmediato, por el mismo camino que un clic acá:
+    // con su aviso y guardada. preventDefault le dice a quien llamó que se hizo.
+    const alPedir = React.useRef(null);
+    alPedir.current = (e) => {
+        const { empresaId, todas } = e.detail || {};
+        const opcion = empresaId && opciones.find(o => o.id === empresaId);
+        if (opcion) { elegirEmpresa(opcion); e.preventDefault(); }
+        else if (todas && user?.rol !== 'Cliente') { elegirConsolidado(); e.preventDefault(); }
+        else setIsOpen(true);
+    };
     React.useEffect(() => {
-        const abrir = () => setIsOpen(true);
+        const abrir = (e) => alPedir.current(e);
         window.addEventListener('octopus:elegir-empresa', abrir);
         return () => window.removeEventListener('octopus:elegir-empresa', abrir);
     }, []);

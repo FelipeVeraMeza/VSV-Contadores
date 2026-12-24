@@ -26,7 +26,7 @@ const agrupar = (problemas) => ORDEN.map(t => [t, problemas.filter(p => p.tipo =
 export const resumenProblemas = (problemas) => agrupar(problemas).map(([t, l]) => `${FALLA_EXTRACCION[t].corto} ${l.length}`).join(' · ');
 
 /** Ventana para colocar la clave del SII de la empresa (la misma de la ficha del CRM). */
-export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado, onCerrar }) => {
+export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, origen, onGuardado, onCerrar }) => {
     const [clave, setClave] = useState('');
     const [rutRep, setRutRep] = useState('');
     const [ver, setVer] = useState(false);
@@ -41,6 +41,7 @@ export const ModalClaveSii = ({ sid, problema, puedeReextraer = true, onGuardado
         try {
             const r = await leerOFallar(guardarClaveSiiApi(sid, problema.empresaId, {
                 ...(pideClave ? { clave } : {}), ...(pideRut ? { rutRepresentante: rutRep } : {}),
+                ...(origen ? { origen } : {}), // desde qué pantalla, para la bitácora
             }));
             toast({ title: r.message || 'Guardado', description: problema.razonSocial });
             await onGuardado?.({ reextraer });

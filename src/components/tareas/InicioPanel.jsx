@@ -20,22 +20,12 @@ import {
 } from 'lucide-react';
 import { PRIO_BARRA, ESTADO_PUNTO } from '@/components/tareas/estilos';
 import { resumenInicioApi } from '@/services/crmService';
+import { useEmpresaDeArriba } from '@/hooks/useEmpresaDeArriba';
+import { cuandoTexto, DIAS_QUIETA } from '@/lib/tareas';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
 
-
-// "hace 3 días" / "en 2 días" dice más que una fecha cuando lo que importa es
-// cuánto falta o cuánto se pasó.
-const cuandoTexto = (fecha) => {
-    if (!fecha) return null;
-    const dias = Math.round((new Date(fecha) - new Date()) / 86400000);
-    if (dias === 0) return 'hoy';
-    if (dias === 1) return 'mañana';
-    if (dias === -1) return 'ayer';
-    if (dias < 0) return `hace ${Math.abs(dias)} días`;
-    return `en ${dias} días`;
-};
 
 const Tarjeta = ({ icono: Icono, n, label, tono, onClick }) => (
     <button onClick={onClick}
@@ -44,7 +34,7 @@ const Tarjeta = ({ icono: Icono, n, label, tono, onClick }) => (
             <Icono size={15} className={tono.icono} />
             <span className="text-xs font-medium text-slate-400">{label}</span>
         </div>
-        <span className={`text-2xl font-semibold ${n > 0 ? tono.numero : 'text-slate-300'}`}>{n}</span>
+        <span className={`text-2xl font-semibold ${n > 0 ? tono.numero : 'text-slate-300'}`}>{n ?? '—'}</span>
     </button>
 );
 
@@ -76,6 +66,7 @@ const FilaTarea = ({ t, atrasada, onAbrir }) => {
                     {t.titulo}
                 </p>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                    {t.padreTitulo && <span className="text-xs text-slate-500 truncate max-w-full" title={t.padreTitulo}>en {t.padreTitulo}</span>}
                     {t.proyectoNombre && (
                         <span className="text-xs font-medium text-slate-600"><span aria-hidden="true" style={{ color: t.proyectoColor || '#199b4d' }}>●</span> {t.proyectoNombre}</span>
                     )}
@@ -135,12 +126,12 @@ const FilaMio = ({ t, onAbrir }) => {
     );
 };
 
-const Bloque = ({ titulo, icono: Icono, tono, tareas, vacio, atrasadas, onVerTodas, onAbrir }) => (
+const Bloque = ({ titulo, icono: Icono, tono, tareas, total = 0, vacio, atrasadas, onVerTodas, onAbrir }) => (
     <div className="bg-white border border-[#efe8dd] rounded-2xl overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#efe8dd]">
             <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <Icono size={13} className={tono} /> {titulo}
-                {tareas.length > 0 && <span className="text-slate-400">({tareas.length})</span>}
+                {tareas.length > 0 && <span className="text-slate-400">{total > tareas.length ? `${tareas.length} de ${total}` : tareas.length}</span>}
             </span>
             {tareas.length > 0 && onVerTodas && (
                 <button onClick={onVerTodas} className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-0.5">
@@ -158,8 +149,20 @@ const Bloque = ({ titulo, icono: Icono, tono, tareas, vacio, atrasadas, onVerTod
     </div>
 );
 
-const InicioPanel = ({ modo = 'todas' }) => {
+// DE QUIÉN ES LO QUE SE MIRA · 23-12-2026
+// Miraba todo aquello donde uno participa y solo tareas madre: el trabajo propio
+// —casi todo subtareas— no se contaba. Parte por lo asignado a uno. `sub` es la
+// sección donde está esa misma lista, para que «Ver todas» muestre lo contado.
+const ALCANCES = [['asignadas', 'Lo mío', 'mias'], ['todas', 'Donde participo', 'todas'], ['equipo', 'Todo el equipo', 'equipo']];
+const LLAVE_ALCANCE = 'tareas:inicio-alcance';
+
+const InicioPanel = () => {
     const [, setSearchParams] = useSearchParams();
+    const esAdmin = getUser().rol === 'Administrador';
+    const [modo, setModo] = useState(() => { try { const v = localStorage.getItem(LLAVE_ALCANCE); return ALCANCES.some(([a]) => a === v) && (v !== 'equipo' || esAdmin) ? v : 'asignadas'; } catch { return 'asignadas'; } });
+    const elegir = (v) => { setModo(v); try { localStorage.setItem(LLAVE_ALCANCE, v); } catch { /* modo privado */ } };
+    // La empresa de arriba manda acá igual que en la lista.
+    const { empresaFiltro, nombre: nombreEmpresa } = useEmpresaDeArriba();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -167,16 +170,18 @@ const InicioPanel = ({ modo = 'todas' }) => {
     const cargar = useCallback(async () => {
         setLoading(true); setError(null);
         try {
-            const r = await resumenInicioApi(getSessionId(), modo);
+            const r = await resumenInicioApi(getSessionId(), modo, { subtareas: '1', empresaId: empresaFiltro });
             const d = await r.json();
             if (!d.success) throw new Error(d.message || 'No se pudo cargar el resumen.');
             setData(d);
         } catch (e) { setError(e.message); }
         finally { setLoading(false); }
-    }, [modo]);
+    }, [modo, empresaFiltro]);
     useEffect(() => { cargar(); }, [cargar]);
 
     const irA = (params) => setSearchParams({ sub: 'todas', ...params });
+    // A la lista que trae EXACTAMENTE lo que contó la tarjeta: misma gente y mismo corte.
+    const mirar = (foco, extra = {}) => setSearchParams({ sub: ALCANCES.find(([a]) => a === modo)[2], ...(foco ? { foco } : {}), ...extra });
 
     // Abrir una tarea = ir a la lista con `?tarea=<id>`, que es el mismo camino
     // que usa la campana. Así hay UNA sola forma de abrir una tarea desde fuera
@@ -198,6 +203,8 @@ const InicioPanel = ({ modo = 'todas' }) => {
         </div>
     );
 
+    // OJO: el cliente de la API pasa los nombres a camelCase. Leyendo `vencen_hoy`
+    // la tarjeta «Vencen hoy» salía sin número, siempre.
     const r = data.resumen;
     const nombre = (getUser().nombre || '').split(' ')[0];
 
@@ -224,21 +231,41 @@ const InicioPanel = ({ modo = 'todas' }) => {
                 </div>
             </div>
 
+            <div className="flex items-center gap-1 flex-wrap flex-shrink-0">
+                {ALCANCES.filter(([a]) => a !== 'equipo' || esAdmin).map(([a, texto]) => (
+                    <button key={a} type="button" onClick={() => elegir(a)} aria-pressed={modo === a}
+                        className={`px-2.5 py-1 rounded-md text-[12px] font-medium ${modo === a ? 'bg-slate-900 text-white' : 'bg-[#f6f3ee] text-slate-600 hover:text-slate-900'}`}>{texto}</button>
+                ))}
+                {empresaFiltro && <span className="text-xs text-sky-700 ml-2">Solo {nombreEmpresa}</span>}
+            </div>
+
             {/* Conteos */}
             <div className="flex flex-wrap gap-2">
-                <Tarjeta icono={AlertTriangle} n={r.vencidas} label="Atrasadas" onClick={() => irA({})}
+                <Tarjeta icono={AlertTriangle} n={r.vencidas} label="Atrasadas" onClick={() => mirar('atrasadas')}
                     tono={{ borde: r.vencidas > 0 ? 'border-red-300' : 'border-[#efe8dd]', icono: 'text-red-500', numero: 'text-red-600' }} />
-                <Tarjeta icono={CalendarDays} n={r.vencen_hoy} label="Vencen hoy" onClick={() => irA({})}
+                <Tarjeta icono={CalendarDays} n={r.vencenHoy} label="Vencen hoy" onClick={() => mirar('hoy')}
                     tono={{ borde: 'border-[#efe8dd]', icono: 'text-amber-500', numero: 'text-amber-600' }} />
-                <Tarjeta icono={Clock} n={r.proximas} label={`Próximos ${r.diasProximas} días`} onClick={() => irA({})}
+                <Tarjeta icono={Clock} n={r.proximas} label={`Próximos ${r.diasProximas} días`} onClick={() => mirar('proximas')}
                     tono={{ borde: 'border-[#efe8dd]', icono: 'text-blue-500', numero: 'text-blue-600' }} />
-                <Tarjeta icono={Flame} n={r.criticas} label="Críticas" onClick={() => irA({})}
+                <Tarjeta icono={Flame} n={r.criticas} label="Críticas" onClick={() => mirar('criticas')}
                     tono={{ borde: r.criticas > 0 ? 'border-red-200' : 'border-[#efe8dd]', icono: 'text-red-600', numero: 'text-red-700' }} />
-                <Tarjeta icono={ListChecks} n={r.activas} label="Activas" onClick={() => irA({})}
+                <Tarjeta icono={ListChecks} n={r.activas} label="Abiertas" onClick={() => mirar('', { subtareas: '1' })}
                     tono={{ borde: 'border-[#efe8dd]', icono: 'text-slate-500', numero: 'text-slate-900' }} />
-                <Tarjeta icono={CheckCircle2} n={r.recientes} label={`Cerradas (${r.diasRecientes}d)`} onClick={() => irA({})}
+                <Tarjeta icono={CheckCircle2} n={r.recientes} label={`Cerradas en ${r.diasRecientes} días`} onClick={() => mirar('recientes')}
                     tono={{ borde: 'border-[#efe8dd]', icono: 'text-emerald-500', numero: 'text-emerald-600' }} />
             </div>
+
+            {/* PARA ORDENAR · lo que nadie está mirando. Solo aparece si hay algo:
+                es la lista de lo que se queda pegado para siempre. */}
+            {(r.quietas > 0 || r.madreCerrada > 0 || r.sinResponsable > 0 || r.sinFecha > 0) && (
+                <div data-testid="para-ordenar" className="flex items-center gap-x-4 gap-y-1 flex-wrap bg-[#faf7f2] border border-[#efe8dd] rounded-xl px-3.5 py-2 text-xs text-slate-600 flex-shrink-0">
+                    <span className="font-semibold text-slate-700">Para ordenar</span>
+                    {[['quietas', r.quietas, `sin movimiento hace ${DIAS_QUIETA} días`], ['madre_cerrada', r.madreCerrada, 'abiertas con la madre cerrada'], ['sin_responsable', r.sinResponsable, 'sin responsable'], ['sin_fecha', r.sinFecha, 'sin fecha de entrega']]
+                        .filter(([, n]) => n > 0).map(([foco, n, texto]) => (
+                            <button key={foco} type="button" onClick={() => mirar(foco)} className="hover:text-emerald-700 hover:underline underline-offset-2"><b className="font-semibold text-slate-800 tabular-nums">{n}</b> {texto}</button>
+                        ))}
+                </div>
+            )}
 
             {/* Las cuatro listas.
                 «Vencen hoy» se agregó el 04-09-2026. La tarjeta de arriba daba
@@ -249,13 +276,13 @@ const InicioPanel = ({ modo = 'todas' }) => {
                 viene, que es el orden en que se decide qué hacer ahora. */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 items-start">
                 <Bloque titulo="Atrasadas" icono={AlertTriangle} tono="text-red-500" atrasadas
-                    tareas={data.vencidas} vacio="Nada atrasado." onVerTodas={() => irA({})} onAbrir={abrirTarea} />
+                    tareas={data.vencidas} total={r.vencidas} vacio="Nada atrasado." onVerTodas={() => mirar('atrasadas')} onAbrir={abrirTarea} />
                 <Bloque titulo="Vencen hoy" icono={CalendarDays} tono="text-amber-500"
-                    tareas={data.hoy || []} vacio="Nada vence hoy." onVerTodas={() => irA({})} onAbrir={abrirTarea} />
+                    tareas={data.hoy || []} total={r.vencenHoy} vacio="Nada vence hoy." onVerTodas={() => mirar('hoy')} onAbrir={abrirTarea} />
                 <Bloque titulo="Próximas a vencer" icono={Clock} tono="text-blue-500"
-                    tareas={data.proximas} vacio={`Nada vence en los próximos ${r.diasProximas} días.`} onVerTodas={() => irA({})} onAbrir={abrirTarea} />
+                    tareas={data.proximas} vacio={`Nada vence en los próximos ${r.diasProximas} días.`} total={r.proximas} onVerTodas={() => mirar('proximas')} onAbrir={abrirTarea} />
                 <Bloque titulo="Cerradas hace poco" icono={CheckCircle2} tono="text-emerald-500"
-                    tareas={data.recientes} vacio="Todavía no cierras nada esta semana." onAbrir={abrirTarea} />
+                    tareas={data.recientes} total={r.recientes} onVerTodas={() => mirar('recientes')} vacio="Todavía no cierras nada esta semana." onAbrir={abrirTarea} />
             </div>
 
             {/* MIS ÚLTIMOS TICKETS CREADOS.
@@ -274,7 +301,7 @@ const InicioPanel = ({ modo = 'todas' }) => {
                         )}
                     </span>
                     {(data.misUltimos || []).length > 0 && (
-                        <button onClick={() => irA({})}
+                        <button onClick={() => irA({ foco: 'creadas', estado: 'todas' })}
                             className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 flex items-center gap-0.5">
                             Ver todas <ArrowRight size={10} />
                         </button>

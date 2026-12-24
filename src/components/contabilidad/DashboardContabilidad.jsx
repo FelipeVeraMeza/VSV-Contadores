@@ -20,19 +20,24 @@
 // Recaudaciones y pagos NO aparecen como pendientes: se contabilizan en el
 // mismo acto de registrarlos (utils/caja.js), nunca quedan sin asiento.
 // ---------------------------------------------------------------------------
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  FileCheck, CheckCircle2, Loader2, ArrowRight, AlertCircle, TrendingUp, ShoppingCart, Receipt,
+  FileCheck, CheckCircle2, Loader2, ArrowRight, AlertCircle, TrendingUp, ShoppingCart, Receipt, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { useExtraccionSii } from '@/hooks/useExtraccionSii';
+import BotonExtraerSii from '@/components/contabilidad/BotonExtraerSii';
+import SyncSIIModal from '@/components/contabilidad/modals/SyncSIIModal';
+import { useReporte } from '@/components/contabilidad/reporteria/comunes';
 import { fetchWithAuth } from '@/services/apiClient';
 import { obtenerHistorialBunker, obtenerComprasBunker } from '@/services/dteConsultasService';
 import { listarGastosMenoresApi } from '@/services/gastosMenoresService';
 import {
-  claveDeDocumento, claveDeComprobante, calcularMontos, esNota, esNotaCredito,
+  claveDeDocumento, claveDeComprobante, calcularMontos, esNota, esNotaCredito, documentoEnRango, mesSii,
 } from '@/lib/documento';
 
 const formatCLP = (v) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 }).format(v || 0);
@@ -62,7 +67,8 @@ const Tile = ({ titulo, valor, detalle, tono = 'text-slate-900' }) => (
 );
 
 const Avance = ({ hechos, total }) => {
-  const pct = total ? Math.round((hechos / total) * 100) : 100;
+  if (!total) return <span className="block text-right text-slate-300">—</span>;
+  const pct = Math.floor((hechos / total) * 100);
   return (
     <div className="flex items-center gap-2 justify-end">
       <div className="h-1.5 w-20 rounded-full bg-slate-100 overflow-hidden">
@@ -115,6 +121,31 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
     enabled: activo,
   });
 
+  // Boletas de honorarios recibidas: la misma consulta de su pantalla.
+  const { data: dataHon } = useReporte('honorarios', empresaId, rango);
+  const honorarios = useMemo(() => {
+    const vigentes = (dataHon?.boletas || []).filter(b => !b.anulada
+      && (!rango?.desde || b.fecha >= rango.desde) && (!rango?.hasta || b.fecha <= rango.hasta));
+    const faltan = vigentes.filter(b => !b.numeroAsiento);
+    return { total: vigentes.length, hechos: vigentes.length - faltan.length, pendientes: faltan.length, montoPendiente: faltan.reduce((s, b) => s + (Number(b.bruto) || 0), 0) };
+  }, [dataHon, rango]);
+
+  // «Extraer del SII»: el mismo botón y la misma ventana de Compras, Ventas y
+  // Honorarios (23-12-2026). Antes acá había que irse a Compras para extraer.
+  const qc = useQueryClient();
+  const [modalSii, setModalSii] = useState(false);
+  const extraccion = useExtraccionSii({
+    empresaId, sessionId,
+    alTerminar: (r) => {
+      for (const k of ['dash-contab-ventas', 'dash-contab-compras']) qc.invalidateQueries({ queryKey: [k, empresaId] });
+      qc.invalidateQueries({ queryKey: ['reporteria'] });
+      if (modalSii) return;
+      toast(r.ok
+        ? { title: 'Extracción del SII lista', description: `${r.compras} compras y ${r.ventas} ventas nuevas.` }
+        : { variant: 'destructive', title: 'La extracción del SII no terminó', description: r.error });
+    },
+  });
+
   const cargando = cargandoV || cargandoC || cargandoComp;
 
   const resumen = useMemo(() => {
@@ -122,10 +153,10 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
       .filter(c => c.folio !== null && c.folio !== undefined)
       .map(claveDeComprobante));
     const { desde, hasta } = rango || {};
-    const dentro = (d) => {
-      const f = String(d.fecha_emision || '').slice(0, 10);
-      return !!f && (!desde || f >= desde) && (!hasta || f <= hasta);
-    };
+    // El MES DEL SII, no la fecha de emisión: la misma regla de Compras, Ventas y
+    // el panel de todas. Con la de emisión, una factura de octubre registrada en
+    // noviembre salía en un mes acá y en otro allá.
+    const dentro = (d) => documentoEnRango(d, desde, hasta);
     const porMes = {};
     const clase = (docs, tipo) => {
       const r = { total: 0, hechos: 0, pendientes: 0, montoPendiente: 0, notasPendientes: 0 };
@@ -135,7 +166,8 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
         r.pendientes++;
         r.montoPendiente += montoConSigno(d);
         if (esNota(d.tipo_dte)) r.notasPendientes++;
-        const p = String(d.fecha_emision).slice(0, 7);
+        const p = mesSii(d);
+        if (!p) continue;
         porMes[p] ??= { ventas: 0, compras: 0, monto: 0 };
         porMes[p][tipo]++;
         porMes[p].monto += montoConSigno(d);
@@ -174,16 +206,17 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
   const filas = [
     { id: 'ventas', nombre: 'Ventas', icon: TrendingUp, r: v },
     { id: 'compras', nombre: 'Compras', icon: ShoppingCart, r: c },
+    { id: 'honorarios', nombre: 'Honorarios', icon: Users, r: honorarios },
   ];
 
   return (
     <div className="space-y-5">
       {/* LA ACCIÓN. Una sola, fuerte, y diciendo exactamente qué abarca. */}
       <div className={`rounded-xl border px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4 ${
-        pendientes ? 'bg-white border-[#efe8dd]' : 'bg-emerald-50/60 border-emerald-200'}`}>
+        pendientes || !totalDocs ? 'bg-white border-[#efe8dd]' : 'bg-emerald-50/60 border-emerald-200'}`}>
         <div className="flex items-start gap-3 min-w-0">
-          {pendientes
-            ? <FileCheck className="h-5 w-5 text-emerald-700 mt-0.5 shrink-0" />
+          {pendientes ? <FileCheck className="h-5 w-5 text-emerald-700 mt-0.5 shrink-0" />
+            : !totalDocs ? <AlertCircle className="h-5 w-5 text-slate-400 mt-0.5 shrink-0" />
             : <CheckCircle2 className="h-5 w-5 text-emerald-600 mt-0.5 shrink-0" />}
           <div className="min-w-0">
             {pendientes ? (
@@ -197,6 +230,14 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
                   Del {fechaEnPalabras(rango?.desde)} al {fechaEnPalabras(rango?.hasta)}. Antes de guardar se revisa la cuenta de cada asiento.
                 </p>
               </>
+            ) : !totalDocs ? (
+              // Sin documentos no es «al día»: puede que nunca se haya extraído.
+              <>
+                <p className="text-[15px] text-slate-900">{empresaNombre ? <><b>{empresaNombre}</b> no tiene ventas ni compras en este período</> : 'No hay ventas ni compras en este período'}</p>
+                <p className="text-[13px] text-slate-500 mt-0.5">
+                  Del {fechaEnPalabras(rango?.desde)} al {fechaEnPalabras(rango?.hasta)}. Cambia las fechas de arriba o aprieta «Extraer del SII».
+                </p>
+              </>
             ) : (
               <>
                 <p className="text-[15px] text-slate-900">{empresaNombre ? <><b>{empresaNombre}</b>: ventas y compras al día</> : 'Ventas y compras al día'}</p>
@@ -207,12 +248,15 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
             )}
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">
+        <BotonExtraerSii enCurso={extraccion.enCurso} porcentaje={extraccion.avance?.porcentaje} onClick={() => setModalSii(true)} />
         <Button onClick={() => contabilizar(rango.desde, rango.hasta)} disabled={!pendientes || !rango?.desde || !rango?.hasta}
           title={empresaNombre ? `Contabilizar lo pendiente de ${empresaNombre}` : undefined}
           className={`${BOTON} h-10 px-4 shrink-0 bg-emerald-600 text-white hover:bg-emerald-700 max-w-full`}>
           <FileCheck className="h-4 w-4 mr-2 shrink-0" />
           <span className="truncate">Contabilizar todo{empresaNombre ? ` de ${empresaNombre.length > 28 ? `${empresaNombre.slice(0, 26)}…` : empresaNombre}` : ''}</span>
         </Button>
+        </div>
       </div>
 
       {/* Cifras */}
@@ -278,7 +322,7 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
           </tbody>
         </table>
         <p className="px-4 py-2 text-xs text-slate-400 border-t border-[#f5f0e8]">
-          Recaudaciones y pagos no aparecen: se contabilizan al registrarlos. Honorarios todavía no se cargan desde el SII.
+          Recaudaciones y pagos no aparecen: se contabilizan al registrarlos. Las boletas de honorarios se contabilizan en Honorarios.
         </p>
       </div>
 
@@ -327,12 +371,8 @@ export default function DashboardContabilidad({ empresaId, empresaNombre = '', r
         </div>
       )}
 
-      {!totalDocs && (
-        <p className="text-sm text-slate-500 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 text-slate-400" />
-          No hay ventas ni compras en este período. Cambia las fechas de arriba o extráelas del SII desde Compras.
-        </p>
-      )}
+      <SyncSIIModal isOpen={modalSii} setIsOpen={setModalSii} extraccion={extraccion}
+        empresaNombre={empresaNombre} empresaId={empresaId} sid={sessionId} esAdmin={user?.rol === 'Administrador'} />
     </div>
   );
 }

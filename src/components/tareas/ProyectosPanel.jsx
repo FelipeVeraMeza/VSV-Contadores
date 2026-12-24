@@ -25,6 +25,7 @@ import {
     Pencil, AlertTriangle, ListChecks, CheckCircle2, LayoutGrid, List,
     ChevronRight, Network,
 } from 'lucide-react';
+import { estaAtrasada } from '@/lib/tareas';
 import { toast } from '@/components/ui/use-toast';
 import {
     listarProyectosApi, crearProyectoApi, actualizarProyectoApi, eliminarProyectoApi,
@@ -268,7 +269,8 @@ const NodoTarea = ({ t, nivel = 0 }) => {
     const [abierto, setAbierto] = useState(true);
     const hijas = t.subtareas || [];
     const hecha = t.estado === 'completada';
-    const atrasada = !hecha && t.venceAt && new Date(t.venceAt) < new Date();
+    const atrasada = estaAtrasada(t);
+    const cuentan = hijas.filter(h => h.estado !== 'cancelada').length;
 
     return (
         <div>
@@ -293,9 +295,9 @@ const NodoTarea = ({ t, nivel = 0 }) => {
                 {t.empresaNombre && (
                     <span className="text-xs text-slate-400 truncate max-w-[140px] shrink-0">{t.empresaNombre}</span>
                 )}
-                {hijas.length > 0 && (
+                {cuentan > 0 && (
                     <span className="text-xs font-medium text-slate-400 shrink-0 tabular-nums">
-                        {hijas.filter(h => h.estado === 'completada').length}/{hijas.length}
+                        {hijas.filter(h => h.estado === 'completada').length}/{cuentan}
                     </span>
                 )}
                 {t.responsableNombre && (

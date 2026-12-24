@@ -10,18 +10,18 @@
 // ============================================================================
 import React, { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { DownloadCloud, FileCheck, Loader2, RefreshCcw, Search } from 'lucide-react';
+import { FileCheck, Loader2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useExtraccionSii } from '@/hooks/useExtraccionSii';
 import SyncSIIModal from '@/components/contabilidad/modals/SyncSIIModal';
+import BotonExtraerSii from '@/components/contabilidad/BotonExtraerSii';
 import { contabilizarHonorariosApi } from '@/services/reporteriaService';
 import { useReporte, ErrorReporte, formatCLP, formatNum, formatFecha, mostrarRut } from './reporteria/comunes';
 
 const BOTON = 'h-10 rounded-lg px-4 text-sm font-medium disabled:opacity-50';
 const BOTON_FUERTE = 'bg-emerald-600 text-white hover:bg-emerald-700';
-const BOTON_SUAVE = 'border border-[#e6dccb] bg-white text-slate-800 hover:bg-slate-50';
 const POR_PAGINA = 50;
 
 const normalizar = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.\-\s]/g, '');
@@ -140,10 +140,7 @@ const HonorariosRecibidos = ({ empresaId, empresaNombre, rango }) => {
           </>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Button onClick={() => setModalSii(true)} disabled={!empresaId || empresaId === 'ALL'} className={`${BOTON} ${BOTON_SUAVE}`}>
-            {extraccion.enCurso ? <RefreshCcw className="h-4 w-4 mr-2 animate-spin" /> : <DownloadCloud className="h-4 w-4 mr-2" />}
-            {extraccion.enCurso ? `Extrayendo ${extraccion.avance?.porcentaje || 0}%` : 'Extraer del SII'}
-          </Button>
+          <BotonExtraerSii enCurso={extraccion.enCurso} porcentaje={extraccion.avance?.porcentaje} onClick={() => setModalSii(true)} disabled={!empresaId || empresaId === 'ALL'} />
           <Button onClick={contabilizar} disabled={contabilizando || !pendientes.length} className={`${BOTON} ${BOTON_FUERTE}`}>
             {contabilizando ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FileCheck className="h-4 w-4 mr-2" />}
             {contabilizando ? 'Contabilizando…' : `Contabilizar${pendientes.length ? ` (${formatNum(pendientes.length)})` : ''}`}
