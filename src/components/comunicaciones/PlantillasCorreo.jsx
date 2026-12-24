@@ -320,6 +320,7 @@ const PlantillasCorreo = () => {
                         <div className="mt-1">
                             <EditorRico
                                 ref={refEditor}
+                                conImagenes
                                 value={borrador.cuerpo}
                                 onChange={(html) => setBorrador(b => ({ ...b, cuerpo: html }))}
                                 placeholder={'Estimados,\n\nInformamos que el F29 de {{empresa}} ya fue declarado.'}

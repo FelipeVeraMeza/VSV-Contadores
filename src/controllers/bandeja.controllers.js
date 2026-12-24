@@ -17,6 +17,7 @@ import { enviarCorreo, correoConfigurado } from '../utils/mailer.js';
 import {
     sanitizarHtmlCorreo, esHtmlCorreo, cuerpoVacio, escaparValor,
 } from '../utils/htmlCorreo.js';
+import { separarImagenes, ponerImagenes } from '../lib/correoImagenes.js';
 // El remitente de cada persona se arma en un solo lugar: si acá se armara
 // aparte, una respuesta saldría con otra dirección que un envío de campaña.
 import { perfilDe, armarRemitente } from './correos.controllers.js';
@@ -296,14 +297,18 @@ export const listarEnviados = async (req, res) => {
 export const detalleEnviado = async (req, res) => {
     try {
         const { rows } = await pool.query(
-            `SELECT e.*, c.remitente, c.firma, c.firma_imagen, u.nombre AS autor
+            `SELECT e.*, c.remitente, c.firma, c.firma_imagen, u.nombre AS autor,
+                    -- Las imágenes del correo están una vez, en la campaña (24-12-2026).
+                    CASE WHEN e.cuerpo_final LIKE '%src="cid:imagen_%' THEN c.cuerpo END AS cuerpo_campana
                FROM correo_envio e
                LEFT JOIN correo_campana c ON c.id = e.campana_id
                LEFT JOIN usuario u ON u.id = c.enviado_por
               WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
             [req.params.id, req.user?.organizacionId || null]);
         if (!rows.length) return res.status(404).json({ success: false, message: 'No se encontró ese envío.' });
-        return res.json({ success: true, envio: rows[0] });
+        const { cuerpo_campana: conImagenes, ...envio } = rows[0];
+        if (conImagenes) envio.cuerpo_final = ponerImagenes(envio.cuerpo_final, separarImagenes(conImagenes).imagenes);
+        return res.json({ success: true, envio });
     } catch (error) {
         console.error('❌ Error abriendo un envío:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo abrir el envío.' });

@@ -25,10 +25,12 @@
 // corresponde. Un cuerpo viejo se sigue viendo igual que el día que se mandó.
 // ============================================================================
 import * as cheerio from 'cheerio';
+import { esImagenData, esImagenCid, ANCHO_CORREO } from '../lib/correoImagenes.js';
 
 // Lo que un correo necesita de verdad. Todo lo demás sobra y varias cosas son
-// peligrosas: `img` queda fuera a propósito —Gmail borra las imágenes `data:`
-// y la firma ya viaja aparte como adjunto en línea con `cid:`—.
+// peligrosas. `img` queda fuera salvo que quien llama lo pida (`imagenes`): lo
+// piden las campañas y las plantillas, que mandan la imagen como adjunto en línea
+// (lib/correoImagenes.js). En un correo RECIBIDO una imagen es un rastreador.
 const TAGS_PERMITIDAS = new Set([
     'p', 'br', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
     'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'blockquote', 'hr',
@@ -69,6 +71,22 @@ const filtrarEstilo = (valor) => String(valor || '')
         return ESTILOS_PERMITIDOS.has(prop) && !ESTILO_SOSPECHOSO.test(val);
     })
     .join('; ');
+
+// `imagenes`: 'todas' = las incrustadas (data:) y las ya separadas (cid:);
+// 'cid' = solo las separadas, que es lo único que puede salir en un correo.
+// Una imagen de otra página (https://…) nunca: si ese enlace muere, el correo ya
+// enviado queda roto.
+const imagenPermitida = (src, imagenes) =>
+    (imagenes && esImagenCid(src)) || (imagenes === 'todas' && esImagenData(src));
+
+const limpiarImagen = ($, el) => {
+    const { src, alt, width } = el.attribs || {};
+    const ancho = /^\d{1,4}$/.test(String(width || '').trim()) ? Math.min(Number(width), ANCHO_CORREO) : 0;
+    for (const nombre of Object.keys(el.attribs || {})) $(el).removeAttr(nombre);
+    $(el).attr('src', String(src).trim());
+    $(el).attr('alt', String(alt || '').slice(0, 300));
+    if (ancho) $(el).attr('width', String(ancho));
+};
 
 const limpiarAtributos = ($, el) => {
     const tag = el.tagName?.toLowerCase();
@@ -112,12 +130,13 @@ const esElemento = (n) => n.type === 'tag' || n.type === 'script' || n.type === 
 
 // Se recorre de abajo hacia arriba: si se procesara el padre primero, al
 // desenvolverlo sus hijos volverían al árbol ya sin revisar.
-const limpiarNodo = ($, el) => {
+const limpiarNodo = ($, el, imagenes) => {
     for (const hijo of $(el).contents().toArray()) {
-        if (esElemento(hijo)) limpiarNodo($, hijo);
+        if (esElemento(hijo)) limpiarNodo($, hijo, imagenes);
         else if (hijo.type === 'comment') $(hijo).remove();
     }
     const tag = el.tagName?.toLowerCase();
+    if (tag === 'img' && imagenPermitida(el.attribs?.src, imagenes)) { limpiarImagen($, el); return; }
     if (TAGS_A_BORRAR.has(tag)) { $(el).remove(); return; }
     if (!TAGS_PERMITIDAS.has(tag)) { $(el).replaceWith($(el).contents()); return; }
     limpiarAtributos($, el);
@@ -133,11 +152,13 @@ const repararMarcas = (html) =>
 
 /** ¿Este cuerpo guardado es HTML del editor, o texto plano de los de antes? */
 export const esHtmlCorreo = (texto) =>
-    /<(p|br|div|span|strong|b|em|i|u|s|a|ul|ol|li|h[1-3]|blockquote|table)\b[^>]*>/i
+    // `img` está desde el 24-12-2026: un cuerpo con solo una imagen pasaba por
+    // texto plano y el cliente recibía el código de la imagen escrito.
+    /<(p|br|div|span|strong|b|em|i|u|s|a|ul|ol|li|h[1-3]|blockquote|table|img)\b[^>]*>/i
         .test(String(texto || ''));
 
 /** Deja el HTML con solo lo permitido. Devuelve '' si no queda nada. */
-export const sanitizarHtmlCorreo = (html) => {
+export const sanitizarHtmlCorreo = (html, { imagenes = null } = {}) => {
     if (!html) return '';
     const $ = cheerio.load(String(html), null, false);
     // `contents()` y no `children()`: children solo devuelve etiquetas, así que
@@ -145,7 +166,7 @@ export const sanitizarHtmlCorreo = (html) => {
     // comentarios condicionales (`<!--[if IE]>…`) son una vía conocida para
     // esconder contenido que algunos clientes de correo sí ejecutan.
     for (const nodo of $.root().contents().toArray()) {
-        if (esElemento(nodo)) limpiarNodo($, nodo);
+        if (esElemento(nodo)) limpiarNodo($, nodo, imagenes);
         else if (nodo.type === 'comment') $(nodo).remove();
     }
     return repararMarcas($.root().html() || '').trim();

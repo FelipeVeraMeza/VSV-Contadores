@@ -36,6 +36,7 @@ import { decrypt } from '../utils/crypto.js';
 import {
     esHtmlCorreo, sanitizarHtmlCorreo, cuerpoVacio, textoPlanoDeHtml, escaparValor,
 } from '../utils/htmlCorreo.js';
+import { separarImagenes, ponerImagenes, tieneImagen, problemaImagenes, imagenesParaEnviar } from '../lib/correoImagenes.js';
 import crypto from 'node:crypto';
 import { montosDeCobro, saldoDeCobro } from '../lib/montosCobro.js';
 import { enlaceDeCobro } from '../services/flow/pagosFlow.js';
@@ -484,7 +485,15 @@ const combinarFila = (texto, datos, comoHtml = false) => String(texto || '')
 // UNA vez, apenas llega: después ese mismo texto se guarda, se combina, se
 // muestra en la previa y se manda.
 const limpiarCuerpo = (cuerpo) =>
-    esHtmlCorreo(cuerpo) ? sanitizarHtmlCorreo(cuerpo) : String(cuerpo || '');
+    esHtmlCorreo(cuerpo) ? sanitizarHtmlCorreo(cuerpo, { imagenes: 'todas' }) : String(cuerpo || '');
+
+// Un correo que es solo una imagen SÍ tiene contenido (24-12-2026). Se pregunta
+// con el cuerpo ya limpio: una imagen que no se puede enviar no cuenta.
+const sinContenido = (limpio) => cuerpoVacio(limpio) && !tieneImagen(limpio);
+// La pantalla manda las imágenes incrustadas. Una referencia suelta es una imagen
+// que se perdió en el camino: el cliente vería un cuadro roto.
+const IMAGEN_PERDIDA = 'Una imagen del correo llegó incompleta. Bórrala y vuelve a agregarla.';
+const perdioImagen = (limpio) => /\bsrc="cid:/.test(limpio);
 
 // ============================================================================
 // EL REMITENTE Y LA FIRMA DE CADA PERSONA
@@ -768,7 +777,7 @@ const CID_FIRMA = 'firma_vsv';
 // el cliente, y acá el cuerpo ya trae los datos del cliente insertados. Barato
 // y cierra el paso a lo que se haya guardado antes de que existiera el saneo.
 const cuerpoComoHtml = (cuerpo) => esHtmlCorreo(cuerpo)
-    ? sanitizarHtmlCorreo(cuerpo)
+    ? sanitizarHtmlCorreo(cuerpo, { imagenes: 'cid' })
     : enlaces(escapar(cuerpo)).split(/\n{2,}/)
         .map(p => `<p style="margin:0 0 14px">${p.replace(/\n/g, '<br>')}</p>`).join('');
 
@@ -780,9 +789,10 @@ const urlPreferencias = (urlBaja) => urlBajaApiDesde(urlBaja, process.env.PUBLIC
     ?.replace('/baja?', '/baja/preferencias?');
 
 // `extra`: HTML armado por el sistema (el botón «Me interesa»). Nunca texto de la persona.
-export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja, extra = '') => `
+// `alt`: qué decir en las imágenes sin descripción (el asunto).
+export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja, extra = '', alt = '') => `
 <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
-  ${botones(cuerpoComoHtml(cuerpo))}${extra}
+  ${imagenesParaEnviar(botones(cuerpoComoHtml(cuerpo)), alt)}${extra}
   ${(firma || imagenValida(firmaImagen)) ? `
   <div style="margin-top:22px;padding-top:14px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px">
     ${/* El texto va ARRIBA de la imagen: «Saludos cordiales, Equipo Simple Pyme»
@@ -859,25 +869,42 @@ const guardarAdjuntos = async (adjuntos) => {
 // adjuntos: la cascada de envío lee todo por ruta de archivo.
 // Se exporta para los avisos de F29 y Previred (avisosDeclaracion.js): firman
 // igual que una campaña, y copiar esto haría dos firmas que se desincronizan.
+const guardarInline = async (dataUri, nombre, cid) => {
+    const { default: fs } = await import('node:fs');
+    const { default: path } = await import('node:path');
+    const dir = path.join(process.cwd(), 'tmp');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+    // La extensión importa: es de donde el proveedor deduce el tipo de
+    // imagen, y una firma con la extensión equivocada no se muestra.
+    const tipo = (String(dataUri).match(/^data:image\/([a-z]+);/i)?.[1] || 'png').toLowerCase();
+    const ext = tipo === 'jpeg' ? 'jpg' : tipo;
+    const ruta = path.join(dir, `${nombre}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.${ext}`);
+    fs.writeFileSync(ruta, Buffer.from(String(dataUri).replace(/^data:[^;]+;base64,/, ''), 'base64'));
+    return { filename: `${nombre}.${ext}`, path: ruta, cid };
+};
+
 export const guardarFirmaInline = async (dataUri) => {
     if (!imagenValida(dataUri)) return null;
     try {
-        const { default: fs } = await import('node:fs');
-        const { default: path } = await import('node:path');
-        const dir = path.join(process.cwd(), 'tmp');
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-        // La extensión importa: es de donde el proveedor deduce el tipo de
-        // imagen, y una firma con la extensión equivocada no se muestra.
-        const tipo = (String(dataUri).match(/^data:image\/([a-z]+);/i)?.[1] || 'png').toLowerCase();
-        const ext = tipo === 'jpeg' ? 'jpg' : tipo;
-        const ruta = path.join(dir, `firma_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.${ext}`);
-        fs.writeFileSync(ruta, Buffer.from(String(dataUri).replace(/^data:[^;]+;base64,/, ''), 'base64'));
-        return { filename: `firma.${ext}`, path: ruta, cid: CID_FIRMA };
+        return await guardarInline(dataUri, 'firma', CID_FIRMA);
     } catch (e) {
         // Sin firma el correo sale igual. Es peor no mandarlo.
         console.error(`⚠️ [CAMPAÑA] No se pudo preparar la firma: ${e.message}`);
         return null;
+    }
+};
+
+// Las imágenes del cuerpo. Acá un error SÍ corta el envío: el saludo de Navidad
+// sin su imagen es un correo en blanco a toda la cartera.
+const guardarImagenes = async (imagenes) => {
+    const rutas = [];
+    try {
+        for (const { cid, data } of imagenes) rutas.push(await guardarInline(data, cid, cid));
+        return rutas;
+    } catch (e) {
+        await borrarAdjuntos(rutas);
+        throw new Error(`No se pudieron preparar las imágenes del correo: ${e.message}`);
     }
 };
 
@@ -930,8 +957,10 @@ export const previewCampana = async (req, res) => {
         // `cuerpoVacio` y no `.trim()`: con el editor de formato, un cuerpo en
         // blanco llega como «<p><br></p>», que tiene 12 caracteres y no dice
         // nada. Con `.trim()` pasaba el filtro y se veía una previa vacía.
-        if (cuerpoVacio(cuerpoCrudo)) return res.status(400).json({ success: false, message: 'Falta el texto del correo.' });
-        const cuerpo = limpiarCuerpo(cuerpoCrudo);
+        // Las imágenes salen del cuerpo antes de combinar: si no, la respuesta
+        // llevaría una copia por cliente. La pantalla ya las tiene y las repone.
+        const { cuerpo } = separarImagenes(limpiarCuerpo(cuerpoCrudo));
+        if (sinContenido(cuerpo)) return res.status(400).json({ success: false, message: 'Falta el texto del correo.' });
         const enHtml = esHtmlCorreo(cuerpo);
 
         // ---- Camino PLANILLA: los datos vienen del Excel, no del CRM ----
@@ -1147,15 +1176,19 @@ export const guardarPlantillaCorreo = async (req, res) => {
         }
         if (!nombre?.trim())  return res.status(400).json({ success: false, message: 'Falta el nombre de la plantilla.' });
         if (!asunto?.trim())  return res.status(400).json({ success: false, message: 'Falta el asunto.' });
-        if (String(cuerpoCrudo || '').length > 200000) {
-            return res.status(400).json({ success: false, message: 'El texto de la plantilla es demasiado largo.' });
-        }
-        if (cuerpoVacio(cuerpoCrudo)) return res.status(400).json({ success: false, message: 'Falta el texto.' });
-
         // Se guarda ya saneado: esta plantilla se va a mostrar en la pantalla de
         // Plantillas y se va a cargar en el redactor, los dos con formato. Lo que
         // queda en la base tiene que ser seguro de renderizar.
         const cuerpo = limpiarCuerpo(cuerpoCrudo);
+        if (sinContenido(cuerpo)) return res.status(400).json({ success: false, message: 'Falta el texto.' });
+        if (perdioImagen(cuerpo)) return res.status(400).json({ success: false, message: IMAGEN_PERDIDA });
+        // El largo se mide sin las imágenes, que tienen su propio tope.
+        const { cuerpo: soloTexto, imagenes } = separarImagenes(cuerpo);
+        if (soloTexto.length > 200000) {
+            return res.status(400).json({ success: false, message: 'El texto de la plantilla es demasiado largo.' });
+        }
+        const problemaImg = problemaImagenes(imagenes);
+        if (problemaImg) return res.status(400).json({ success: false, message: problemaImg });
 
         // Una marca inventada guardada en la plantilla se repite en cada envío
         // que la use. Se corta acá, que es donde se escribe una sola vez.
@@ -1167,7 +1200,7 @@ export const guardarPlantillaCorreo = async (req, res) => {
         // escritas, que es para lo que está la revisión.
         const conocidasExtra = new Set(
             (Array.isArray(marcasExtra) ? marcasExtra : []).map(normalizarMarca));
-        const malas = marcasDesconocidas(asunto, cuerpo)
+        const malas = marcasDesconocidas(asunto, soloTexto)
             .filter(m => !conocidasExtra.has(normalizarMarca(m)));
         if (malas.length) {
             return res.status(400).json({
@@ -1418,7 +1451,15 @@ export const detalleCampana = async (req, res) => {
                 AND c.organizacion_id IS NOT DISTINCT FROM $2::uuid
               ORDER BY e.estado, e.razon_social`,
             [req.params.id, req.user?.organizacionId || null]);
-        return res.json({ success: true, envios: rows });
+        // Las imágenes van una sola vez y no en cada envío; la pantalla las pone.
+        let imagenes = [];
+        if (rows.some(e => tieneImagen(e.cuerpo_final))) {
+            const { rows: [c] } = await pool.query(
+                'SELECT cuerpo FROM correo_campana WHERE id = $1 AND organizacion_id IS NOT DISTINCT FROM $2::uuid',
+                [req.params.id, req.user?.organizacionId || null]);
+            imagenes = separarImagenes(c?.cuerpo).imagenes;
+        }
+        return res.json({ success: true, envios: rows, imagenes });
     } catch (error) {
         console.error('❌ Error leyendo el detalle:', error.message);
         return res.status(500).json({ success: false, message: 'No se pudo cargar el detalle.' });
@@ -1613,7 +1654,12 @@ export const enviarCampana = async (req, res) => {
         // otra vez en `correo_envio` y se muestra en el historial. Sanearlo en
         // un solo punto de entrada evita tener que acordarse en los otros
         // cuatro.
-        const cuerpo = limpiarCuerpo(cuerpoCrudo);
+        //
+        // `cuerpoCompleto` lleva las imágenes adentro y se guarda UNA vez, en la
+        // campaña. De aquí en adelante `cuerpo` solo las nombra (cid:).
+        const cuerpoCompleto = limpiarCuerpo(cuerpoCrudo);
+        if (perdioImagen(cuerpoCompleto)) return res.status(400).json({ success: false, message: IMAGEN_PERDIDA });
+        const { cuerpo, imagenes } = separarImagenes(cuerpoCompleto);
         const enHtml = esHtmlCorreo(cuerpo);
 
         // Quién manda y con qué firma. Si no vino firma en el cuerpo de la
@@ -1639,13 +1685,16 @@ export const enviarCampana = async (req, res) => {
         if (!correoConfigurado()) {
             return res.status(503).json({ success: false, message: 'Este servidor no tiene ninguna vía de correo configurada.' });
         }
-        if (!asunto?.trim() || cuerpoVacio(cuerpo)) {
+        if (!asunto?.trim() || sinContenido(cuerpo)) {
             return res.status(400).json({ success: false, message: 'Falta el asunto o el texto.' });
         }
         const problemaAdjuntos = validarAdjuntos(adjuntos);
         if (problemaAdjuntos) {
             return res.status(400).json({ success: false, message: problemaAdjuntos });
         }
+        const problemaImg = problemaImagenes(imagenes,
+            (Array.isArray(adjuntos) ? adjuntos : []).reduce((s, a) => s + Math.floor((String(a.dataBase64).length * 3) / 4), 0));
+        if (problemaImg) return res.status(400).json({ success: false, message: problemaImg });
 
         // ------------------------------------------------------------------
         // MARCAS INVENTADAS · se corta acá, no solo en la vista previa
@@ -1789,7 +1838,7 @@ export const enviarCampana = async (req, res) => {
         // apretar. Más allá de eso, repetir suele ser a propósito.
         // Desde una planilla no hay ids de empresa, así que la huella se arma con
         // las direcciones: es lo que identifica el mismo envío a la misma gente.
-        const huella = huellaDe(asunto, cuerpo,
+        const huella = huellaDe(asunto, cuerpoCompleto,
             desdeExcel ? conCorreo.flatMap(d => d.correos) : empresaIds);
         if (!soloPrueba) {
             const { rows: repe } = await pool.query(
@@ -1852,7 +1901,7 @@ export const enviarCampana = async (req, res) => {
                     const { rowCount } = await pool.query(
                         `INSERT INTO correo_aprobacion (organizacion_id, huella, asunto, cuerpo, total, motivo, pedida_por)
                          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-                        [org, huella, asunto.trim().slice(0, 300), cuerpo, conCorreo.length, motivo, req.user?.usuarioId]);
+                        [org, huella, asunto.trim().slice(0, 300), cuerpoCompleto, conCorreo.length, motivo, req.user?.usuarioId]);
                     if (rowCount) {
                         const { rows: otros } = await pool.query(
                             `SELECT id FROM usuario WHERE organizacion_id = $1 AND activo AND rol::text = 'Administrador' AND id <> $2`, [org, req.user?.usuarioId]);
@@ -1889,7 +1938,7 @@ export const enviarCampana = async (req, res) => {
                 (organizacion_id, asunto, cuerpo, firma, firma_imagen, remitente,
                  plantilla_id, estado, total, huella, enviado_por, es_prueba)
              VALUES ($1,$2,$3,$4,$5,$6,$7,'enviando',$8,$9,$10,$11) RETURNING id`,
-            [org, asunto.trim().slice(0, 300), cuerpo, firmaFinal, firmaImgFinal, remitente,
+            [org, asunto.trim().slice(0, 300), cuerpoCompleto, firmaFinal, firmaImgFinal, remitente,
              plantillaId || null, lista.length,
              // Sin huella en las pruebas: si no, probar dos veces el mismo texto
              // dispararía el aviso de «campaña repetida».
@@ -1964,7 +2013,8 @@ export const enviarCampana = async (req, res) => {
             // Los adjuntos se escriben UNA vez en disco y se reusan para todos:
             // la cascada de envío los lee por ruta de archivo, y volver a
             // escribirlos por destinatario sería 130 veces el mismo trabajo.
-            const rutasTemp = await guardarAdjuntos(adjuntos);
+            const imagenesAdj = await guardarImagenes(imagenes);
+            const rutasTemp = [...await guardarAdjuntos(adjuntos), ...imagenesAdj];
             // La firma se suma a los adjuntos, pero con `cid`: el cliente la
             // muestra dentro del correo en vez de listarla como archivo.
             const firmaAdj = await guardarFirmaInline(firmaImgFinal);
@@ -2040,7 +2090,8 @@ export const enviarCampana = async (req, res) => {
                             html: armarHtml(
                                 d.cuerpoFinal, firmaFinal, firmaImgFinal,
                                 soloPrueba ? null : urlBajaPara(d.correos, org),
-                                botonInteresa ? botonInteres(d.envioId) : ''
+                                botonInteresa ? botonInteres(d.envioId) : '',
+                                d.asuntoFinal
                             ),
                             ...(paraEnviar.length ? { attachments: paraEnviar } : {}),
                     };

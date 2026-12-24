@@ -14,10 +14,13 @@
 // reemplazo, se cambia en un solo lugar.
 //
 // LO QUE NO TIENE, A PROPÓSITO
-//   · imágenes — Gmail borra las imágenes `data:` de los correos que recibe, y
-//     eso ya está documentado en el módulo. Un botón que produce algo que el
-//     cliente no va a ver es peor que no tener el botón. La firma con logo sí
-//     funciona porque viaja aparte, como adjunto en línea con `cid:`.
+//   · imágenes, donde el envío no las soporta (responder un correo). Con
+//     `conImagenes` sí hay botón, y también se pueden pegar o arrastrar: el
+//     servidor las manda como adjunto en línea (lib/correoImagenes.js).
+//     Hasta el 24-12-2026 no había botón pero el navegador igual dejaba
+//     arrastrar una: se veía en pantalla y el cliente recibía el correo en
+//     blanco. La regla ahora es que lo que no se puede enviar no se queda en el
+//     editor.
 //   · tipografía — el correo la define en su envoltorio, y un `font-family` por
 //     párrafo se ve distinto en cada cliente de correo.
 //
@@ -28,8 +31,11 @@
 import React, { useRef, useEffect, useImperativeHandle, forwardRef, useState } from 'react';
 import {
     Bold, Italic, Underline, List, ListOrdered, Link2, Undo2, Redo2,
-    AlignLeft, AlignCenter, AlignRight, Eraser, Palette,
+    AlignLeft, AlignCenter, AlignRight, Eraser, Palette, ImagePlus, Loader2,
 } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import { esImagenData } from '@/lib/correoImagenes';
+import { prepararImagen } from '@/lib/imagenNavegador';
 
 const COLORES = [
     ['#1f2937', 'Negro'], ['#199b4d', 'Verde'], ['#b45309', 'Ámbar'],
@@ -53,7 +59,9 @@ const Boton = ({ onClick, title, activo, children }) => (
 
 const Separador = () => <span className="w-px h-4 bg-[#efe8dd] mx-0.5" />;
 
-const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 260 }, ref) => {
+const esArchivoImagen = (f) => /^image\//.test(f?.type || '');
+
+const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 260, conImagenes = false }, ref) => {
     const caja = useRef(null);
     // Lo último que emitimos. Sirve para no volver a escribir el HTML dentro
     // del div mientras la persona escribe: hacerlo le mandaría el cursor al
@@ -65,21 +73,74 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
     const rango = useRef(null);
     const [paleta, setPaleta] = useState(false);
     const [vacio, setVacio] = useState(!value);
+    const entradaImagen = useRef(null);
+    const [poniendoImagen, setPoniendoImagen] = useState(false);
+    const estaVacio = () => !caja.current?.textContent.trim() && !caja.current?.querySelector('img');
 
     useEffect(() => {
         if (!caja.current) return;
         if ((value || '') !== ultimoHtml.current) {
             caja.current.innerHTML = value || '';
             ultimoHtml.current = value || '';
-            setVacio(!caja.current.textContent.trim());
+            setVacio(estaVacio());
+            if (revisarImagenes()) emitir();
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value]);
 
     const emitir = () => {
+        revisarImagenes();
         const html = caja.current?.innerHTML || '';
         ultimoHtml.current = html;
-        setVacio(!caja.current?.textContent.trim());
+        setVacio(estaVacio());
         onChange?.(html);
+    };
+
+    // Toda imagen que llegue al editor pasa por acá, venga de donde venga
+    // (arrastrada, un HTML subido, una plantilla). `width` marca las que ya están
+    // listas; las demás se achican, y las que no se pueden enviar se sacan.
+    const revisarImagenes = () => {
+        const pendientes = [...(caja.current?.querySelectorAll('img') || [])].filter((i) => !(conImagenes && i.hasAttribute('width') && esImagenData(i.getAttribute('src'))));
+        let fuera = 0;
+        for (const img of pendientes) {
+            if (!conImagenes || !esImagenData(img.getAttribute('src'))) { img.remove(); fuera++; continue; }
+            if (img.dataset.preparando) continue;
+            img.dataset.preparando = '1';
+            prepararImagen(img.getAttribute('src'))
+                .then(({ data, ancho }) => { img.src = data; img.setAttribute('width', ancho); img.removeAttribute('data-preparando'); })
+                .catch(() => img.remove())
+                .finally(() => { if (caja.current?.isConnected) emitir(); });
+        }
+        if (fuera) {
+            toast({
+                variant: 'destructive',
+                title: fuera === 1 ? 'Se quitó una imagen' : `Se quitaron ${fuera} imágenes`,
+                description: conImagenes
+                    ? 'Venía de otra página y no le llegaría al cliente. Guárdala en tu equipo y agrégala con el botón de imagen.'
+                    : 'En este mensaje no se pueden poner imágenes.',
+            });
+        }
+        return fuera;
+    };
+
+    const ponerArchivos = async (archivos) => {
+        if (!conImagenes) {
+            toast({ variant: 'destructive', title: 'Acá no se pueden poner imágenes', description: 'En este mensaje solo va texto.' });
+            return;
+        }
+        setPoniendoImagen(true);
+        for (const archivo of archivos) {
+            try {
+                const { data, ancho } = await prepararImagen(archivo);
+                restaurar();
+                document.execCommand('insertHTML', false, `<img src="${data}" alt="" width="${ancho}"><p><br></p>`);
+                recordar();
+            } catch (e) {
+                toast({ variant: 'destructive', title: `No se pudo poner «${archivo.name || 'la imagen'}»`, description: e.message });
+            }
+        }
+        setPoniendoImagen(false);
+        emitir();
     };
 
     // Dónde estaba el cursor. Lo necesita «Insertar variable», que vive FUERA
@@ -146,9 +207,38 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
 
     const pegarPlano = (e) => {
         e.preventDefault();
-        const texto = (e.clipboardData || window.clipboardData).getData('text/plain');
+        const datos = e.clipboardData || window.clipboardData;
+        const texto = datos.getData('text/plain');
+        // Una captura copiada no trae texto. Desde Word o Excel vienen las dos
+        // cosas, y ahí lo que se quiere es el texto.
+        const imagenes = [...(datos.files || [])].filter(esArchivoImagen);
+        if (imagenes.length && !texto) { recordar(); ponerArchivos(imagenes); return; }
         document.execCommand('insertText', false, texto);
         emitir();
+    };
+
+    // Al hacer clic sobre una imagen el navegador enfoca el editor pero deja el
+    // cursor donde estaba, incluso fuera: se escribía y no aparecía nada.
+    const cursorTrasImagen = (e) => {
+        if (e.target.tagName !== 'IMG') return;
+        const r = document.createRange();
+        r.setStartAfter(e.target); r.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges(); sel.addRange(r);
+        recordar();
+    };
+
+    // Soltar un archivo sobre el editor: sin esto, el navegador ABRE la imagen y se
+    // pierde el correo a medio escribir.
+    const soltar = (e) => {
+        const archivos = [...(e.dataTransfer?.files || [])];
+        if (!archivos.length) return;
+        e.preventDefault();
+        const punto = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+        if (punto && caja.current?.contains(punto.startContainer)) rango.current = punto;
+        const imagenes = archivos.filter(esArchivoImagen);
+        if (imagenes.length) ponerArchivos(imagenes);
+        else toast({ variant: 'destructive', title: 'Eso no es una imagen', description: 'Los demás archivos van en «Adjuntos».' });
     };
 
     // `overflow-hidden` NO va en el marco de abajo: anula el `sticky` de la barra
@@ -194,6 +284,17 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
                 <Boton onClick={() => cmd('justifyRight')} title="Derecha"><AlignRight size={14} /></Boton>
                 <Separador />
                 <Boton onClick={ponerEnlace} title="Insertar enlace"><Link2 size={14} /></Boton>
+                {conImagenes && (
+                    <>
+                        <input ref={entradaImagen} type="file" accept="image/*" multiple className="hidden" data-testid="imagen-correo"
+                            onChange={(e) => { const a = [...e.target.files]; e.target.value = ''; if (a.length) ponerArchivos(a); }} />
+                        <button type="button" disabled={poniendoImagen} title="Poner una imagen dentro del correo (PNG o JPG)"
+                            onMouseDown={(e) => { e.preventDefault(); recordar(); }} onClick={() => entradaImagen.current?.click()}
+                            className="h-7 px-2 inline-flex items-center gap-1 rounded-md text-xs font-semibold text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-50">
+                            {poniendoImagen ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />} Imagen
+                        </button>
+                    </>
+                )}
                 <select aria-label="Insertar un bloque" title="Insertar un bloque" value="" onMouseDown={recordar} onChange={(e) => ponerBloque(e.target.value)}
                     className="h-7 text-xs text-slate-600 bg-transparent border border-[#efe8dd] rounded-md px-1">
                     <option value="">Bloque</option><option value="boton">Botón</option><option value="destacado">Texto destacado</option><option value="separador">Línea</option>
@@ -228,10 +329,13 @@ const EditorRico = forwardRef(({ value, onChange, placeholder = '', minAlto = 26
                     onBlur={() => { recordar(); emitir(); }}
                     onKeyUp={recordar}
                     onMouseUp={recordar}
+                    onClick={cursorTrasImagen}
                     onPaste={pegarPlano}
+                    onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); }}
+                    onDrop={soltar}
                     className="px-3 py-3 text-xs text-slate-800 leading-relaxed outline-none
                                [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
-                               [&_a]:text-emerald-700 [&_a]:underline [&_p]:mb-2"
+                               [&_a]:text-emerald-700 [&_a]:underline [&_p]:mb-2 [&_img]:mx-auto"
                     style={{ minHeight: minAlto }}
                 />
             </div>

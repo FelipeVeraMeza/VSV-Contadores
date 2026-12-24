@@ -23,6 +23,10 @@ Si no lo haces, tus correos salen con la dirección por omisión de la oficina.
      vencida») y quedan marcados los clientes y puesto el texto. No envía nada.
 2. **Escribe** el asunto y el texto, o parte de una plantilla. Puedes agregar
    archivos: hasta 7 MB en total, los mismos para todos.
+   - **Imagen dentro del correo** (un saludo, un afiche): botón **Imagen** sobre el
+     texto. También puedes pegarla o arrastrarla. PNG o JPG, hasta 10; se achica sola.
+     Acompáñala con una línea de texto: un correo que es solo una imagen cae más
+     fácil en spam.
 3. **Revisa cómo queda** con cada cliente en **Vista previa**. Lee los avisos antes de seguir: datos en
    blanco o en cero, datos que no existen y correos repetidos.
 4. Escribe tu dirección en **Prueba a** y presiona **Probar**. Sale un solo correo.
@@ -99,6 +103,8 @@ una nueva.
 | «Ya hay un envío en curso» | Espera a que termine: sale uno a la vez |
 | Avisa que ya enviaste lo mismo | Míralo en Enviados antes de repetirlo |
 | «Estos datos no existen» | Hay una marca mal escrita; bórrala y usa los botones |
+| «Probar» y «Enviar» están apagados | Al lado dice qué falta: a quién, el asunto o el texto |
+| «Se quitó una imagen» | Venía de otra página y no le llegaría al cliente. Guárdala en tu equipo y agrégala con el botón **Imagen** |
 | Un adjunto no entra | Pesa más de 7 MB: comprímelo o envía un enlace |
 | Un cliente dice que no le llegó | Busca su correo en Enviados y revisa el estado |
 

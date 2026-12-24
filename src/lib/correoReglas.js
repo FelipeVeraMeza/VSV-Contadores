@@ -3,6 +3,8 @@
 // El motor está en services/correo/reglas.js. Todas parten APAGADAS.
 // ============================================================================
 
+import { separarImagenes, tieneImagen } from './correoImagenes.js';
+
 // cliente: true = le escribe a un cliente sola.
 export const REGLAS = [
   { clave: 'ov_seguimiento', grupo: 'Ventas', cliente: true, nombre: 'Seguimiento de la oficina virtual por correo y WhatsApp', que: 'A quien no terminó de pagar: correo y WhatsApp a las 2 horas y después cada 2 días, máximo 3 veces. Incluye a quienes quedaron sin pagar en los últimos 14 días. La IA contesta si responde por WhatsApp. Reemplaza a «Invitar a terminar».' },
@@ -57,8 +59,10 @@ export function sugerirCorreo(correo) {
 }
 
 // ---- Revisión antes de enviar ------------------------------------------------
-export function revisarCorreo(asunto = '', html = '') {
+export function revisarCorreo(asunto = '', crudo = '') {
   const avisos = [];
+  // Las imágenes viajan aparte: su peso no cuenta para el corte de Gmail.
+  const html = separarImagenes(crudo).cuerpo;
   const texto = String(html).replace(/<[^>]+>/g, ' ');
   const letras = asunto.replace(/\{\{.*?\}\}/g, '').replace(/[^\p{L}]/gu, '');
   if (letras.length > 8 && letras === letras.toUpperCase()) avisos.push('El asunto está todo en mayúsculas.');
@@ -70,6 +74,7 @@ export function revisarCorreo(asunto = '', html = '') {
   if (enlaces.some((u) => /^http:\/\//i.test(u))) avisos.push('Hay un enlace sin https.');
   if (enlaces.some((u) => !u.trim() || u === '#' || /localhost|127\.0\.0\.1/i.test(u) || /^https?:\/\/?$/i.test(u))) avisos.push('Hay un enlace que no lleva a ninguna parte.');
   if (html.length > 100000) avisos.push('El correo es muy pesado: Gmail lo va a cortar.');
+  if (tieneImagen(html) && texto.replace(/&nbsp;|\s/g, '').length < 20) avisos.push('Es solo una imagen. Agrega una línea de texto: baja el riesgo de caer en spam.');
   return avisos;
 }
 

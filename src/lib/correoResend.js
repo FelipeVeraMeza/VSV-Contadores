@@ -67,7 +67,8 @@ export function htmlATexto(html) {
         if (/^cid:|^#/.test(href)) return limpio;
         return limpio && limpio !== href ? `${limpio} (${href})` : href;
     });
-    t = t.replace(/<img[^>]*>/gi, '');
+    // La descripción de la imagen es lo único que queda de ella en texto plano.
+    t = t.replace(/<img[^>]*>/gi, (img) => { const alt = img.match(/\balt="([^"]+)"/i)?.[1]; return alt ? `${alt}\n` : ''; });
     t = t.replace(/<br\s*\/?>/gi, '\n');
     t = t.replace(/<\/(p|div|h[1-6]|li|tr|table|blockquote)>/gi, '\n');
     t = t.replace(/<li[^>]*>/gi, '• ');

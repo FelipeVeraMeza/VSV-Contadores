@@ -15,8 +15,9 @@
 // antes de llegar.
 // ============================================================================
 import React from 'react';
+import { esImagenData } from '@/lib/correoImagenes';
 
-const HTML = /<(p|br|div|span|strong|b|em|i|u|s|a|ul|ol|li|h[1-3]|blockquote|table)\b[^>]*>/i;
+const HTML = /<(p|br|div|span|strong|b|em|i|u|s|a|ul|ol|li|h[1-3]|blockquote|table|img)\b[^>]*>/i;
 
 export const esHtmlCorreo = (texto) => HTML.test(String(texto || ''));
 
@@ -68,6 +69,12 @@ const limpiarElemento = (el) => {
         if (hijo.nodeType === 8) { hijo.remove(); continue; }            // comentario
         if (hijo.nodeType !== 1) continue;                               // texto: queda
         limpiarElemento(hijo);
+        // Solo imágenes incrustadas: una de otra página avisaría a su dueño que se
+        // abrió el correo.
+        if (hijo.tagName === 'IMG' && esImagenData(hijo.getAttribute('src'))) {
+            for (const { name } of [...hijo.attributes]) if (!['src', 'alt', 'width'].includes(name.toLowerCase())) hijo.removeAttribute(name);
+            continue;
+        }
         if (!PERMITIDAS.has(hijo.tagName)) {
             // Lo peligroso se va con su contenido; el resto se «desenvuelve».
             if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|FORM|INPUT|BUTTON|SELECT|TEXTAREA|LINK|META|NOSCRIPT|SVG|MATH|IMG|VIDEO|AUDIO|BASE|TITLE|HEAD)$/.test(hijo.tagName)) {
@@ -116,7 +123,7 @@ const CuerpoCorreo = ({ texto, className = '' }) => {
     return (
         <div
             className={`[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5
-                        [&_a]:text-emerald-700 [&_a]:underline [&_p]:mb-2 ${className}`}
+                        [&_a]:text-emerald-700 [&_a]:underline [&_p]:mb-2 [&_img]:mx-auto ${className}`}
             dangerouslySetInnerHTML={{ __html: limpio }}
         />
     );

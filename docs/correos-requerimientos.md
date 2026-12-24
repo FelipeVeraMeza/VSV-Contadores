@@ -94,6 +94,7 @@ Contexto técnico que condiciona todo lo demás:
 | RF-CO-17 | **Imagen** en la firma (logo) | 🟡 | Se achica a 400px y viaja como data URI |
 | RF-CO-18 | Dar formato: negrita, cursiva, **enlaces** | ✅ | `EditorRico.jsx`, sin librerías. Lo usan Plantillas, Responder y Envío |
 | RF-CO-19 | Adjuntar archivos (PDF del informe, cartola, etc.) | ✅ | Era «el más pedido de los que faltan». Ya funciona |
+| RF-CO-19b | **Imagen dentro del correo** (saludo, afiche) | ✅ | 24-12-2026. Botón «Imagen», pegar o arrastrar. Viaja como adjunto en línea (`cid:`), no como `data:`, que Gmail borra. `src/lib/correoImagenes.js`, prueba `correo-imagenes` |
 | RF-CO-20 | Guardar un borrador sin enviarlo | ❌ | Se puede guardar como plantilla; no hay borrador automático |
 | RF-CO-21 | Responder-a (`reply-to`) distinto del remitente | ✅ | |
 | RF-CO-22 | Copia y copia oculta (CC / CCO) | ✅ | |

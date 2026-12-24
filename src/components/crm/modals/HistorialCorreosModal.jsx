@@ -24,6 +24,7 @@ import { toast } from '@/components/ui/use-toast';
 import { claveEntrega, estadoDe, estadoEntrega } from '@/components/comunicaciones/estadoEntrega';
 import { historialCampanasApi, detalleCampanaApi, cancelarCampanaApi } from '@/services/correosService';
 import CuerpoCorreo from '@/components/comunicaciones/CuerpoCorreo';
+import { ponerImagenes } from '@/lib/correoImagenes';
 
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
 const getSessionId = () => getUser().sessionId;
@@ -66,6 +67,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
 
     const [busqueda, setBusqueda] = useState('');
     const [filtro, setFiltro] = useState('todos');
+    const [imagenes, setImagenes] = useState([]);   // las del correo: una vez, no por destinatario
     const [abierto, setAbierto] = useState(null);   // el destinatario cuyo texto se está leyendo
     // Las pruebas no se mezclan con lo que salió a clientes. Se pueden ver
     // igual: mientras se prepara una campaña, TODO lo enviado son pruebas.
@@ -110,6 +112,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
             if (yo !== pedidoDetalle.current) return;          // ya se eligió otra
             if (!d.success) throw new Error(d.message);
             setEnvios(d.envios || []);
+            setImagenes(d.imagenes || []);
         } catch (e) {
             if (yo !== pedidoDetalle.current) return;
             toast({ variant: 'destructive', title: 'No se pudo cargar el detalle', description: e.message });
@@ -308,7 +311,7 @@ export const HistorialCorreos = ({ onClose = null }) => {
                                                 {/* Los envíos de antes del editor están en texto
                                                     plano y los nuevos en HTML: el componente
                                                     distingue y muestra cada uno como corresponde. */}
-                                                <CuerpoCorreo texto={e.cuerpoFinal}
+                                                <CuerpoCorreo texto={ponerImagenes(e.cuerpoFinal, imagenes)}
                                                     className="text-xs text-slate-700 leading-relaxed" />
                                             </div>
                                         </div>

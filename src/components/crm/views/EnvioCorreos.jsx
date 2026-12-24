@@ -33,7 +33,8 @@ import LogoUploader from '@/components/ui/LogoUploader';
 import HistorialCorreosModal from '@/components/crm/modals/HistorialCorreosModal';
 import PlantillasCorreo from '@/components/comunicaciones/PlantillasCorreo';
 import EditorRico from '@/components/comunicaciones/EditorRico';
-import CuerpoCorreo, { aHtmlEditor } from '@/components/comunicaciones/CuerpoCorreo';
+import CuerpoCorreo, { aHtmlEditor, sanearHtml } from '@/components/comunicaciones/CuerpoCorreo';
+import { separarImagenes, ponerImagenes, pesoImagenes, problemaImagenes, tieneImagen } from '@/lib/correoImagenes';
 import { getCrmDataApi } from '@/services/crmService';
 // Vencidas / por vencer / sin fecha. Vive aparte para poder probarlo: acá dentro
 // no se podía, y el 15-09 salieron tres cobros a clientes que estaban en plazo.
@@ -65,6 +66,7 @@ const inp = 'w-full bg-slate-50 border border-[#efe8dd] rounded-lg px-3 py-2 tex
 const HTML_CORREO = /<(p|br|div|span|strong|b|em|i|u|s|a|ul|ol|li|h[1-3]|blockquote|table)\b[^>]*>/i;
 const conTexto = (v) => {
     const s = String(v || '');
+    if (tieneImagen(s)) return true;      // un correo que es solo una imagen sirve
     if (!HTML_CORREO.test(s)) return !!s.trim();
     return !!s.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
 };
@@ -265,16 +267,29 @@ const EnvioCorreos = () => {
     const subirHtml = async (file, input) => {
         if (!file) return;
         if (input) input.value = '';
-        if (file.size > 500 * 1024) {
-            toast({ variant: 'destructive', title: 'HTML muy pesado', description: 'El archivo pasa de 500 KB: los clientes de correo lo cortan.' });
+        if (file.size > 20 * 1024 * 1024) {
+            toast({ variant: 'destructive', title: 'HTML muy pesado', description: 'El archivo pasa de 20 MB.' });
             return;
         }
         const texto = await file.text();
-        const cuerpoHtml = (texto.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? texto).trim();
-        if (String(cuerpo || '').replace(/<[^>]*>/g, '').trim()
+        const deLaPagina = (texto.match(/<body[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? texto).trim();
+        // Se limpia ACÁ con las mismas reglas del servidor (24-12-2026): el editor
+        // tiene que mostrar lo que va a llegar, no lo que traía el archivo.
+        const cuerpoHtml = sanearHtml(deLaPagina);
+        // Las imágenes no cuentan: viajan aparte y el editor las achica.
+        if (separarImagenes(cuerpoHtml).cuerpo.length > 500 * 1024) {
+            toast({ variant: 'destructive', title: 'HTML muy pesado', description: 'El texto pasa de 500 KB: los clientes de correo lo cortan.' });
+            return;
+        }
+        const perdidas = (deLaPagina.match(/<img\b/gi) || []).length - (cuerpoHtml.match(/<img\b/gi) || []).length;
+        if (conTexto(cuerpo)
             && !window.confirm('El archivo va a reemplazar el texto que ya escribiste. ¿Seguir?')) return;
         setCuerpo(cuerpoHtml);
         setPrevia(null);
+        if (perdidas > 0) {
+            toast({ variant: 'destructive', title: `${perdidas} ${perdidas === 1 ? 'imagen no se pudo traer' : 'imágenes no se pudieron traer'}`, description: 'Están en otra página, no dentro del archivo. Agrégalas con el botón «Imagen».', duration: 12000 });
+            return;
+        }
         toast({ title: 'HTML cargado', description: `«${file.name}». Revisa la vista previa antes de enviar.` });
     };
 
@@ -402,7 +417,7 @@ const EnvioCorreos = () => {
     const agregarAdjunto = async (e) => {
         const files = [...(e.target.files || [])];
         if (adjRef.current) adjRef.current.value = '';
-        let total = adjuntos.reduce((s, a) => s + (a.tamano || 0), 0);
+        let total = adjuntos.reduce((s, a) => s + (a.tamano || 0), 0) + pesoImagenes(separarImagenes(cuerpo).imagenes);
         for (const f of files) {
             if (f.size > MAX_ADJ) {
                 toast({ variant: 'destructive', title: 'Archivo muy grande', description: `«${f.name}» pesa ${kb(f.size)} y el máximo es 7 MB.` });
@@ -776,6 +791,12 @@ const EnvioCorreos = () => {
             : { empresaIds: seleccion },
         [modo, filasAEnviar, colCorreo, seleccion]);
 
+    // Las imágenes salen del texto para la vista previa: ya están en esta pantalla y
+    // no hace falta subirlas en cada pausa al escribir.
+    const { cuerpo: cuerpoLigero, imagenes } = useMemo(() => separarImagenes(cuerpo), [cuerpo]);
+    const problemaPeso = problemaImagenes(imagenes, adjuntos.reduce((s, a) => s + (a.tamano || 0), 0));
+    const avisos = useMemo(() => (conTexto(cuerpo) ? revisarCorreo(asunto, cuerpo) : []), [asunto, cuerpo]);
+
     // ---- vista previa ----
     // RESPUESTAS FUERA DE ORDEN.
     // Cada pedido lleva su número y solo se acepta la respuesta del último. Con
@@ -787,13 +808,14 @@ const EnvioCorreos = () => {
     // que se tipea y que vuelve la respuesta no corresponde, y enviar en ese
     // rato confirmaba con los números y el texto de antes.
     const [previaAlDia, setPreviaAlDia] = useState(false);
+    const [errorPrevia, setErrorPrevia] = useState(null);
 
     const verPrevia = useCallback(async () => {
-        if (!elegidos || !asunto.trim() || !conTexto(cuerpo)) return;
+        if (!elegidos || !asunto.trim() || !conTexto(cuerpoLigero)) return;
         const n = ++pedidoPrevia.current;
         setCargandoPrevia(true);
         try {
-            const r = await previewCampanaApi(getSessionId(), { ...destinos, asunto, cuerpo });
+            const r = await previewCampanaApi(getSessionId(), { ...destinos, asunto, cuerpo: cuerpoLigero });
             const d = await r.json();
             if (n !== pedidoPrevia.current) return;
             if (!d.success) throw new Error(d.message);
@@ -803,11 +825,12 @@ const EnvioCorreos = () => {
             setIndicePrevia(0);
         } catch (e) {
             if (n !== pedidoPrevia.current) return;
+            setErrorPrevia(e.message);
             toast({ variant: 'destructive', title: 'No se pudo calcular', description: e.message });
         } finally {
             if (n === pedidoPrevia.current) setCargandoPrevia(false);
         }
-    }, [destinos, elegidos, asunto, cuerpo]);
+    }, [destinos, elegidos, asunto, cuerpoLigero]);
 
     // La previa se recalcula sola al cambiar el texto, con un respiro para no
     // pedirla en cada tecla.
@@ -818,11 +841,12 @@ const EnvioCorreos = () => {
         // Lo que esté en vuelo ya no corresponde.
         pedidoPrevia.current++;
         setPreviaAlDia(false);
+        setErrorPrevia(null);
         setCargandoPrevia(false);
-        if (!elegidos || !asunto.trim() || !conTexto(cuerpo)) { setPrevia(null); return; }
+        if (!elegidos || !asunto.trim() || !conTexto(cuerpoLigero)) { setPrevia(null); return; }
         const t = setTimeout(verPrevia, 700);
         return () => clearTimeout(t);
-    }, [verPrevia, elegidos, asunto, cuerpo]);
+    }, [verPrevia, elegidos, asunto, cuerpoLigero]);
 
     // ---- enviar ----
     const enviar = async (soloPrueba) => {
@@ -894,7 +918,13 @@ const EnvioCorreos = () => {
         }
     };
 
-    const listo = elegidos > 0 && asunto.trim() && conTexto(cuerpo) && previa?.total > 0 && previaAlDia;
+    const listo = elegidos > 0 && asunto.trim() && conTexto(cuerpo) && previa?.total > 0 && previaAlDia && !problemaPeso;
+    // Por qué está apagado el botón. Antes quedaba gris sin decir nada.
+    const falta = [!elegidos && 'elegir a quién', !asunto.trim() && 'el asunto', !conTexto(cuerpo) && 'el texto o una imagen'].filter(Boolean);
+    const motivoApagado = listo || enviando ? null
+        : falta.length ? `Falta: ${falta.join(', ')}.`
+        : problemaPeso || errorPrevia || (previaAlDia && !previa?.total
+            ? 'Ninguno de los elegidos tiene un correo al que se le pueda escribir.' : 'Preparando la vista previa…');
     const actual = previa?.destinatarios?.[indicePrevia];
 
     // Los datos que se pueden insertar. Con una planilla abierta son SUS
@@ -1638,6 +1668,7 @@ const EnvioCorreos = () => {
                         <div className="mt-1">
                             <EditorRico
                                 ref={refEditor}
+                                conImagenes
                                 value={cuerpo}
                                 onChange={setCuerpo}
                                 placeholder={'Hola {{empresa}},\n\nLe recordamos que su plan {{plan}} tiene un valor de {{valor_plan}} mensuales.\n\nQuedamos atentos.'}
@@ -1816,9 +1847,9 @@ const EnvioCorreos = () => {
                             <button onClick={() => arrepentirse.current?.()} className="font-bold underline">Deshacer</button>
                         </div>
                     )}
-                    {conTexto(cuerpo) && revisarCorreo(asunto, cuerpo).length > 0 && (
+                    {avisos.length > 0 && (
                         <ul className="text-xs text-amber-800 bg-amber-50 rounded-lg px-3 py-2 space-y-0.5">
-                            {revisarCorreo(asunto, cuerpo).map(a => <li key={a}>{a}</li>)}
+                            {avisos.map(a => <li key={a}>{a}</li>)}
                         </ul>
                     )}
                     {!enviando && (
@@ -1855,6 +1886,7 @@ const EnvioCorreos = () => {
                             {programarPara && <button onClick={() => setProgramarPara('')} className="text-xs text-slate-500 underline">Ahora</button>}
                         </div>
                     )}
+                    {motivoApagado && <p role="status" className="text-xs text-slate-500">{motivoApagado}</p>}
                     <div className="flex gap-2">
                         {enviando ? (
                             <Button onClick={detener} disabled={deteniendo}
@@ -1928,7 +1960,7 @@ const EnvioCorreos = () => {
                             <p className="text-xs font-semibold text-slate-900">{actual.asunto}</p>
                             {/* Con formato, tal como le va a llegar. El servidor ya
                                 lo saneó al armar la previa. */}
-                            <CuerpoCorreo texto={actual.cuerpo} className="text-xs text-slate-700 leading-relaxed" />
+                            <CuerpoCorreo texto={ponerImagenes(actual.cuerpo, imagenes)} className="text-xs text-slate-700 leading-relaxed" />
                             {(firma || firmaImagen) && (
                                 <div className="border-t border-[#efe8dd] pt-2 mt-2">
                                     {firmaImagen && <img src={firmaImagen} alt="" className="max-w-[140px] h-auto mb-1.5" />}
