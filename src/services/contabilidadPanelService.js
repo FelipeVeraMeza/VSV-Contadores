@@ -8,4 +8,5 @@ export const panelContableApi = (sid, { desde, hasta }) => fetchWithAuth(`/conta
 export const registroExtraccionesApi = (sid, filtros = {}) => fetchWithAuth(`/contabilidad/registro?${consulta(filtros)}`, sid);
 export const extraerTodasApi = (sid, datos) => fetchWithAuth('/contabilidad/extraer-todas', sid, { method: 'POST', body: datos });
 export const progresoTodasApi = (sid) => fetchWithAuth('/contabilidad/extraer-todas', sid);
+export const agregarATodasApi = (sid, empresaId) => fetchWithAuth('/contabilidad/extraer-todas/agregar', sid, { method: 'POST', body: { empresaId } });
 export const detenerTodasApi = (sid) => fetchWithAuth('/contabilidad/extraer-todas/detener', sid, { method: 'POST' });

@@ -16,10 +16,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import express from 'express';
 import { abrirPostgres, ORG, OTRA_ORG } from '../rentaPostgres.mjs';
-import { correrLote, nuevoLote } from '../../src/services/extraccionTodas.js';
+import { correrLote, nuevoLote, sumarAlLote } from '../../src/services/extraccionTodas.js';
+import { crearCupo } from '../../src/lib/enParalelo.js';
+import { tipoFallaExtraccion } from '../../src/lib/declaraciones.js';
 import {
-    MESES_MAXIMO_TODAS, ORDEN_PROBLEMAS, SITUACION_SII, enPalabras, leFalta, loQueFalto, minutosDelLote, motivoLegible, situacionSii, tipoDeFallaGuardada,
-    totalesDelPanel, yaExtraidaHoy,
+    MESES_MAXIMO_TODAS, ORDEN_PROBLEMAS, SITUACION_SII, enPalabras, entraAlLote, leFalta, loQueFalto, minutosDelLote, motivoLegible, situacionSii, tipoDeFallaGuardada,
+    totalesDelPanel, yaExtraidaReciente,
 } from '../../src/lib/panelContable.js';
 import {
     calcularMontos, claveDeComprobante, claveDeDocumento, documentoEnRango, esNota, esNotaCredito, mesSii,
@@ -54,7 +56,30 @@ describe('La situación de cada empresa con el SII', () => {
     test('P · todo problema tiene su grupo, su texto y qué hacer', () => {
         const problemas = Object.keys(SITUACION_SII).filter((k) => SITUACION_SII[k].problema);
         assert.deepEqual([...problemas].sort(), [...ORDEN_PROBLEMAS].sort());
-        for (const [k, s] of Object.entries(SITUACION_SII)) assert.ok(s.t && s.corto && ['clave', 'extraer', 'ficha'].includes(s.accion), k);
+        for (const [k, s] of Object.entries(SITUACION_SII)) assert.ok(s.t && s.corto && (k === 'propia' ? s.accion === null : ['clave', 'extraer', 'ficha'].includes(s.accion)), k);
+    });
+    test('P · la empresa propia no es un problema ni se extrae, tenga o no clave', () => {
+        for (const extra of [{}, { tieneClave: false }, { tieneRut: false }, { ultima: falla('x') }]) assert.equal(situacionSii({ ...base, ...extra, esPrincipal: true }), 'propia');
+        assert.equal(SITUACION_SII.propia.problema, false);
+        assert.deepEqual(Object.keys(SITUACION_SII).filter((k) => !entraAlLote({ situacion: k })).sort(), ['clave', 'datos', 'propia', 'sin_clave']);
+    });
+    test('C · la clave rechazada sigue rechazada aunque la fila cambie por otra cosa (Previred, representante)', () => {
+        const ultima = falla('El SII respondió: "La Clave Tributaria ingresada no es correcta"', { tipo: 'clave' });
+        const con = (huella, probada) => situacionSii({ ...base, ultima, huella, claveCambiadaAt: '2026-12-20T12:00:00Z', rechazo: { at: ultima.at, huella: probada } });
+        assert.equal(con('aaa', 'aaa'), 'clave', 'misma clave, fila tocada después');
+        assert.equal(con('bbb', 'aaa'), 'clave_nueva');
+        assert.equal(con('bbb', null), 'clave_nueva', 'los registros antiguos no traen huella: manda la fecha');
+    });
+    test('C · una falla del servidor o un F29 recalculado después no vuelven buena la clave rechazada', () => {
+        const rechazo = { at: '2026-12-10T12:00:00Z', huella: 'aaa' };
+        assert.equal(situacionSii({ ...base, huella: 'aaa', rechazo, ultima: falla(SIN_RECURSOS) }), 'clave');
+        assert.equal(situacionSii({ ...base, huella: 'aaa', rechazo, ultima: { ok: true, at: '2026-12-15T12:00:00Z' } }), 'clave');
+    });
+    test('C · «máximo de sesiones» no es una clave mala: no se manda a cambiar una clave que está bien', () => {
+        const t = 'El SII respondió: "Usted ha superado el máximo de sesiones autenticadas en el sitio web del SII" (código 01.01.116.500.720.27)';
+        assert.equal(tipoFallaExtraccion(t), 'otro');
+        assert.equal(tipoDeFallaGuardada(t, 'clave'), 'otro', 'también lo ya anotado');
+        assert.equal(tipoFallaExtraccion('El SII respondió: "La Clave Tributaria ingresada no es correcta"'), 'clave');
     });
     test('C · con honorarios o gastos sin revisar, la empresa no está «al día»', () => {
         const f = { docs: 5, pendientes: 0, honorariosPendientes: 2, gastosPendientes: 0, situacion: 'al_dia' };
@@ -62,13 +87,15 @@ describe('La situación de cada empresa con el SII', () => {
         const t = totalesDelPanel([f, { ...f, honorariosPendientes: 0 }, { docs: 0, situacion: 'sin_clave' }]);
         assert.deepEqual([t.empresas, t.alDia, t.conPendientes, t.sinDocumentos, t.conProblema, t.extraibles], [3, 1, 1, 1, 1, 2]);
     });
-    test('P · «saltar las de hoy» exige que ya cubra esos meses y que haya salido bien', () => {
+    test('P · saltar las recién extraídas exige que ya cubra esos meses y que haya salido bien', () => {
         const hoy = new Date();
         const u = { ok: true, at: hoy.toISOString(), desde: '2026-10', hasta: '2026-11' };
-        assert.equal(yaExtraidaHoy({ ultima: u }, '2026-11', '2026-11'), true);
-        assert.equal(yaExtraidaHoy({ ultima: u }, '2026-11', '2026-12'), false);
-        assert.equal(yaExtraidaHoy({ ultima: { ...u, ok: false } }, '2026-11', '2026-11'), false);
-        assert.equal(yaExtraidaHoy({ ultima: { ...u, at: new Date(hoy - 864e5 * 2).toISOString() } }, '2026-11', '2026-11'), false);
+        assert.equal(yaExtraidaReciente({ ultima: u }, '2026-11', '2026-11'), true);
+        assert.equal(yaExtraidaReciente({ ultima: u }, '2026-11', '2026-12'), false);
+        assert.equal(yaExtraidaReciente({ ultima: { ...u, ok: false } }, '2026-11', '2026-11'), false);
+        assert.equal(yaExtraidaReciente({ ultima: { ...u, at: new Date(hoy - 864e5 * 2).toISOString() } }, '2026-11', '2026-11'), false);
+        // Un lote que empezó a las 23:30 y sigue pasada la medianoche.
+        assert.equal(yaExtraidaReciente({ ultima: { ...u, at: '2026-12-24T23:30:00' } }, '2026-11', '2026-11', new Date('2026-12-25T01:00:00')), true);
     });
     test('P · la demora se dice en palabras y crece con las empresas y los meses', () => {
         assert.ok(minutosDelLote(92, 1) < minutosDelLote(92, 2) && minutosDelLote(10, 1) < minutosDelLote(92, 1));
@@ -158,6 +185,51 @@ describe('Extraer todas', () => {
     });
 });
 
+describe('Una clave colocada a mitad del lote, y el tope de 4', () => {
+    const EMP = (n) => Array.from({ length: n }, (_, i) => ({ empresaId: `e${i}`, razonSocial: `EMPRESA ${i}` }));
+    const bien = { ok: true, meses: [{ periodo: '2026-11' }], compras: 2, ventas: 1, honorarios: { nuevas: 0 } };
+    const mala = { ok: false, error: 'El SII rechazó la clave', falla: 'clave', meses: [] };
+    test('P · la que falló vuelve a la cola y termina bien; las cuentas cuadran', async () => {
+        const empresas = EMP(6), veces = {};
+        const estado = nuevoLote({ empresas, desde: '2026-11', hasta: '2026-11', paralelo: 2 });
+        await correrLote(empresas, estado, { credencialesDe: async () => ({}), esperaMs: 1, extraer: async (e) => {
+            veces[e.empresaId] = (veces[e.empresaId] || 0) + 1;
+            await espera(3);
+            if (e.empresaId === 'e3') assert.equal(sumarAlLote(estado, empresas, { empresaId: 'e0', razonSocial: 'EMPRESA 0' }), true);
+            if (e.empresaId === 'e4') assert.equal(sumarAlLote(estado, empresas, { empresaId: 'nueva', razonSocial: 'NUEVA' }), true, 'la que no estaba entra');
+            return e.empresaId === 'e0' && veces.e0 === 1 ? mala : bien;
+        } });
+        assert.deepEqual([veces.e0, veces.nueva, estado.total, estado.terminadas, estado.listas, estado.conProblema], [2, 1, 7, 7, 7, 0]);
+        assert.equal(estado.compras, 14);
+        assert.equal(estado.filas.length, 7);
+    });
+    test('C · no se suma si el lote terminó, si se está deteniendo o si la empresa ya va', async () => {
+        const empresas = EMP(2);
+        const estado = nuevoLote({ empresas, desde: '2026-11', hasta: '2026-11', paralelo: 1 });
+        assert.equal(sumarAlLote(estado, empresas, empresas[0]), false, 'ya va en la cola');
+        assert.equal(sumarAlLote({ ...estado, detener: true }, empresas, { empresaId: 'x' }), false);
+        await correrLote(empresas, estado, { credencialesDe: async () => ({}), extraer: async () => mala });
+        assert.equal(estado.activo, true, 'el controlador todavía está avisando');
+        assert.equal(sumarAlLote(estado, empresas, empresas[0]), false, 'nadie la tomaría');
+        assert.equal(empresas.length, 2);
+    });
+    test('C · una empresa suelta con el lote corriendo no abre un quinto navegador, y no espera a las 20', async () => {
+        const cupo = crearCupo(4); let van = 0; let tope = 0; let terminadasAntes = null; let listas = 0;
+        const abrir = async () => { van++; tope = Math.max(tope, van); await espera(4); van--; };
+        const empresas = EMP(20);
+        const estado = nuevoLote({ empresas, desde: '2026-11', hasta: '2026-11', paralelo: 4 });
+        const lote = correrLote(empresas, estado, { cupo, credencialesDe: async () => ({}), extraer: async () => { await abrir(); listas++; return bien; } });
+        await espera(2);
+        const suelta = (async () => { await cupo.tomar({ primero: true }); try { terminadasAntes = listas; await abrir(); } finally { cupo.soltar(); } })();
+        await Promise.all([lote, suelta]);
+        assert.equal(tope, 4); assert.ok(terminadasAntes < 8, `esperó a ${terminadasAntes}`); assert.equal(cupo.enUso, 0);
+    });
+    test('P · un lote nuevo no hereda el ritmo que bajó el anterior', () => {
+        const cupo = crearCupo(4); cupo.bajar(); cupo.bajar(); assert.equal(cupo.limite, 2);
+        cupo.ajustar(4); assert.equal(cupo.limite, 4);
+    });
+});
+
 // ── 3. Las sumas y las rutas, sobre un Postgres desechable ─────────────────
 describe('El panel y sus rutas', () => {
     let pg; let servidor; let base; let quien; let encrypt;
@@ -174,6 +246,10 @@ describe('El panel y sus rutas', () => {
         if (clave) await pg.sql(`INSERT INTO empresa_credenciales (empresa_id, web_password_encrypted, updated_at) VALUES ($1, $2, now() - interval '30 days')`, [id, encrypt(clave)]);
         E[nombre] = id;
         return id;
+    };
+    const huellaDe = async (id) => {
+        const { huellaDeClave } = await import('../../src/utils/credencialesSii.js');
+        return huellaDeClave((await pg.sql('SELECT web_password_encrypted AS c FROM empresa_credenciales WHERE empresa_id = $1', [id]))[0].c);
     };
     const usuario = async (nombre, rol) => (await pg.sql(`INSERT INTO usuario (organizacion_id, nombre, rol, rut_encrypted, rut_hash, email_encrypted, email_hash, clave)
         VALUES ($1, $2, $3, 'x', $4, 'x', $4, 'x') RETURNING id`, [ORG, nombre, rol, `h-${nombre}`]))[0].id;
@@ -346,12 +422,53 @@ describe('El panel y sus rutas', () => {
         assert.equal((await pide('GET', '/extraer-todas', null, { ...ADMIN, organizacionId: OTRA_ORG })).lote, null, 'otra organización no lo ve');
     });
 
+    test('C · la empresa propia no se extrae: ni sola, ni en el lote, ni agregada', async () => {
+        await pg.sql(`INSERT INTO empresa_credenciales (empresa_id, web_password_encrypted) VALUES ($1, $2) ON CONFLICT (empresa_id) DO UPDATE SET web_password_encrypted = $2`, [E.FIRMA, encrypt('c')]);
+        const mes = { anioDesde: 2026, mesDesde: 11, anioHasta: 2026, mesHasta: 11 };
+        const r = await pide('POST', '/extraer-todas', { ...mes, empresaIds: [E.FIRMA] });
+        assert.equal(r.s, 400); assert.match(r.message, /nuestra empresa/i);
+        const { iniciarExtraccionSii } = await import('../../src/controllers/extraccionSii.controllers.js');
+        let salida; const res = { status(c) { this.c = c; return this; }, json(d) { salida = { s: this.c || 200, ...d }; return this; } };
+        await iniciarExtraccionSii({ user: ADMIN, body: { ...mes, empresaId: E.FIRMA } }, res);
+        assert.equal(salida.s, 400); assert.match(salida.message, /Facturación › Historial/);
+        const { progresoManual } = await import('../../src/utils/progresoExtraccionManual.js');
+        assert.equal([...progresoManual.keys()].some((k) => k.includes(E.FIRMA)), false, 'no queda marcada como en curso');
+        const f = (await pide('GET', '/panel?desde=2026-11-01&hasta=2026-11-30')).empresas.find((e) => e.esPrincipal);
+        assert.equal(f.situacion, 'propia'); assert.ok(f.docs > 0, 'sus cifras siguen en el panel');
+    });
+
+    test('C · agregar a la extracción: sin lote → 409, sin permiso → 403, dato malo → 400', async () => {
+        assert.equal((await pide('POST', '/extraer-todas/agregar', { empresaId: E.UNO })).s, 409);
+        assert.equal((await pide('POST', '/extraer-todas/agregar', { empresaId: 'x' })).s, 400);
+        assert.equal((await pide('POST', '/extraer-todas/agregar', { empresaId: E.UNO }, { ...ADMIN, rol: 'Consultor' })).s, 403);
+    });
+
+    test('I · un lote que se cortó se ofrece retomar, solo con las que faltan', async () => {
+        const { leerCorte } = await import('../../src/services/contabilidadPanel.js');
+        assert.equal(await leerCorte(ORG), null, 'el de recién terminó');
+        const anotar = (accion, hace, detalle, id = null) => pg.sql(`INSERT INTO bitacora_sistema (organizacion_id, usuario_nombre, modulo, accion, entidad, entidad_id, detalle, created_at)
+            VALUES ($1, 'Matías', 'contabilidad', $2, 'empresa', $3, $4, now() + interval '1 second' - $5::interval)`, [ORG, accion, id, JSON.stringify(detalle), hace]);
+        await pg.sql(`UPDATE bitacora_sistema SET created_at = now() - interval '5 days' WHERE accion LIKE 'extraer_todas%'`);
+        await anotar('extraer_todas', '2 hours', { desde: '2026-10', hasta: '2026-11', empresas: [E.UNO, E.DOS, E.TRES] });
+        await anotar('extraer_sii', '90 minutes', { lote: true, desde: '2026-10', hasta: '2026-11' }, E.UNO);
+        const c = await leerCorte(ORG);
+        assert.deepEqual([c.desde, c.hasta, c.total, c.usuario], ['2026-10', '2026-11', 3, 'Matías']);
+        assert.deepEqual([...c.faltan].sort(), [E.DOS, E.TRES].sort());
+        assert.equal(await leerCorte(OTRA_ORG), null);
+        await anotar('extraer_sii', '5 minutes', { lote: true }, E.DOS);
+        assert.equal(await leerCorte(ORG), null, 'terminó una hace poco: sigue viva');
+        await pg.sql(`UPDATE bitacora_sistema SET created_at = now() - interval '80 minutes' WHERE accion = 'extraer_sii' AND entidad_id = $1`, [E.DOS]);
+        await anotar('extraer_todas_fin', '70 minutes', {});
+        assert.equal(await leerCorte(ORG), null, 'terminó');
+        await pg.sql(`DELETE FROM bitacora_sistema WHERE accion = 'extraer_sii' OR accion LIKE 'extraer_todas%'`); // desechable: las pruebas que siguen parten limpias
+    });
+
     test('I · el registro: cada extracción con quién, cuándo, meses y motivo, y la situación del panel sale de ahí', async () => {
         const { registrarExtraccion } = await import('../../src/controllers/extraccionSii.controllers.js');
         const usuario = { user: ADMIN };
         const r = { desde: '2026-11', hasta: '2026-11', meses: [{ periodo: '2026-11' }], compras: 3, ventas: 1, honorarios: { nuevas: 2 } };
         await registrarExtraccion(usuario, { empresaId: E.UNO, razonSocial: 'UNO', resultado: { ...r, ok: true }, lote: true });
-        await registrarExtraccion(usuario, { empresaId: E.DOS, razonSocial: 'DOS', resultado: { ...r, ok: false, meses: [], falla: 'clave', error: 'El SII rechazó el RUT o la clave de la empresa.' } });
+        await registrarExtraccion(usuario, { empresaId: E.DOS, razonSocial: 'DOS', resultado: { ...r, ok: false, meses: [], falla: 'clave', error: 'El SII rechazó el RUT o la clave de la empresa.' }, huella: (await huellaDe(E.DOS)) });
         await registrarExtraccion(usuario, { empresaId: E.TRES, razonSocial: 'TRES', resultado: { ...r, ok: true, honorarios: { nuevas: 0, error: 'el SII no respondió' } } });
         const { registro } = await pide('GET', '/registro');
         const de = (n) => registro.find((x) => x.razonSocial === n);
@@ -363,7 +480,21 @@ describe('El panel y sus rutas', () => {
         assert.equal((await pide('GET', '/registro', null, { ...ADMIN, organizacionId: OTRA_ORG })).registro.length, 0);
         const p = await pide('GET', '/panel?desde=2026-11-01&hasta=2026-11-30');
         const sit = Object.fromEntries(p.empresas.map((e) => [e.razonSocial, e.situacion]));
-        assert.deepEqual(sit, { FIRMA: 'sin_extraer', UNO: 'al_dia', DOS: 'clave', TRES: 'incompleta', 'SIN CLAVE': 'sin_clave', 'SIN RUT': 'datos' });
+        assert.deepEqual(sit, { FIRMA: 'propia', UNO: 'al_dia', DOS: 'clave', TRES: 'incompleta', 'SIN CLAVE': 'sin_clave', 'SIN RUT': 'datos' });
+    });
+
+    test('C · la clave rechazada no entra al lote, aunque la pantalla la pida; guardar Previred no la reactiva', async () => {
+        const mes = { anioDesde: 2026, mesDesde: 11, anioHasta: 2026, mesHasta: 11 };
+        await pg.sql('UPDATE empresa_credenciales SET updated_at = now() WHERE empresa_id = $1', [E.DOS]); // lo que hace Previred
+        const p = await pide('GET', '/panel?desde=2026-11-01&hasta=2026-11-30');
+        assert.equal(p.empresas.find((e) => e.razonSocial === 'DOS').situacion, 'clave');
+        assert.doesNotMatch(JSON.stringify(p), /huella/, 'la huella se queda en el servidor');
+        const r = await pide('POST', '/extraer-todas', { ...mes, empresaIds: [E.DOS] });
+        assert.equal(r.s, 400); assert.match(r.message, /bloquea la cuenta/);
+        const junto = await pide('POST', '/extraer-todas', { ...mes, empresaIds: [E.DOS, E.FIRMA, E['SIN CLAVE']] });
+        assert.deepEqual([junto.s, junto.total], [200, 1]);
+        await espera(400);
+        assert.deepEqual((await pide('GET', '/extraer-todas')).lote.filas.map((f) => f.razonSocial), ['SIN CLAVE']);
     });
 
     test('I · cambiar la clave desde Contabilidad: queda quién y dónde, nunca la clave, y la empresa pasa a «clave nueva»', async () => {
@@ -416,7 +547,13 @@ describe('La pantalla', () => {
         const panel = leer('src/components/contabilidad/PanelTodasLasEmpresas.jsx');
         assert.doesNotMatch(panel, /accountingService|contabilizarHonorarios|\/accounting\//, 'el panel no escribe asientos');
     });
+    test('P · la clave se puede escribir donde falló: una empresa, todas y «Claves y problemas», con el mismo campo', () => {
+        for (const f of ['modals/SyncSIIModal', 'modals/ExtraerTodasModal', 'PanelTodasLasEmpresas']) assert.match(leer(`src/components/contabilidad/${f}.jsx`), /<CampoClaveSii/, f);
+        const campo = leer('src/components/contabilidad/CampoClaveSii.jsx');
+        assert.match(campo, /guardarClaveSiiApi\(sid, empresaId/); assert.match(campo, /WebkitTextSecurity: 'disc'/);
+        assert.doesNotMatch(campo, /type="password"|type=\{/, 'con type=password el navegador ofrece guardar la clave del cliente');
+    });
     test('C · la clave no se muestra ni se guarda en el navegador', () => {
-        for (const f of [...CON_BOTON, 'src/components/declaraciones/ClavesSii.jsx']) assert.doesNotMatch(leer(f), /localStorage[^\n]*clave/i, f);
+        for (const f of [...CON_BOTON, 'src/components/declaraciones/ClavesSii.jsx', 'src/components/contabilidad/CampoClaveSii.jsx']) assert.doesNotMatch(leer(f), /localStorage[^\n]*clave/i, f);
     });
 });

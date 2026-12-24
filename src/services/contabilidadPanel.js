@@ -20,6 +20,7 @@ import { pool } from '../database/db.js';
 import { decrypt } from '../utils/crypto.js';
 import { esRangoDeMeses } from '../lib/documento.js';
 import { situacionSii, tipoDeFallaGuardada, motivoLegible } from '../lib/panelContable.js';
+import { huellaDeClave } from '../utils/credencialesSii.js';
 
 const RUT_LIMPIO = (col) => `regexp_replace(upper(coalesce(${col}, '')), '[^0-9K]', '', 'g')`;
 const DIA = `(d.fecha_emision AT TIME ZONE 'UTC')::date`;
@@ -70,13 +71,16 @@ const SQL_DOCUMENTOS = `
 //   · el historial del F29: lo que se extrajo desde Declaraciones.
 // El F29 también anota lo que bajó Contabilidad («origen: contabilidad»): si la
 // bitácora ya lo tiene, esa copia no se cuenta dos veces.
+// `huella`: con qué clave se probó. `entro`: si de verdad se entró al SII (el F29
+// también anota cuando recalcula con lo ya descargado, y eso no prueba la clave).
 const SQL_EXTRACCIONES = `
     SELECT b.id, b.entidad_id::uuid AS empresa_id, b.created_at AS at, b.usuario_nombre AS usuario,
            b.resultado = 'ok' AS ok, b.resultado, b.detalle->>'falla' AS tipo, b.detalle->>'motivo' AS motivo,
            b.detalle->>'desde' AS desde, b.detalle->>'hasta' AS hasta,
            CASE WHEN b.detalle->>'lote' = 'true' THEN 'todas' ELSE 'contabilidad' END AS origen,
            (b.detalle->>'compras')::int AS compras, (b.detalle->>'ventas')::int AS ventas,
-           (b.detalle->>'honorarios')::int AS honorarios, (b.detalle->>'omitidos')::int AS omitidos
+           (b.detalle->>'honorarios')::int AS honorarios, (b.detalle->>'omitidos')::int AS omitidos,
+           b.detalle->>'huella' AS huella, true AS entro
       FROM bitacora_sistema b
      WHERE b.modulo = 'contabilidad' AND b.accion = 'extraer_sii' AND b.entidad = 'empresa'
        AND b.organizacion_id IS NOT DISTINCT FROM $1::uuid
@@ -90,7 +94,7 @@ const SQL_EXTRACCIONES = `
            CASE WHEN ev.detalle->>'origen' = 'contabilidad' THEN 'contabilidad' ELSE 'f29' END,
            (ev.detalle->>'compras')::int, (ev.detalle->>'ventas')::int,
            CASE WHEN jsonb_typeof(ev.detalle->'honorarios') = 'number' THEN (ev.detalle->>'honorarios')::int END,
-           (ev.detalle->>'omitidos')::int
+           (ev.detalle->>'omitidos')::int, ev.detalle->>'huella', coalesce(ev.detalle->>'reutilizado', 'false') <> 'true'
       FROM f29_evento ev JOIN f29_declaracion d ON d.id = ev.declaracion_id
       LEFT JOIN LATERAL (
             SELECT string_agg(a, ' ') AS texto FROM jsonb_array_elements_text(
@@ -118,8 +122,60 @@ export const empresasDelPanel = async ({ organizacionId, visibles = null, soloId
         return {
             empresaId: e.id, razonSocial: e.razon_social, esPrincipal: e.es_principal === true,
             rut: rut || null, tieneClave: Boolean(abierto(e.web_password_encrypted)), claveCambiadaAt: e.clave_at || null,
+            huella: huellaDeClave(e.web_password_encrypted),
         };
     });
+};
+
+// La última extracción de cada empresa y el último rechazo de la clave que siga
+// en pie: uno posterior a la última vez que se entró bien.
+const leerUltimas = async (organizacionId, ids, db) => (await db.query(
+    `SELECT u.*, r.at AS rechazo_at, r.huella AS rechazo_huella FROM (
+        SELECT empresa_id, max(at) FILTER (WHERE ok) AS ultima_ok, max(at) FILTER (WHERE resultado <> 'error' AND entro) AS entro_at,
+               (array_agg(to_jsonb(x) ORDER BY at DESC))[1] AS ultima,
+               (array_agg(to_jsonb(x) ORDER BY at DESC) FILTER (WHERE tipo = 'clave' AND coalesce(motivo, '') !~* 'm[aá]ximo de sesiones'))[1] AS clave
+          FROM (${SQL_EXTRACCIONES}) x WHERE empresa_id = ANY($2::uuid[]) GROUP BY 1) u
+       LEFT JOIN LATERAL (
+            SELECT (u.clave->>'at')::timestamptz AS at, u.clave->>'huella' AS huella
+             WHERE u.clave IS NOT NULL AND (u.entro_at IS NULL OR (u.clave->>'at')::timestamptz > u.entro_at)) r ON true`,
+    [organizacionId || null, ids])).rows;
+
+const situacionDe = (e, r) => situacionSii({
+    ...e, tieneRut: Boolean(e.rut), ultima: r?.ultima || null,
+    rechazo: r?.rechazo_at ? { at: r.rechazo_at, huella: r.rechazo_huella } : null,
+});
+
+/** Las empresas del panel con su situación, sin sumar documentos: para decidir a cuáles se les extrae. */
+export const empresasConSituacion = async (filtro, db = pool) => {
+    const empresas = await empresasDelPanel(filtro, db);
+    if (!empresas.length) return [];
+    const de = new Map((await leerUltimas(filtro.organizacionId, empresas.map(e => e.empresaId), db)).map(r => [r.empresa_id, r]));
+    return empresas.map(e => ({ ...e, situacion: situacionDe(e, de.get(e.empresaId)) }));
+};
+
+/**
+ * EL LOTE QUE SE CORTÓ (24-12-2026): se lanzó y nunca se anotó su final, porque el
+ * servidor se reinició (un despliegue). Vivía solo en memoria: si nadie tenía la
+ * pantalla abierta, no se enteraba nadie. Se da por cortado a los 15 minutos sin
+ * terminar ninguna empresa, y se deja de ofrecer a los 3 días.
+ */
+export const leerCorte = async (organizacionId, db = pool) => {
+    const { rows: [l] } = await db.query(
+        `SELECT b.created_at AS at, b.usuario_nombre AS usuario, b.detalle FROM bitacora_sistema b
+          WHERE b.modulo = 'contabilidad' AND b.accion = 'extraer_todas' AND b.organizacion_id IS NOT DISTINCT FROM $1::uuid
+            AND b.created_at > now() - interval '3 days'
+          ORDER BY b.created_at DESC LIMIT 1`, [organizacionId || null]);
+    const pedidas = l?.detalle?.empresas;
+    if (!Array.isArray(pedidas)) return null;
+    const { rows } = await db.query(
+        `SELECT accion, entidad_id, created_at > now() - interval '15 minutes' AS reciente FROM bitacora_sistema
+          WHERE modulo = 'contabilidad' AND accion IN ('extraer_todas', 'extraer_todas_fin', 'extraer_sii') AND created_at >= $2
+            AND organizacion_id IS NOT DISTINCT FROM $1::uuid AND (accion <> 'extraer_sii' OR detalle->>'lote' = 'true')`,
+        [organizacionId || null, l.at]);
+    if (rows.some(r => r.accion === 'extraer_todas_fin' || r.reciente)) return null;
+    const hechas = new Set(rows.map(r => r.entidad_id));
+    const faltan = pedidas.filter(id => !hechas.has(id));
+    return faltan.length ? { at: l.at, usuario: l.usuario, desde: l.detalle.desde, hasta: l.detalle.hasta, total: pedidas.length, faltan } : null;
 };
 
 export const leerPanel = async ({ organizacionId, visibles = null, desde, hasta }, db = pool) => {
@@ -139,10 +195,9 @@ export const leerPanel = async ({ organizacionId, visibles = null, desde, hasta 
         db.query(
             `SELECT empresa_id, sum(cantidad)::int AS n, sum(total)::float8 AS monto
                FROM gasto_menor_envio WHERE empresa_id = ANY($1::uuid[]) AND estado = 'pendiente' GROUP BY 1`, [ids]),
-        db.query(
-            `SELECT empresa_id, max(at) FILTER (WHERE ok) AS ultima_ok, (array_agg(to_jsonb(x) ORDER BY at DESC))[1] AS ultima
-               FROM (${SQL_EXTRACCIONES}) x WHERE empresa_id = ANY($2::uuid[]) GROUP BY 1`, [organizacionId || null, ids]),
+        leerUltimas(organizacionId, ids, db),
     ]);
+    const extDe = new Map(ext.map(r => [r.empresa_id, r]));
 
     const filas = new Map(empresas.map(e => [e.empresaId, {
         ...e, docsVentas: 0, docsCompras: 0, montoVentas: 0, montoCompras: 0, docs: 0, contabilizados: 0, pendientes: 0,
@@ -171,14 +226,15 @@ export const leerPanel = async ({ organizacionId, visibles = null, desde, hasta 
         m.honorarios += r.n; m.montoHonorarios += r.monto; m.conDocs.add(r.empresa_id);
     }
     for (const r of gastos.rows) Object.assign(filas.get(r.empresa_id), { gastosPendientes: r.n, montoGastos: r.monto });
-    for (const r of ext.rows) {
+    for (const r of ext) {
         const f = filas.get(r.empresa_id), u = r.ultima;
         f.ultimaOk = r.ultima_ok;
         f.ultima = { at: u.at, ok: u.ok, parcial: u.resultado === 'parcial', tipo: u.ok ? null : tipoDeFallaGuardada(u.motivo, u.tipo), motivo: motivoLegible(u.motivo), desde: u.desde, hasta: u.hasta, usuario: u.usuario, origen: u.origen };
     }
     return {
-        empresas: [...filas.values()].map(({ tieneClave, claveCambiadaAt, ...f }) => ({
-            ...f, situacion: situacionSii({ tieneRut: Boolean(f.rut), tieneClave, claveCambiadaAt, ultima: f.ultima }),
+        // La huella y la fecha de la clave se quedan en el servidor.
+        empresas: [...filas.values()].map(({ tieneClave, claveCambiadaAt, huella, ...f }) => ({
+            ...f, situacion: situacionDe({ ...f, tieneClave, claveCambiadaAt, huella }, extDe.get(f.empresaId)),
         })),
         meses: [...meses.values()].map(({ conDocs, ...m }) => ({ ...m, empresas: conDocs.size })).sort((a, b) => b.periodo.localeCompare(a.periodo)),
     };
@@ -196,7 +252,7 @@ export const leerRegistro = async ({ organizacionId, visibles = null, empresaId 
             ${SQL_EXTRACCIONES}
             UNION ALL
             SELECT b.id, b.entidad_id::uuid, b.created_at, b.usuario_nombre, true, 'clave', NULL, b.descripcion,
-                   NULL, NULL, 'clave', NULL, NULL, NULL, NULL
+                   NULL, NULL, 'clave', NULL, NULL, NULL, NULL, NULL, false
               FROM bitacora_sistema b
              WHERE b.accion = 'cambiar_clave_sii' AND b.entidad = 'empresa' AND b.organizacion_id IS NOT DISTINCT FROM $1::uuid
          ) x JOIN empresa e ON e.id = x.empresa_id

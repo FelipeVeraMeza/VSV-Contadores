@@ -5,17 +5,24 @@
 // completo la conexión se cortaba y la pantalla mostraba un error aunque el robot
 // siguiera trabajando. Ahora responde al toque y la pantalla consulta el avance.
 // ============================================================================
-import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
+import { credencialesSiiDeEmpresa, esEmpresaPropia } from '../utils/credencialesSii.js';
 import { progresoManual, claveProgresoManual, marcarProgresoManual } from '../utils/progresoExtraccionManual.js';
 import { extraerRangoSii, rangoDeMeses, periodoDeIndice } from '../services/extraccionSii.js';
-import { refrescarF29TrasDescarga } from './iva.controllers.js';
+import { refrescarF29TrasDescarga, paraleloF29 } from './iva.controllers.js';
+import { crearCupo } from '../lib/enParalelo.js';
 import { avisarQueHayQueContabilizar } from '../utils/avisoContabilizar.js';
 import { ejecutarRobotBheRecibidas } from '../sii_core/sii_boleta_honorarios/bheRecibidas.mjs';
 import { guardarHonorariosSii } from '../services/honorariosSii.js';
 import { registrar } from '../utils/bitacora.js';
-import { loQueFalto } from '../lib/panelContable.js';
+import { loQueFalto, MENSAJE_PROPIA } from '../lib/panelContable.js';
 
 const GUARDAR_RESULTADO_MS = 30 * 60 * 1000;
+
+// UN SOLO CUPO PARA CONTABILIDAD (24-12-2026): «una empresa» y «todas» abren
+// navegadores del mismo contenedor. Cada una llevaba su cuenta y con un lote de
+// 4 andando, extraer una suelta abría el quinto. Ahora la suelta espera su turno,
+// pero de las primeras: quien la pide está mirando la pantalla.
+export const cupoSii = crearCupo(4, { pausaBajarMs: 60000 });
 const sumar = (meses, campo) => meses.reduce((s, m) => s + (m[campo] || 0), 0);
 
 export const iniciarExtraccionSii = async (req, res) => {
@@ -29,6 +36,7 @@ export const iniciarExtraccionSii = async (req, res) => {
     marcarProgresoManual(clave, { etapa: 'inicio', detalle: 'Abriendo el SII…' });
     try {
         rango = rangoDeMeses(req.body);
+        if (await esEmpresaPropia(empresaId, req.user?.organizacionId)) throw new Error(MENSAJE_PROPIA);
         // Las credenciales se leen de la base, NUNCA del cuerpo del POST.
         credenciales = await credencialesSiiDeEmpresa(empresaId, req.user?.organizacionId);
     } catch (e) {
@@ -41,8 +49,15 @@ export const iniciarExtraccionSii = async (req, res) => {
 };
 
 async function trabajar({ clave, empresaId, credenciales, rango, usuario }) {
-    const resultado = await extraerEmpresaCompleta({ clave, empresaId, credenciales, rango, usuario });
-    await registrarExtraccion(usuario, { empresaId, razonSocial: credenciales.razonSocial, resultado });
+    if (cupoSii.enUso === 0) cupoSii.ajustar(paraleloF29());
+    if (cupoSii.enUso >= cupoSii.limite) {
+        marcarProgresoManual(clave, { etapa: 'inicio', detalle: 'Se están extrayendo otras empresas. Esta empieza apenas termine una de ellas…',
+            desde: periodoDeIndice(rango.desde), hasta: periodoDeIndice(rango.hasta) });
+    }
+    await cupoSii.tomar({ primero: true });
+    let resultado;
+    try { resultado = await extraerEmpresaCompleta({ clave, empresaId, credenciales, rango, usuario }); } finally { cupoSii.soltar(); }
+    await registrarExtraccion(usuario, { empresaId, razonSocial: credenciales.razonSocial, resultado, huella: credenciales.huella });
 }
 
 /**
@@ -112,9 +127,10 @@ export async function extraerEmpresaCompleta({ clave, empresaId, credenciales, r
  * EL REGISTRO DE CADA EXTRACCIÓN (23-12-2026): quién, cuándo, qué meses, qué
  * entró o por qué no se pudo. Va a la bitácora del sistema, que ya existe, y se
  * lee en Contabilidad › Dashboard con «Todas las empresas». Antes el resultado
- * vivía en memoria y se perdía con el próximo despliegue. Nunca lleva la clave.
+ * vivía en memoria y se perdía con el próximo despliegue. Nunca lleva la clave;
+ * sí su huella, para saber después si la que se rechazó sigue puesta.
  */
-export async function registrarExtraccion(usuario, { empresaId, razonSocial, resultado: r, lote = false }) {
+export async function registrarExtraccion(usuario, { empresaId, razonSocial, resultado: r, lote = false, huella = null }) {
     const meses = (r.meses || []).length;
     const falta = loQueFalto(r);
     const estado = !falta ? 'ok' : meses ? 'parcial' : 'error';
@@ -127,6 +143,7 @@ export async function registrarExtraccion(usuario, { empresaId, razonSocial, res
             desde: r.desde, hasta: r.hasta, meses, pedidos: r.pedidos ?? null, lote,
             compras: r.compras || 0, ventas: r.ventas || 0, honorarios: r.honorarios?.nuevas || 0, omitidos: r.omitidos || 0, errores: r.errores || 0,
             ...(falta ? { falla: falta.tipo, motivo: falta.motivo.slice(0, 1000) } : {}),
+            ...(huella ? { huella } : {}),
         },
     });
 }

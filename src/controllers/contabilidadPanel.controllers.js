@@ -6,6 +6,7 @@
 //   POST /api/contabilidad/extraer-todas      la extracción de todas (solo admin)
 //   GET  /api/contabilidad/extraer-todas      cómo va
 //   POST /api/contabilidad/extraer-todas/detener
+//   POST /api/contabilidad/extraer-todas/agregar   una a la que recién se le puso la clave
 //
 // La clave se cambia con PUT /api/iva/clave-sii/:empresaId, la misma de siempre.
 // ============================================================================
@@ -16,11 +17,11 @@ import { credencialesSiiDeEmpresa } from '../utils/credencialesSii.js';
 import { progresoManual, claveProgresoManual } from '../utils/progresoExtraccionManual.js';
 import { estadoSincronizacion, comenzarSincronizacion, avanzarSincronizacion, terminarSincronizacion } from '../utils/estadoSincronizacion.js';
 import { diaDe } from '../lib/hoyChile.js';
-import { MESES_MAXIMO_TODAS, totalesDelPanel } from '../lib/panelContable.js';
+import { MENSAJE_PROPIA, MESES_MAXIMO_TODAS, totalesDelPanel } from '../lib/panelContable.js';
 import { rangoDeMeses, periodoDeIndice } from '../services/extraccionSii.js';
-import { leerPanel, leerRegistro, empresasDelPanel } from '../services/contabilidadPanel.js';
-import { correrLote, nuevoLote } from '../services/extraccionTodas.js';
-import { extraerEmpresaCompleta, registrarExtraccion } from './extraccionSii.controllers.js';
+import { leerPanel, leerRegistro, leerCorte, empresasConSituacion } from '../services/contabilidadPanel.js';
+import { correrLote, nuevoLote, sumarAlLote } from '../services/extraccionTodas.js';
+import { cupoSii, extraerEmpresaCompleta, registrarExtraccion } from './extraccionSii.controllers.js';
 import { estadoRobot } from '../components/facturacion/scripts/factura_masiva.mjs';
 import { paraleloF29 } from './iva.controllers.js';
 import { ES_UUID } from '../middleware/uuid.middleware.js';
@@ -61,6 +62,7 @@ export const registro = async (req, res) => {
 // EXTRAER TODAS
 // ---------------------------------------------------------------------------
 const lotes = new Map(); // organización → estado del último lote
+const colas = new Map(); // organización → las empresas de ese lote, para poder agregarle
 const orgDe = (req) => req.user?.organizacionId || 'sin-org';
 
 export const extraerTodas = async (req, res) => {
@@ -85,23 +87,43 @@ export const extraerTodas = async (req, res) => {
         // Se toma el turno ANTES de esperar a la base: dos clics no abren dos lotes.
         comenzarSincronizacion(req.user?.nombre || null);
         marcado = true;
-        const empresas = await empresasDelPanel({ organizacionId: req.user?.organizacionId, visibles: await empresasVisibles(req), soloIds: ids || null });
+        const pedidas = await empresasConSituacion({ organizacionId: req.user?.organizacionId, visibles: await empresasVisibles(req), soloIds: ids || null });
+        // La propia no se extrae y una clave rechazada no se vuelve a probar, aunque
+        // la pantalla las pida: se decide aquí, no en el navegador.
+        const empresas = pedidas.filter(e => !['propia', 'clave'].includes(e.situacion));
         if (!empresas.length) {
             terminarSincronizacion(true, 'No había empresas que extraer.');
-            return res.status(400).json({ success: false, message: 'No hay empresas que extraer.' });
+            return res.status(400).json({ success: false, message: !pedidas.length ? 'No hay empresas que extraer.'
+                : pedidas.every(e => e.situacion === 'propia') ? MENSAJE_PROPIA
+                    : 'El SII ya rechazó la clave de esas empresas. Coloca la nueva antes de extraer: con varios intentos el SII bloquea la cuenta.' });
         }
         const desde = periodoDeIndice(rango.desde), hasta = periodoDeIndice(rango.hasta);
         const estado = nuevoLote({ empresas, desde, hasta, paralelo: paraleloF29(), lanzadoPor: req.user?.nombre || null });
+        // Antes de empezar: con la lista de empresas se puede retomar si el servidor
+        // se reinicia, y el «inicio» nunca queda anotado después del «fin».
+        await registrar(req, {
+            modulo: 'contabilidad', accion: 'extraer_todas',
+            descripcion: `Lanzó la extracción del SII de ${empresas.length} empresas (${desde === hasta ? desde : `${desde} a ${hasta}`})`,
+            detalle: { desde, hasta, total: empresas.length, paralelo: estado.paralelo, empresas: empresas.map(e => e.empresaId) },
+        });
         lotes.set(org, estado);
+        colas.set(org, empresas);
+        cupoSii.ajustar(estado.paralelo);
         estadoSincronizacion.total = estado.total;
         const usuario = { user: { ...req.user } };
         const claveDe = (e) => claveProgresoManual(req.user?.organizacionId, e.empresaId);
 
+        const huellas = new Map(); // con qué clave se probó cada una
         correrLote(empresas, estado, {
-            credencialesDe: (e) => credencialesSiiDeEmpresa(e.empresaId, req.user?.organizacionId),
+            cupo: cupoSii,
+            credencialesDe: async (e) => {
+                const c = await credencialesSiiDeEmpresa(e.empresaId, req.user?.organizacionId);
+                huellas.set(e.empresaId, c.huella);
+                return c;
+            },
             ocupada: (e) => { const p = progresoManual.get(claveDe(e)); return Boolean(p && p.etapa !== 'fin'); },
             extraer: (e, credenciales) => extraerEmpresaCompleta({ clave: claveDe(e), empresaId: e.empresaId, credenciales, rango, usuario, avisar: false }),
-            alTerminarEmpresa: (e, r) => registrarExtraccion(usuario, { empresaId: e.empresaId, razonSocial: e.razonSocial, resultado: r, lote: true }),
+            alTerminarEmpresa: (e, r) => registrarExtraccion(usuario, { empresaId: e.empresaId, razonSocial: e.razonSocial, resultado: r, lote: true, huella: huellas.get(e.empresaId) }),
             alAvanzar: (s) => avanzarSincronizacion('contabilidad', s.terminadas, `Extrayendo todas las empresas del SII: ${s.terminadas} de ${s.total}`),
         }).then(async () => {
             const texto = `${estado.listas} de ${estado.total} empresas listas`
@@ -124,11 +146,6 @@ export const extraerTodas = async (req, res) => {
             terminarSincronizacion(false, 'La extracción de todas las empresas se cortó por un error.', e.message);
         }).finally(() => { estado.activo = false; estado.terminado = new Date().toISOString(); });
 
-        await registrar(req, {
-            modulo: 'contabilidad', accion: 'extraer_todas',
-            descripcion: `Lanzó la extracción del SII de ${empresas.length} empresas (${desde === hasta ? desde : `${desde} a ${hasta}`})`,
-            detalle: { desde, hasta, total: empresas.length, paralelo: estado.paralelo },
-        });
         return res.json({ success: true, iniciado: true, total: empresas.length });
     } catch (e) {
         if (marcado && !lotes.get(orgDe(req))?.activo) terminarSincronizacion(false, 'No se pudo iniciar la extracción.', e.message);
@@ -136,16 +153,41 @@ export const extraerTodas = async (req, res) => {
     }
 };
 
-export const progresoTodas = (req, res) => {
+export const progresoTodas = async (req, res) => {
     if (sinPanel(req)) return res.status(403).json({ success: false, message: NO_PUEDE });
     const e = lotes.get(orgDe(req));
-    if (!e) return res.json({ success: true, lote: null });
+    if (!e) {
+        // Sin nada en memoria puede ser que nunca se haya corrido, o que se cortara.
+        const corte = req.user?.rol === 'Administrador' ? await leerCorte(req.user?.organizacionId).catch(() => null) : null;
+        return res.json({ success: true, lote: null, corte });
+    }
     const filas = e.filas.map((f) => {
         if (f.etapa !== 'extrayendo') return f;
         const p = progresoManual.get(claveProgresoManual(req.user?.organizacionId, f.empresaId));
         return { ...f, porcentaje: p?.porcentaje || 0, detalle: p?.detalle || f.detalle };
     });
     return res.json({ success: true, lote: { ...e, filas } });
+};
+
+/**
+ * Se colocó la clave de una empresa mientras corre el lote: se suma al final, con
+ * los mismos meses. Así no hay que esperar horas a que termine para probarla.
+ */
+export const agregarATodas = async (req, res) => {
+    const id = String(req.body?.empresaId || '');
+    if (!ES_UUID.test(id)) return res.status(400).json({ success: false, message: 'Esa empresa no existe.' });
+    const org = orgDe(req);
+    if (!lotes.get(org)?.activo) return res.status(409).json({ success: false, message: 'No hay una extracción en curso.' });
+    try {
+        const [e] = await empresasConSituacion({ organizacionId: req.user?.organizacionId, visibles: await empresasVisibles(req), soloIds: [id] });
+        if (!e) return res.status(404).json({ success: false, message: 'Esa empresa no existe.' });
+        if (e.situacion === 'propia') return res.status(400).json({ success: false, message: MENSAJE_PROPIA });
+        if (['clave', 'sin_clave', 'datos'].includes(e.situacion)) return res.status(400).json({ success: false, message: 'A esa empresa todavía le falta una clave nueva o el RUT.' });
+        // El lote pudo terminar mientras se leía la base: se vuelve a mirar aquí.
+        if (!sumarAlLote(lotes.get(org), colas.get(org), e)) return res.status(409).json({ success: false, message: 'La extracción ya está terminando o esa empresa ya va en la cola.' });
+        estadoSincronizacion.total = lotes.get(org).total;
+        return res.json({ success: true, message: `${e.razonSocial} se agregó a la extracción en curso.` });
+    } catch (err) { return fallo(res, 'agregar la empresa a la extracción', err); }
 };
 
 export const detenerTodas = async (req, res) => {

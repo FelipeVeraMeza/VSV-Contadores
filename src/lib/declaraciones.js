@@ -124,8 +124,14 @@ export const SIN_RECURSOS_NAVEGADOR = 'El servidor no tuvo recursos para abrir e
 const MARCA_SIN_RECURSOS = /no tuvo recursos para abrir el navegador|EAGAIN|Resource temporarily unavailable|pthread_create|Cannot allocate memory|ENOMEM/i;
 export const esFallaServidor = (motivo) => MARCA_SIN_RECURSOS.test(String(motivo || ''));
 
+// «Ha superado el máximo de sesiones autenticadas» llega con el mismo «El SII
+// respondió:» que una clave mala, pero la clave está bien: hay que esperar a que
+// venzan. Tratarla como clave mandaba a cambiar una correcta (24-12-2026).
+export const esMaximoDeSesiones = (motivo) => /m[aá]ximo de sesiones/i.test(String(motivo || ''));
+
 export const tipoFallaExtraccion = (motivo) => {
     const t = String(motivo || '');
+    if (esMaximoDeSesiones(t)) return 'otro';
     if (/No se puede extraer de/i.test(t)) return /la clave del SII/i.test(t) ? 'sin_clave' : 'datos';
     if (/El SII respondi[óo]|no complet[óo] el ingreso|no permiti[óo] el ingreso/i.test(t)) return 'clave';
     if (esFallaServidor(t)) return 'servidor';

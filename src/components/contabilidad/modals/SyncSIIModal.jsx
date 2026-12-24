@@ -1,10 +1,13 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
+import { useEmpresasLista } from '@/hooks/useEmpresasLista';
+import CampoClaveSii from '@/components/contabilidad/CampoClaveSii';
 import { tipoFallaExtraccion } from '@/lib/declaraciones';
-import { guardarClaveSiiApi, leerOFallar } from '@/services/declaracionesService';
+import { MENSAJE_PROPIA } from '@/lib/panelContable';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const indice = (periodo) => { const [a, m] = periodo.split('-').map(Number); return a * 12 + m - 1; };
@@ -64,10 +67,10 @@ const Calendario = ({ desde, hasta, meses, leyendo, terminado }) => {
 
 // Los meses que se van a extraer. Lo usan esta ventana (una empresa) y la de
 // todas las empresas (ExtraerTodasModal), que agrega cuáles entran y un tope menor.
-export const Elegir = ({ onIniciar, hoy, maximo = 36, puede = () => true, children = null,
+export const Elegir = ({ onIniciar, hoy, maximo = 36, inicial = null, puede = () => true, children = null,
   demora = (_d, _h, meses) => `Demora cerca de ${plural(meses, 'minuto', 'minutos')}.` }) => {
-  const [desde, setDesde] = useState(hoy);
-  const [hasta, setHasta] = useState(hoy);
+  const [desde, setDesde] = useState(inicial?.desde || hoy);
+  const [hasta, setHasta] = useState(inicial?.hasta || hoy);
   const anterior = periodo(indice(hoy) - 1);
   const atajos = [
     ['Este mes', hoy, hoy], ['Mes pasado', anterior, anterior],
@@ -137,47 +140,35 @@ const Avance = ({ avance, onCerrar }) => {
 // que no es correcta y que se cambie». Se cambia aquí mismo y queda en la ficha
 // del CRM («Clave SII · Empresa»), que es con la que entra el robot.
 const ClaveNueva = ({ falla, sid, empresaId, esAdmin, alGuardar }) => {
-  const [clave, setClave] = useState('');
-  const [ver, setVer] = useState(false);
-  const [guardando, setGuardando] = useState(false);
   const mala = falla === 'clave';
-  const guardar = async () => {
-    if (!clave.trim() || guardando) return;
-    setGuardando(true);
-    try {
-      await leerOFallar(guardarClaveSiiApi(sid, empresaId, { clave, origen: 'contabilidad' }));
-      toast({ title: 'Clave guardada', description: 'Quedó en la ficha del cliente como «Clave SII · Empresa».' });
-      alGuardar();
-    } catch (e) {
-      toast({ variant: 'destructive', title: 'No se guardó la clave', description: e.message });
-    } finally { setGuardando(false); }
-  };
   return (
     <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
       <p className="text-[13px] font-medium text-red-800">
         {mala ? 'La clave del SII de la empresa no es correcta. Hay que cambiarla.' : 'La empresa no tiene su clave del SII guardada.'}
       </p>
       {esAdmin ? (
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <input type={ver ? 'text' : 'password'} value={clave} autoFocus autoComplete="new-password" maxLength={100}
-              aria-label="Clave SII de la empresa" placeholder={mala ? 'Clave SII · Empresa nueva' : 'Clave SII · Empresa'}
-              onChange={e => setClave(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') guardar(); }}
-              className="h-10 w-full rounded-lg border border-[#e6dccb] bg-white px-3 pr-9 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none" />
-            <button type="button" tabIndex={-1} onClick={() => setVer(v => !v)} aria-label={ver ? 'Ocultar clave' : 'Ver clave'}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-              {ver ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
-          <Button onClick={guardar} disabled={!clave.trim() || guardando}
-            className="h-10 shrink-0 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700">
-            {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Guardar y extraer de nuevo'}
-          </Button>
-        </div>
+        <CampoClaveSii sid={sid} empresaId={empresaId} grande autoFocus boton="Guardar y extraer de nuevo"
+          placeholder={mala ? 'Clave SII · Empresa nueva' : 'Clave SII · Empresa'}
+          onGuardada={() => {
+            toast({ title: 'Clave guardada', description: 'Quedó en la ficha del cliente como «Clave SII · Empresa».' });
+            alGuardar();
+          }} />
       ) : (
         <p className="text-[13px] text-red-800">Pídele a un administrador que la cambie en la ficha del cliente.</p>
       )}
       <p className="text-xs text-slate-500">Se entra al SII con el RUT de la empresa y esta clave. Reemplaza la de la ficha del cliente en el CRM.</p>
+    </div>
+  );
+};
+
+// La falla no fue por la clave, pero igual se puede colocar otra (24-12-2026).
+const OtraClave = ({ sid, empresaId, alGuardar }) => {
+  const [abierto, setAbierto] = useState(false);
+  if (!abierto) return <button type="button" onClick={() => setAbierto(true)} className="text-[13px] text-emerald-700 hover:text-emerald-900">¿Cambió la clave del SII? Colocar la nueva</button>;
+  return (
+    <div className="space-y-1.5 rounded-lg bg-slate-50 px-4 py-3">
+      <CampoClaveSii sid={sid} empresaId={empresaId} grande autoFocus boton="Guardar y extraer de nuevo" onGuardada={alGuardar} />
+      <p className="text-xs text-slate-500">Reemplaza la de la ficha del cliente en el CRM.</p>
     </div>
   );
 };
@@ -215,6 +206,9 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar, sid, empresaId, esAdmin }) 
         <ClaveNueva falla={falla} sid={sid} empresaId={empresaId} esAdmin={esAdmin}
           alGuardar={() => (r.desde ? onIniciar(r.desde, r.hasta) : onOtro())} />
       )}
+      {esAdmin && falla === 'otro' && r.desde && (
+        <OtraClave sid={sid} empresaId={empresaId} alGuardar={() => onIniciar(r.desde, faltaHasta || r.hasta)} />
+      )}
       {meses.length > 0 && r.desde && <Calendario desde={r.desde} hasta={r.hasta} meses={meses} terminado />}
       {avisos.length > 0 && (
         <ul className="max-h-32 list-disc space-y-1 overflow-y-auto rounded-lg bg-amber-50 py-3 pl-8 pr-4 text-[13px] text-amber-900">
@@ -232,8 +226,27 @@ const Resultado = ({ r, onIniciar, onOtro, onCerrar, sid, empresaId, esAdmin }) 
   );
 };
 
+/** La empresa propia: por qué no se extrae y dónde se actualiza lo suyo. */
+const EsPropia = ({ onCerrar }) => {
+  const navigate = useNavigate();
+  return (
+    <>
+      <div className="flex gap-3">
+        <Info className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
+        <p className="text-[13px] leading-relaxed text-slate-600">{MENSAJE_PROPIA}</p>
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="outline" onClick={onCerrar} className="h-11 rounded-lg border-[#e6dccb] bg-white px-5 text-sm text-slate-700">Cerrar</Button>
+        <Button onClick={() => { onCerrar(); navigate('/facturacion?sub=documentos'); }} className="h-11 rounded-lg bg-emerald-600 px-6 text-sm font-medium text-white hover:bg-emerald-700">Ir a Facturación › Historial</Button>
+      </div>
+    </>
+  );
+};
+
 const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre, empresaId, sid, esAdmin }) => {
   const { enCurso, avance, resultado, iniciar, limpiar } = extraccion;
+  const { principal } = useEmpresasLista({ enabled: isOpen });
+  const esPropia = Boolean(empresaId && principal?.id === empresaId);
   const hoy = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }, []);
   const cerrar = () => { setIsOpen(false); limpiar(); };
   const alIniciar = (desde, hasta) => iniciar({
@@ -249,10 +262,10 @@ const SyncSIIModal = ({ isOpen, setIsOpen, extraccion, empresaNombre, empresaId,
               {enCurso ? 'Extrayendo del SII' : 'Extraer del SII'}
             </DialogTitle>
             <DialogDescription className="mt-1 text-[13px] text-slate-500">
-              {empresaNombre}{rango?.desde ? ` · ${tramo(rango.desde, rango.hasta)}` : ' · compras, ventas y honorarios'}
+              {empresaNombre}{esPropia ? '' : rango?.desde ? ` · ${tramo(rango.desde, rango.hasta)}` : ' · compras, ventas y honorarios'}
             </DialogDescription>
           </div>
-          {enCurso ? <Avance avance={avance} onCerrar={cerrar} />
+          {esPropia ? <EsPropia onCerrar={cerrar} /> : enCurso ? <Avance avance={avance} onCerrar={cerrar} />
             : resultado ? <Resultado r={resultado} onIniciar={alIniciar} onOtro={limpiar} onCerrar={cerrar} sid={sid} empresaId={empresaId} esAdmin={esAdmin} />
               : <Elegir onIniciar={alIniciar} hoy={hoy} />}
         </div>

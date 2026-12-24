@@ -59,11 +59,13 @@ export function crearCupo(limite, { minimo = 1, pausaBajarMs = 0, ahora = () => 
     return {
         get limite() { return lim; },
         get enUso() { return enUso; },
-        /** Espera hasta que haya espacio y lo ocupa. */
-        tomar() {
+        /** Espera hasta que haya espacio y lo ocupa. `primero`: se pone al comienzo de la fila. */
+        tomar({ primero = false } = {}) {
             if (enUso < lim && !espera.length) { enUso++; return Promise.resolve(); }
-            return new Promise(ok => espera.push(ok));
+            return new Promise(ok => (primero ? espera.unshift(ok) : espera.push(ok)));
         },
+        /** Vuelve a fijar cuántas a la vez (un lote nuevo no hereda lo que bajó el anterior). */
+        ajustar(n) { lim = Math.max(piso, Math.floor(Number(n)) || 1); ultimaBajada = -Infinity; despertar(); },
         soltar() { enUso = Math.max(0, enUso - 1); despertar(); },
         /** Uno menos a la vez. true si bajó; false si ya estaba en el piso o bajó hace poco. */
         bajar() {

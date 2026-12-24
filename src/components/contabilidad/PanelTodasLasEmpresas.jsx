@@ -31,7 +31,8 @@ import SyncSIIModal, { tramo } from '@/components/contabilidad/modals/SyncSIIMod
 import ExtraerTodasModal from '@/components/contabilidad/modals/ExtraerTodasModal';
 import { leerOFallar } from '@/services/declaracionesService';
 import { panelContableApi, registroExtraccionesApi } from '@/services/contabilidadPanelService';
-import { ORDEN_PROBLEMAS, SITUACION_SII, leFalta, tieneAlgo } from '@/lib/panelContable';
+import CampoClaveSii from '@/components/contabilidad/CampoClaveSii';
+import { MENSAJE_PROPIA, ORDEN_PROBLEMAS, SITUACION_SII, leFalta, tieneAlgo } from '@/lib/panelContable';
 
 const num = (n) => Number(n || 0).toLocaleString('es-CL');
 const clp = (n) => `${Number(n) < 0 ? '−' : ''}$${Math.abs(Math.round(Number(n) || 0)).toLocaleString('es-CL')}`;
@@ -62,8 +63,8 @@ const Monto = ({ monto, n }) => (n ? (
 
 const EstadoSii = ({ f }) => {
   const s = SITUACION_SII[f.situacion] || SITUACION_SII.otro;
-  const u = f.ultima;
-  const ayuda = [u ? `Última vez: ${diaHora(u.at)}${u.usuario ? `, ${u.usuario}` : ''}${meses(u.desde, u.hasta) ? ` · ${meses(u.desde, u.hasta)}` : ''}` : s.t, s.problema ? (u?.motivo || s.t) : null].filter(Boolean).join('\n');
+  const u = f.situacion === 'propia' ? null : f.ultima;
+  const ayuda = f.situacion === 'propia' ? MENSAJE_PROPIA : [u ? `Última vez: ${diaHora(u.at)}${u.usuario ? `, ${u.usuario}` : ''}${meses(u.desde, u.hasta) ? ` · ${meses(u.desde, u.hasta)}` : ''}` : s.t, s.problema ? (u?.motivo || s.t) : null].filter(Boolean).join('\n');
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={ayuda}>
       <span className={`h-2 w-2 shrink-0 rounded-full ${PUNTO[s.tono]}`} />
@@ -203,7 +204,7 @@ const TablaEmpresas = ({ empresas, totales, filtro, setFiltro, buscar, setBuscar
                   <td className="acciones py-1.5 pl-3 pr-4 text-right" data-col="">
                     <span className="inline-flex items-center justify-end gap-4">
                       {leFalta(f) && <button type="button" onClick={() => onContabilizar(f)} className={ENLACE}>Contabilizar</button>}
-                      {(esAdmin || s.accion === 'ficha') && (
+                      {s.accion && (esAdmin || s.accion === 'ficha') && (
                         <button type="button" onClick={() => onSii(f)} className={`${ENLACE} min-w-[92px] text-right`}>
                           {s.accion === 'clave' ? (f.situacion === 'clave' ? 'Cambiar clave' : 'Colocar clave') : s.accion === 'ficha' ? 'Abrir ficha' : 'Extraer'}
                         </button>
@@ -262,15 +263,48 @@ const TablaMeses = ({ lista, onMes }) => (!lista.length ? <p className="px-4 py-
 const PASOS = [
   ['Consigue la clave correcta', 'Es la clave tributaria de la empresa, no la del representante. Pídesela al cliente. Si no la recuerda, se recupera en sii.cl con «¿Olvidaste tu clave?».'],
   ['Pruébala en sii.cl', 'Entra a «Mi SII» con el RUT de la empresa y esa clave. Con varios intentos fallidos el SII bloquea la cuenta: por eso conviene probarla antes.'],
-  ['Colócala aquí', 'Aprieta «Cambiar clave» en la fila. Se guarda cifrada en la ficha del cliente y queda anotado quién la cambió.'],
-  ['Extrae de nuevo', 'Con «Guardar y extraer de nuevo» se prueba al tiro. Si la clave está bien, la empresa sale de esta lista.'],
+  ['Escríbela en la fila', 'Con Enter se guarda y pasa a la siguiente. Queda cifrada en la ficha del cliente y anotado quién la cambió.'],
+  ['Extrae las que guardaste', 'Arriba aparece «Extraer estas». Si justo se están extrayendo todas, la empresa se suma sola a esa cola.'],
 ];
 
-const Problemas = ({ empresas, onSii, onVarias, esAdmin, ocupado }) => {
+/** Una empresa con problema: el motivo y, en la misma fila, dónde escribir la clave. */
+const FilaProblema = ({ f, tipo, sid, esAdmin, onSii, onProbar, onGuardada }) => {
+  const [abierto, setAbierto] = useState(false);
+  const s = SITUACION_SII[tipo];
+  const porClave = s.accion === 'clave';
+  const campo = esAdmin && (porClave || abierto);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-t border-[#f5f0e8] px-4 py-1.5 text-[13px] first:border-0 md:grid-cols-[minmax(0,260px)_110px_minmax(0,1fr)_auto]">
+      <span className="truncate text-slate-900" title={f.razonSocial}>{f.razonSocial}</span>
+      <span className="hidden tabular-nums text-slate-500 md:block">{f.rut ? mostrarRut(f.rut) : 'Sin RUT'}</span>
+      <span className="col-span-2 row-start-2 text-xs text-slate-500 md:col-span-1 md:row-start-auto md:line-clamp-2 md:text-[13px]" title={f.ultima?.motivo || s.t}>
+        {tipo === 'sin_clave' ? 'Todavía no se le ha guardado una clave.' : tipo === 'clave_nueva' ? 'La clave se cambió después de la última falla. Extrae para probarla.' : (f.ultima?.motivo || s.t)}
+        {f.ultima && !['sin_clave', 'datos'].includes(tipo) && <span className="text-slate-400"> · {dia(f.ultima.at)}</span>}
+      </span>
+      <span className={`flex flex-wrap items-center justify-end gap-x-4 gap-y-1 ${campo ? 'col-span-2 row-start-3 md:col-span-1 md:row-start-auto' : ''}`}>
+        {campo && (
+          <CampoClaveSii sid={sid} empresaId={f.empresaId} etiqueta={`Clave del SII de ${f.razonSocial}`} autoFocus={abierto} className="w-full md:w-[270px]"
+            placeholder={tipo === 'sin_clave' ? 'Clave del SII' : 'Clave nueva del SII'} onGuardada={(saltar) => { setAbierto(false); saltar(); onGuardada(f); }} />
+        )}
+        {esAdmin && tipo === 'clave' && <button type="button" onClick={() => onProbar(f)} title="Si ya la probaste en sii.cl y entra, prueba de nuevo con la misma" className={`${ENLACE} py-1`}>Probar igual</button>}
+        {esAdmin && !porClave && s.accion !== 'ficha' && !abierto && <button type="button" onClick={() => setAbierto(true)} className={`${ENLACE} py-1`}>Cambiar clave</button>}
+        {!porClave && (esAdmin || s.accion === 'ficha') && <button type="button" onClick={() => onSii(f)} className={`${ENLACE} py-1`}>{s.accion === 'ficha' ? 'Abrir ficha' : 'Extraer de nuevo'}</button>}
+      </span>
+    </li>
+  );
+};
+
+const Problemas = ({ empresas, onSii, onProbar, onVarias, esAdmin, ocupado, sid, guardadas, onGuardada, actualizando }) => {
   const [ayuda, setAyuda] = useState(true);
   const grupos = ORDEN_PROBLEMAS.map(t => [t, empresas.filter(f => f.situacion === t)]).filter(([, l]) => l.length);
   return (
-    <div>
+    <div data-claves>
+      {guardadas.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[13px] text-slate-900">
+          <span>{guardadas.length === 1 ? 'Guardaste 1 clave. Falta probarla.' : `Guardaste ${num(guardadas.length)} claves. Falta probarlas.`}</span>
+          <Boton primario onClick={() => onVarias(guardadas)} disabled={ocupado || actualizando}><DownloadCloud size={14} /> {guardadas.length === 1 ? 'Extraer esta' : `Extraer estas ${num(guardadas.length)}`}</Boton>
+        </div>
+      )}
       <div className="border-b border-[#efe8dd] bg-slate-50/70 px-4 py-2.5">
         <button type="button" onClick={() => setAyuda(v => !v)} aria-expanded={ayuda} className="flex w-full items-center gap-2 text-left text-[13px] font-medium text-slate-800">
           <KeyRound className="h-4 w-4 text-slate-400" /> Cómo cambiar la clave de una empresa
@@ -296,21 +330,7 @@ const Problemas = ({ empresas, onSii, onVarias, esAdmin, ocupado }) => {
               )}
             </header>
             <ul>
-              {lista.map(f => (
-                <li key={f.empresaId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 border-t border-[#f5f0e8] px-4 py-1.5 text-[13px] first:border-0 md:grid-cols-[minmax(0,260px)_110px_minmax(0,1fr)_auto]">
-                  <span className="truncate text-slate-900" title={f.razonSocial}>{f.razonSocial}</span>
-                  <span className="hidden tabular-nums text-slate-500 md:block">{f.rut ? mostrarRut(f.rut) : 'Sin RUT'}</span>
-                  <span className="col-span-2 row-start-2 text-xs text-slate-500 md:col-span-1 md:row-start-auto md:line-clamp-2 md:text-[13px]" title={f.ultima?.motivo || s.t}>
-                    {tipo === 'sin_clave' ? 'Se coloca aquí mismo; no hay que ir a la ficha.' : tipo === 'clave_nueva' ? 'La clave se cambió después de la última falla. Extrae para probarla.' : (f.ultima?.motivo || s.t)}
-                    {f.ultima && !['sin_clave', 'datos'].includes(tipo) && <span className="text-slate-400"> · {dia(f.ultima.at)}</span>}
-                  </span>
-                  {(esAdmin || s.accion === 'ficha') ? (
-                    <button type="button" onClick={() => onSii(f)} className={`${ENLACE} py-1`}>
-                      {s.accion === 'clave' ? (tipo === 'clave' ? 'Cambiar clave' : 'Colocar clave') : s.accion === 'ficha' ? 'Abrir ficha' : 'Extraer de nuevo'}
-                    </button>
-                  ) : <span />}
-                </li>
-              ))}
+              {lista.map(f => <FilaProblema key={f.empresaId} f={f} tipo={tipo} sid={sid} esAdmin={esAdmin} onSii={onSii} onProbar={onProbar} onGuardada={onGuardada} />)}
             </ul>
           </section>
         );
@@ -395,7 +415,8 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
   const setVista = (v) => setParams(p => { const n = new URLSearchParams(p); if (v === 'empresas') n.delete('ver'); else n.set('ver', v); return n; }, { replace: true });
   const [filtro, setFiltro] = useState('todas');
   const [buscar, setBuscar] = useState('');
-  const [modalTodas, setModalTodas] = useState(null); // null | { soloIds }
+  const [modalTodas, setModalTodas] = useState(null); // null | { soloIds, inicial }
+  const [guardadas, setGuardadas] = useState([]);     // claves recién puestas, todavía sin probar
   const [una, setUna] = useState(null);               // empresa que se extrae sola
   const [clave, setClave] = useState(null);           // empresa a la que se le cambia la clave
   const [version, setVersion] = useState(0);          // sube cuando algo cambió: vuelve a leer el registro
@@ -418,6 +439,17 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
     },
   });
 
+  // Se guardó una clave: si están corriendo todas, la empresa se suma a esa cola.
+  const claveGuardada = async (f) => {
+    const enCola = todas.activo && await todas.agregar(f.empresaId);
+    if (enCola) toast({ title: 'Clave guardada', description: `${f.razonSocial} se sumó a la extracción que está corriendo.` });
+    anotarGuardada(f, enCola);
+  };
+  const anotarGuardada = (f, enCola) => {
+    if (!enCola) setGuardadas(g => [...g.filter(id => id !== f.empresaId), f.empresaId]);
+    refrescar();
+  };
+
   if (error && !data) {
     if (/administradores/i.test(error.message)) return sinPermiso;
     return <div className={`${TARJETA} px-5 py-8 text-center text-[13px] text-red-700`}>{error.message} <button type="button" onClick={refrescar} className="ml-2 underline">Intentar de nuevo</button></div>;
@@ -429,6 +461,8 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
   const { empresas, meses: porMes, totales: t } = data;
   const problemas = empresas.filter(f => SITUACION_SII[f.situacion]?.problema);
   const sinClave = empresas.filter(f => ['clave', 'sin_clave'].includes(f.situacion)).length;
+  // Apenas se extraen cambian de situación y salen solas de aquí.
+  const porProbar = guardadas.filter(id => empresas.some(f => f.empresaId === id && ['clave_nueva', 'sin_extraer'].includes(f.situacion)));
 
   const contabilizar = (f) => {
     onAbrirEmpresa(f);
@@ -439,8 +473,9 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
     const { accion } = SITUACION_SII[f.situacion] || SITUACION_SII.otro;
     if (accion === 'ficha') navigate(`/CRM?sub=list&empresa=${f.empresaId}`);
     else if (accion === 'clave') setClave(f);
-    else setUna({ empresaId: f.empresaId, razonSocial: f.razonSocial });
+    else probar(f);
   };
+  const probar = (f) => setUna({ empresaId: f.empresaId, razonSocial: f.razonSocial });
   const exportar = async () => {
     setBajando(true);
     try {
@@ -475,6 +510,12 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
           detalle={sinClave ? `${num(sinClave)} por la clave` : t.conProblema ? 'Falta extraer de nuevo' : 'Todas las claves funcionan'} onClick={() => setVista('problemas')} />
       </div>
 
+      {!l && esAdmin && todas.corte && !modalTodas && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-slate-900">
+          <span>La extracción de todas las empresas del {diaHora(todas.corte.at)} se cortó: el servidor se reinició. Faltan {num(todas.corte.faltan.length)} de {num(todas.corte.total)}, de {meses(todas.corte.desde, todas.corte.hasta)}.</span>
+          <Boton onClick={() => setModalTodas({ soloIds: todas.corte.faltan, inicial: { desde: todas.corte.desde, hasta: todas.corte.hasta } })}>Seguir con las que faltan</Boton>
+        </div>
+      )}
       {l && !modalTodas && (
         <button type="button" onClick={() => setModalTodas({})} className={`${TARJETA} flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-left text-[13px] hover:border-slate-300`}>
           {l.activo ? <Loader2 className="h-4 w-4 animate-spin text-emerald-700" /> : <DownloadCloud className="h-4 w-4 text-slate-400" />}
@@ -506,12 +547,14 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
             onAbrir={(f) => { onAbrirEmpresa(f); navigate('/contabilidad?sub=dashboard'); }} onContabilizar={contabilizar} onSii={resolver} />
         )}
         {vista === 'meses' && <TablaMeses lista={porMes} onMes={(m) => { onRango(m); setVista('empresas'); }} />}
-        {vista === 'problemas' && <Problemas empresas={problemas} onSii={resolver} onVarias={(ids) => setModalTodas({ soloIds: ids })} esAdmin={esAdmin} ocupado={todas.activo} />}
+        {vista === 'problemas' && <Problemas empresas={problemas} onSii={resolver} onProbar={probar} onVarias={(ids) => setModalTodas({ soloIds: ids })} esAdmin={esAdmin} ocupado={todas.activo}
+          sid={sid} guardadas={porProbar} onGuardada={claveGuardada} actualizando={isFetching} />}
         {vista === 'registro' && <Registro sid={sid} version={version} />}
       </section>
 
       {modalTodas && (
-        <ExtraerTodasModal isOpen onCerrar={() => setModalTodas(null)} extraccion={todas} empresas={empresas} soloIds={modalTodas.soloIds || null} esAdmin={esAdmin} onVerProblemas={() => setVista('problemas')} />
+        <ExtraerTodasModal isOpen onCerrar={() => setModalTodas(null)} extraccion={todas} empresas={empresas} soloIds={modalTodas.soloIds || null} inicial={modalTodas.inicial || null}
+          sid={sid} esAdmin={esAdmin} onVerProblemas={() => setVista('problemas')} onClaveGuardada={anotarGuardada} />
       )}
       {una && <ExtraerUna key={una.empresaId + (una.rango ? una.rango.desde : '')} pedido={una} sid={sid} esAdmin={esAdmin} onListo={refrescar} onSoltar={() => setUna(null)} />}
       {clave && (
@@ -519,7 +562,8 @@ export default function PanelTodasLasEmpresas({ rango, onRango, onAbrirEmpresa, 
           problema={{ empresaId: clave.empresaId, razonSocial: clave.razonSocial, tipo: clave.situacion, motivo: clave.ultima?.motivo || SITUACION_SII[clave.situacion].t, faltaRut: false }}
           onGuardado={({ reextraer }) => {
             const { empresaId, razonSocial, ultima } = clave;
-            setClave(null); refrescar();
+            setClave(null);
+            if (reextraer) refrescar(); else claveGuardada(clave);
             // Con meses anteriores se repiten esos; si nunca se extrajo, la ventana los pregunta.
             if (reextraer) setUna({ empresaId, razonSocial, rango: ultima?.desde && ultima?.hasta ? { desde: ultima.desde, hasta: ultima.hasta } : null });
           }} />

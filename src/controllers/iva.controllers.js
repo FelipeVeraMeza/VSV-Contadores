@@ -1580,10 +1580,12 @@ const extraerUnaF29 = async (d, reqCopia, { forzar = false, honorariosSiempre = 
     const periodo = periodoDeFila(d);
     const [anio, mes] = periodo.split('-').map(Number);
     let nombre = d.empresa_id;
+    let huella = null; // con qué clave se probó (utils/credencialesSii.js)
     try {
         // Las claves de ESTA empresa, de SU organización. Nunca las del servidor.
         const cred = await credencialesSiiDeEmpresa(d.empresa_id, reqCopia.user.organizacionId);
         nombre = cred.razonSocial;
+        huella = cred.huella;
         // EL MES YA ESTÁ DESCARGADO (17-11-2026): no se vuelve a
         // entrar al SII; se recalcula con lo que ya hay.
         const reutiliza = !forzar && mesYaDescargado(d);
@@ -1658,7 +1660,7 @@ const extraerUnaF29 = async (d, reqCopia, { forzar = false, honorariosSiempre = 
         // El tipo de falla (16-11-2026) es lo que permite decir
         // «estas tienen la clave mala» y ofrecer cambiarla ahí mismo.
         const tipo = tipoFallaExtraccion(e.message);
-        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo } }).catch(() => {});
+        await anotarF29(null, d.id, reqCopia, { tipo: 'extraccion', desde: d.estado, hasta: d.estado, motivo: e.message, detalle: { error: true, falla: tipo, ...(huella ? { huella } : {}) } }).catch(() => {});
         // Sin clave no hubo credenciales de dónde sacar el nombre: el panel
         // mostraba el id de la empresa (SUHOUSE 11-2026, 15-12-2026).
         if (nombre === d.empresa_id) {

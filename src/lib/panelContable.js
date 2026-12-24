@@ -10,7 +10,7 @@
 // cada empresa con el SII, qué hacer con ella y cuánto demora el lote. Lo usan
 // el servidor y la pantalla, para que no se contradigan.
 // ============================================================================
-import { tipoFallaExtraccion, resumirFallaNavegador } from './declaraciones.js';
+import { tipoFallaExtraccion, resumirFallaNavegador, esMaximoDeSesiones } from './declaraciones.js';
 
 /** Con todas las empresas, un año ya son horas de robot: ese es el tope por vez. */
 export const MESES_MAXIMO_TODAS = 12;
@@ -41,7 +41,9 @@ export const enPalabras = (minutos) => {
 //   clave   → colocar o cambiar la «Clave SII · Empresa»
 //   extraer → volver a intentar
 //   ficha   → completar el RUT en la ficha del cliente
+//   null    → nada: es la empresa propia
 export const SITUACION_SII = {
+    propia: { t: 'Es nuestra empresa: su información ya está en Octopus', corto: 'Nuestra empresa', tono: 'gris', problema: false, accion: null },
     al_dia: { t: 'Extraída', corto: 'Extraída', tono: 'verde', problema: false, accion: 'extraer' },
     sin_extraer: { t: 'Nunca se ha extraído', corto: 'Sin extraer', tono: 'gris', problema: false, accion: 'extraer' },
     clave: { t: 'El SII rechazó la clave', corto: 'Clave rechazada', tono: 'rojo', problema: true, accion: 'clave' },
@@ -53,6 +55,23 @@ export const SITUACION_SII = {
     otro: { t: 'El SII no respondió o falló', corto: 'Falló el SII', tono: 'ambar', problema: true, accion: 'extraer' },
 };
 export const ORDEN_PROBLEMAS = ['clave', 'sin_clave', 'datos', 'clave_nueva', 'incompleta', 'otro', 'servidor'];
+
+/**
+ * LA EMPRESA PROPIA NO SE EXTRAE (24-12-2026, Felipe: «no debería hacerse la
+ * extracción, ya que la misma información es la del mundo que estamos viendo»).
+ * Sus ventas las emite Octopus y sus compras llegan por Facturación › Historial;
+ * la extracción de un cliente, además, guardaría en otras tablas que su
+ * contabilidad no lee.
+ */
+export const MENSAJE_PROPIA = 'Es nuestra empresa: su información ya está en Octopus y no se extrae desde aquí. Las ventas las emite Octopus y las compras se actualizan en Facturación › Historial.';
+
+/**
+ * ¿Entra a «Extraer todas»? Sin RUT o sin clave no hay cómo entrar. Con la clave
+ * ya rechazada tampoco: cada intento con la misma clave acerca a la empresa al
+ * bloqueo de su cuenta en el SII. Vuelve a entrar sola al colocar la clave nueva.
+ */
+const NO_ENTRAN = ['propia', 'sin_clave', 'datos', 'clave'];
+export const entraAlLote = (f) => !NO_ENTRAN.includes(f?.situacion);
 
 /**
  * QUÉ LE FALTÓ A UNA EXTRACCIÓN, o null si salió completa. El robot compara cada
@@ -79,7 +98,8 @@ const ms = (v) => (v ? new Date(v).getTime() : 0);
  */
 export const tipoDeFallaGuardada = (motivo, guardado = null) => {
     const porTexto = tipoFallaExtraccion(motivo);
-    if (porTexto !== 'otro') return porTexto;
+    // Se anotó como clave hasta el 24-12-2026: la clave estaba bien.
+    if (porTexto !== 'otro' || esMaximoDeSesiones(motivo)) return porTexto;
     return SITUACION_SII[guardado]?.problema ? guardado : 'otro';
 };
 
@@ -96,23 +116,38 @@ export const motivoLegible = (motivo) => {
  * La ficha manda primero: sin clave no hay extracción posible, diga lo que diga
  * la historia. Y una clave cambiada DESPUÉS de la falla no puede seguir saliendo
  * como «rechazada»: todavía no se prueba.
+ *
+ * `rechazo`: la última vez que el SII rechazó la clave, si después no entró bien.
+ * Va aparte de `ultima` porque lo que pase después sin probar la clave (un
+ * servidor sin recursos, un F29 que se recalculó con lo ya descargado) no la
+ * vuelve buena.
+ * `huella`: la de la clave de hoy y la de la que se probó (credencialesSii.js). La
+ * fecha sola no sirve: la fila también cambia al guardar la clave de Previred.
  */
-export const situacionSii = ({ tieneRut, tieneClave, claveCambiadaAt = null, ultima = null }) => {
+export const situacionSii = ({ esPrincipal = false, tieneRut, tieneClave, huella = null, claveCambiadaAt = null, ultima = null, rechazo = null }) => {
+    if (esPrincipal) return 'propia';
     if (!tieneRut) return 'datos';
     if (!tieneClave) return 'sin_clave';
     if (!ultima) return 'sin_extraer';
+    const tipo = ultima.ok ? null : tipoDeFallaGuardada(ultima.motivo, ultima.tipo);
+    const malo = rechazo || (tipo === 'clave' ? ultima : null);
+    if (malo) {
+        const cambio = malo.huella ? malo.huella !== huella : ms(claveCambiadaAt) > ms(malo.at);
+        return cambio ? 'clave_nueva' : 'clave';
+    }
     if (ultima.ok) return 'al_dia';
-    const tipo = tipoDeFallaGuardada(ultima.motivo, ultima.tipo);
     if (tipo === 'sin_clave' || tipo === 'datos') return 'clave_nueva';
-    if (tipo === 'clave' && ms(claveCambiadaAt) > ms(ultima.at)) return 'clave_nueva';
     return tipo;
 };
 
-/** ¿Su última extracción buena, hecha hoy, ya cubre esos meses? Para no repetirla. */
-export const yaExtraidaHoy = (fila, desde, hasta, hoy = new Date()) => {
+/**
+ * ¿Su última extracción buena ya cubre esos meses y es de las últimas 24 horas?
+ * Para no repetirla. No es «hoy»: un lote que empieza en la noche cruza las doce.
+ */
+export const yaExtraidaReciente = (fila, desde, hasta, ahora = new Date()) => {
     const u = fila?.ultima;
     if (!u?.ok || !u.desde || !u.hasta || u.desde > desde || u.hasta < hasta) return false;
-    return new Date(u.at).toDateString() === hoy.toDateString();
+    return ahora - new Date(u.at) < 24 * 3600 * 1000;
 };
 
 /** ¿Le falta algo por contabilizar? Ventas, compras, boletas de honorarios o gastos menores. */
@@ -134,6 +169,6 @@ export const totalesDelPanel = (filas = []) => {
         conPendientes: filas.filter(leFalta).length,
         sinDocumentos: filas.filter(f => !tieneAlgo(f)).length,
         conProblema: filas.filter(f => SITUACION_SII[f.situacion]?.problema).length,
-        extraibles: filas.filter(f => !['sin_clave', 'datos'].includes(f.situacion)).length,
+        extraibles: filas.filter(entraAlLote).length,
     };
 };

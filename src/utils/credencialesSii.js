@@ -17,11 +17,27 @@
 // Todo se lee y descifra ACÁ, en el servidor: la clave nunca viaja al navegador.
 // ============================================================================
 import { pool } from '../database/db.js';
-import { decrypt } from './crypto.js';
+import { decrypt, generateHash } from './crypto.js';
 
 const lleno = (cifrado) => {
     const valor = cifrado ? decrypt(cifrado) : null;
     return valor && String(valor).trim() ? String(valor).trim() : null;
+};
+
+/**
+ * LA HUELLA DE LA CLAVE GUARDADA (24-12-2026): sale del texto YA CIFRADO, nunca de
+ * la clave, así que no sirve para adivinarla. Cambia cada vez que se guarda una.
+ * Con ella se sabe si la clave que el SII rechazó sigue siendo la misma, sin
+ * mirar la fecha de la fila, que también cambia al guardar la de Previred.
+ */
+export const huellaDeClave = (cifrada) => (cifrada ? generateHash(cifrada).slice(0, 16) : null);
+
+/** ¿Es la empresa propia (la oficina)? A esa no se le extrae: ver MENSAJE_PROPIA. */
+export const esEmpresaPropia = async (empresaId, organizacionId = null) => {
+    const { rows } = await pool.query(
+        `SELECT 1 FROM empresa WHERE id = $1 AND es_principal IS TRUE AND ($2::uuid IS NULL OR organizacion_id = $2::uuid)`,
+        [empresaId, organizacionId]);
+    return rows.length > 0;
 };
 
 /**
@@ -72,5 +88,5 @@ export const credencialesSiiDeEmpresa = async (empresaId, organizacionId = null)
 
     // `rutLogin` es con el que se entra; `rutEmpresa`, la que se consulta: hoy
     // son el mismo RUT.
-    return { rutLogin: rutEmpresa, rutEmpresa, rutRepresentante, clave, razonSocial, nombreRep: fila.nombre_rep || null };
+    return { rutLogin: rutEmpresa, rutEmpresa, rutRepresentante, clave, razonSocial, nombreRep: fila.nombre_rep || null, huella: huellaDeClave(fila.web_password_encrypted) };
 };
