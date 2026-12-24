@@ -28,7 +28,7 @@ import { registrar } from '../utils/bitacora.js';
 import { notificar } from '../utils/notificaciones.js';
 import { enviarCorreo, correoConfigurado } from '../utils/mailer.js';
 import { cancelarProgramado } from '../services/correo/resendApi.js';
-import { validarProgramado, urlBajaApiDesde } from '../lib/correoResend.js';
+import { validarProgramado } from '../lib/correoResend.js';
 import { numeroDe, primerNombre, proximaHora } from '../lib/correoReglas.js';
 import { leerReglas } from '../services/correo/reglas.js';
 import { botonInteres } from '../services/correo/interes.js';
@@ -785,12 +785,13 @@ const cuerpoComoHtml = (cuerpo) => esHtmlCorreo(cuerpo)
 // le da la forma, para que nadie pueda meter otros estilos en el correo.
 const botones = (html) => html.replace(/<a ([^>]*?)style="([^"]*background-color[^"]*)"/gi,
     '<a $1style="$2;display:inline-block;padding:11px 20px;border-radius:6px;text-decoration:none;font-weight:600"');
-const urlPreferencias = (urlBaja) => urlBajaApiDesde(urlBaja, process.env.PUBLIC_API_URL || 'https://vsv-contadores-production-b077.up.railway.app/api')
-    ?.replace('/baja?', '/baja/preferencias?');
-
 // `extra`: HTML armado por el sistema (el botón «Me interesa»). Nunca texto de la persona.
 // `alt`: qué decir en las imágenes sin descripción (el asunto).
-export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja, extra = '', alt = '') => `
+// `esOferta`: el cliente NO puede darse de baja solo (pedido del 24-12-2026): ni
+// enlace al pie ni «Cancelar suscripción» de Gmail, en ningún correo. En las ofertas
+// queda esta línea, porque la ley 19.496 (28 B) exige una dirección donde pedir que no
+// se las manden más: escribe y lo resuelve el equipo.
+export const armarHtml = (cuerpo, firma, firmaImagen, esOferta = false, extra = '', alt = '') => `
 <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.6;color:#1f2937;max-width:600px">
   ${imagenesParaEnviar(botones(cuerpoComoHtml(cuerpo)), alt)}${extra}
   ${(firma || imagenValida(firmaImagen)) ? `
@@ -803,11 +804,9 @@ export const armarHtml = (cuerpo, firma, firmaImagen, urlBaja, extra = '', alt =
         ? `<img src="cid:${CID_FIRMA}" alt="" style="max-width:200px;height:auto;display:block;margin:0;border:0" />`
         : ''}
   </div>` : ''}
-  ${urlBaja ? `
-  <div style="margin-top:18px;padding-top:12px;border-top:1px solid #f3f4f6;color:#9ca3af;font-size:11px;line-height:1.5">
-    Recibes este correo porque eres cliente de VSV Contadores.<br>
-    Si no deseas recibir más correos como este,
-    <a href="${urlBaja}" style="color:#9ca3af;text-decoration:underline">cancela tu suscripción aquí</a>${urlPreferencias(urlBaja) ? ` o <a href="${urlPreferencias(urlBaja)}" style="color:#9ca3af;text-decoration:underline">elige qué quieres recibir</a>` : ''}.
+  ${esOferta ? `
+  <div style="margin-top:18px;color:#9ca3af;font-size:11px;line-height:1.5">
+    Si no te interesan estas ofertas, responde este correo y nos cuentas.
   </div>` : ''}
 </div>`;
 
@@ -938,13 +937,6 @@ const marcarEnvio = async (envioId, estado, motivo, proveedorId = null) => {
     } catch (e) {
         console.error(`⚠️ [CAMPAÑA] No se pudo registrar el envío: ${e.message}`);
     }
-};
-
-// La dirección pública donde el cliente se da de baja. Sale del frontend porque
-// es una página que ve una persona, no una llamada de la API.
-export const urlBajaPara = (correo, org) => {
-    const base = (process.env.FRONTEND_URL || FRONTEND_URL).replace(/\/$/, '');
-    return `${base}/baja?t=${encodeURIComponent(tokenBaja(correo, org))}`;
 };
 
 // ----------------------------------------------------------------------------
@@ -2071,8 +2063,6 @@ export const enviarCampana = async (req, res) => {
                             registro: { envioId: d.envioId, tipo: 'campana' },
                             etiquetas: { campana: campanaId },
                             ...(d.cuando || programadoPara ? { programadoPara: d.cuando || programadoPara } : {}),
-                            // «Darse de baja» de Gmail. En la prueba no va.
-                            ...(soloPrueba ? {} : { urlBaja: urlBajaPara(d.correos, org) }),
                             // Sale desde la dirección de quien lo mandó, no desde una
                             // fija: si el cliente responde, le responde a esa persona.
                             from: remitente,
@@ -2085,14 +2075,9 @@ export const enviarCampana = async (req, res) => {
                             // guardó en `correo_envio`. Volver a combinarlo acá abría
                             // la puerta a que lo enviado y lo registrado difirieran.
                             subject: soloPrueba ? `[PRUEBA] ${d.asuntoFinal}` : d.asuntoFinal,
-                            // El enlace de baja NO va en la prueba: daría de baja
-                            // a la casilla interna y dejaría de recibir pruebas.
-                            // Y al pie solo va en las OFERTAS, donde la ley 19.496 (28 B)
-                            // lo exige. Un saludo o un aviso a un cliente va sin ese
-                            // texto (24-12-2026); la baja de Gmail sigue en `urlBaja`.
                             html: armarHtml(
                                 d.cuerpoFinal, firmaFinal, firmaImgFinal,
-                                !soloPrueba && (comercial || botonInteresa) ? urlBajaPara(d.correos, org) : null,
+                                Boolean(comercial || botonInteresa),
                                 botonInteresa ? botonInteres(d.envioId) : '',
                                 d.asuntoFinal
                             ),

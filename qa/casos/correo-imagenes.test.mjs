@@ -116,6 +116,14 @@ test('envío real: cada cliente recibe la imagen en línea, y se guarda una sola
   const cam = await llamar(co.detalleCampana, { params: { id: camp.id } });
   assert.deepEqual(cam.j.imagenes, [{ cid: 'imagen_1', data: PNG }]);
 });
+test('Enviados: un automático sin nombre anotado muestra el de su empresa', async () => {
+  const id = await empresa('ENTRE PLANCHAS SPA', 'ep@x.cl');
+  const e = await uno(`INSERT INTO correo_envio (organizacion_id, empresa_id, destinatario, asunto_final, estado, enviado_at) VALUES ($1,$2,'ep@x.cl','Renta','enviado',now()) RETURNING id`, [ORG, id]);
+  const det = await llamar(ban.detalleEnviado, { params: { id: e.id } });
+  assert.equal(det.j.envio.razon_social, 'ENTRE PLANCHAS SPA');
+  const lista = await llamar(ban.listarEnviados, { query: { q: 'planchas' } });
+  assert.deepEqual(lista.j.enviados.map((x) => [x.id, x.razon_social]), [[e.id, 'ENTRE PLANCHAS SPA']]);
+});
 test('solo la imagen, sin texto: llega como imagen y nunca como código', async () => {
   const id = await empresa('TRES SPA', 'tres@x.cl');
   const cuerpo = img(JPG, ' alt="" width="600"');
@@ -126,15 +134,17 @@ test('solo la imagen, sin texto: llega como imagen y nunca como código', async 
   assert.match(enviados[0].html, /<img src="cid:imagen_1"/); assert.ok(!/&lt;img|base64/.test(enviados[0].html));
   assert.equal(enviados[0].attachments.length, 1);
 });
-test('un saludo va sin «cancela tu suscripción»; una oferta sí lo lleva', async () => {
+test('el cliente no puede darse de baja solo: ni al pie ni con el botón de Gmail', async () => {
   const id = await empresa('PIE SPA', 'pie@x.cl');
   const cuerpo = `${img(JPG, ' width="600"')}<p>Felices fiestas</p>`;
   await mandar({ empresaIds: [id], asunto: 'Saludo sin pie', cuerpo });
   assert.equal(enviados.length, 1);
-  assert.doesNotMatch(enviados[0].html, /suscripción|Recibes este correo|\/baja/);
-  await mandar({ empresaIds: [id], asunto: 'Oferta con pie', cuerpo, comercial: true });
+  assert.doesNotMatch(JSON.stringify(enviados[0]), /suscripción|Recibes este correo|\/baja|List-Unsubscribe|responde este correo/i);
+  // La ley pide una dirección en la publicidad: se responde, y lo ve el equipo.
+  await mandar({ empresaIds: [id], asunto: 'Oferta', cuerpo, comercial: true });
   assert.equal(enviados.length, 1);
-  assert.match(enviados[0].html, /cancela tu suscripción/);
+  assert.match(enviados[0].html, /Si no te interesan estas ofertas, responde este correo/);
+  assert.doesNotMatch(JSON.stringify(enviados[0]), /\/baja|List-Unsubscribe/i);
 });
 
 test('lo que no se puede enviar se dice, no se manda en blanco', async () => {

@@ -254,7 +254,7 @@ const Enviados = () => {
                                 <span className="text-slate-400"> &lt;{abierto.destinatario}&gt;</span>
                             </p>
                             <p className="text-xs text-slate-400 mt-0.5">
-                                De {abierto.remitente} · {abierto.enviadoAt && new Date(abierto.enviadoAt).toLocaleString('es-CL')}
+                                {abierto.remitente && `De ${abierto.remitente} · `}{abierto.enviadoAt && new Date(abierto.enviadoAt).toLocaleString('es-CL')}
                                 {abierto.autor && ` · lo mandó ${abierto.autor}`}
                             </p>
                             {/* El recorrido del correo, según avisa Resend. */}
@@ -278,9 +278,11 @@ const Enviados = () => {
                             <p className="text-xs font-medium text-slate-400 mb-2">
                                 Lo que recibió, tal cual
                             </p>
-                            {!abierto.cuerpoFinal && <p className="text-xs text-slate-400">El contenido de este correo no se guarda.</p>}
-                            <CuerpoCorreo texto={abierto.cuerpoFinal}
-                                className="text-xs text-slate-700 leading-relaxed" />
+                            {abierto.cuerpoFinal
+                                ? <CuerpoCorreo texto={abierto.cuerpoFinal} className="text-xs text-slate-700 leading-relaxed" />
+                                : <p className="text-xs text-slate-500">
+                                    {abierto.estado === 'enviado' && 'El correo sí salió. '}Acá no quedó copia de su texto: pasa con los que llevan claves o datos privados, y con los de Operación Renta anteriores al 24-12-2026.
+                                </p>}
                             {(abierto.firma || abierto.firmaImagen) && (
                                 <div className="border-t border-[#efe8dd] mt-4 pt-3">
                                     {abierto.firma && (

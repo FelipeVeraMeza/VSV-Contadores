@@ -145,7 +145,7 @@ test('campaña: botón, dos asuntos, un correo por persona y nada a quien no qui
   assert.equal(r.c, 200, JSON.stringify(r.j));
   assert.deepEqual(enviados.map((x) => x.to[0]).sort(), ['dos@b.cl', 'uno@b.cl']);
   assert.deepEqual(enviados.map((x) => x.subject).sort(), ['Hola A1', 'Otro para A3']);
-  assert.match(enviados[0].html, /baja\/interes\?e=/); assert.match(enviados[0].html, /baja\/preferencias\?t=/); assert.match(enviados[0].html, /Oficinas Tributarias/);
+  assert.match(enviados[0].html, /baja\/interes\?e=/); assert.doesNotMatch(enviados[0].html, /baja\/preferencias|\/baja\?t=|suscripción/); assert.match(enviados[0].html, /responde este correo/); assert.match(enviados[0].html, /Oficinas Tributarias/);
   assert.equal((await q(`SELECT 1 FROM correo_envio WHERE comercial AND variante IN ('A','B') AND tipo = 'campana'`)).length, 2);
 });
 test('«Me interesa»: abrir no hace nada, confirmar crea UNA tarea, y la firma se exige', async () => {

@@ -9,9 +9,9 @@ import { CASOS, destinatariosDe, grupoLibre } from '../../src/lib/casosCorreo.js
 const base = { conCorreo: true, planes: ['GO'], servicios: [], impagas: 0, vencidas: 0 };
 const caso = (n) => CASOS.find((c) => c.nombre === n);
 
-test('son 50, distintos y con texto', () => {
-  assert.equal(CASOS.length, 50);
-  assert.equal(new Set(CASOS.map((c) => c.nombre)).size, 50);
+test('son 51, distintos y con texto', () => {
+  assert.equal(CASOS.length, 51);
+  assert.equal(new Set(CASOS.map((c) => c.nombre)).size, 51);
   for (const c of CASOS) assert.ok(c.asunto && c.cuerpo.length > 60 && (c.regla || c.lista), c.nombre);
 });
 test('solo usan datos que existen (una marca inventada llegaría tal cual al cliente)', async () => {
@@ -20,6 +20,14 @@ test('solo usan datos que existen (una marca inventada llegaría tal cual al cli
   for (const c of CASOS) for (const [, m] of `${c.asunto} ${c.cuerpo}`.matchAll(/\{\{\s*([a-z_]+)/g)) {
     assert.ok(c.lista ? ['nombre', 'correo'].includes(m) : validas.has(m), `${c.nombre}: {{${m}}}`);
   }
+});
+test('«Feliz Navidad»: a todos, no cuenta como oferta y su imagen existe', () => {
+  const c = caso('Feliz Navidad');
+  const fichas = [{ ...base, id: 'a', correo: 'x@x.cl' }, { ...base, id: 'b', correo: 'x@x.cl', vencidas: 2, sinOfertas: true }, { ...base, id: 'c', conCorreo: false }];
+  assert.deepEqual(destinatariosDe(c, { fichas }), { ids: ['a', 'b'], frenados: 0 });
+  assert.equal(c.venta, false); assert.ok(c.alt && !/["<>]/.test(c.alt));
+  assert.doesNotMatch(c.cuerpo, /Hola|\{\{/);
+  assert.ok(readFileSync(new URL(`../../src/assets/correos/${c.imagen}.jpg`, import.meta.url)).length < 600_000);
 });
 test('una oferta no va a quien ya lo tiene, debe, o recibió otra campaña hace poco', () => {
   const fichas = [

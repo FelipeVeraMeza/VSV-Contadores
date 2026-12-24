@@ -96,6 +96,9 @@ Guarda lo que escribiste para usarlo después. Son tuyas hasta que marcas **Comp
 con el equipo**. Al guardar con el mismo nombre se actualiza; con otro nombre se crea
 una nueva.
 
+**Navidad** ya viene con el sistema, con su imagen. En **Casos › Feliz Navidad** quedan
+además marcados todos los clientes.
+
 ## Si algo no funciona
 
 | Qué ves | Qué hacer |
@@ -108,9 +111,10 @@ una nueva.
 | Un adjunto no entra | Pesa más de 7 MB: comprímelo o envía un enlace |
 | Un cliente dice que no le llegó | Busca su correo en Enviados y revisa el estado |
 
-Los correos marcados **Es una oferta** (o con el botón «Me interesa») llevan al pie un
-enlace para dejar de recibirlos; los demás, como un saludo o un aviso, no. Gmail puede
-mostrar su propio «Cancelar suscripción» junto al remitente. A quien se da de baja no se
-le vuelve a escribir desde este módulo.
+El cliente no puede darse de baja por su cuenta: ningún correo lleva ese enlace. Los
+marcados **Es una oferta** (o con el botón «Me interesa») terminan con «Si no te interesan
+estas ofertas, responde este correo», porque la ley exige una dirección donde pedirlo. Si
+alguien lo pide, no lo elijas en las próximas ofertas. A quien ya se había dado de baja
+antes del 24-12-2026 no se le escribe desde este módulo.
 
 Detalle técnico y pendientes: [correos-requerimientos.md](correos-requerimientos.md).

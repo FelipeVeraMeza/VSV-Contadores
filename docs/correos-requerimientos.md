@@ -298,7 +298,7 @@ entre todos.
 
 | ID | Requerimiento | Estado | Cómo |
 |---|---|---|---|
-| RL-CO-01 | Enlace para **dejar de recibir** correos | ✅ | Al pie de las ofertas (desde el 24-12-2026; antes, de todo correo masivo), página `/baja`. Todos llevan además la baja de Gmail (`List-Unsubscribe`) |
+| RL-CO-01 | Pedir **no recibir** más ofertas | ✅ | Desde el 24-12-2026 el cliente no se da de baja solo (decisión de la oficina): sin enlace al pie ni `List-Unsubscribe`. Las ofertas dicen «responde este correo», por la ley 19.496 (28 B). La página `/baja` sigue solo para los enlaces ya enviados |
 | RL-CO-02 | Respetar a quien se dio de baja | ✅ | Se descarta en el servidor antes de enviar |
 | RL-CO-03 | Distinguir correo de servicio y **comercial** | ⚠️ | Casilla «Es una oferta». Depende de que quien envía la marque |
 | RL-CO-04 | Registrar el consentimiento | ❌ | Se registra la baja, no la autorización |

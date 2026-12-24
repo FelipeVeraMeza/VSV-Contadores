@@ -67,18 +67,17 @@ export async function motivoFreno(org, empresa, { oferta, max = null }) {
 async function escribir({ org, clave, objeto, empresa, asunto, parrafos, oferta = false, max, enviar }) {
   if (await hecha(org, clave, objeto) || await motivoFreno(org, empresa, { oferta, max })) return false;
   return unaVez(org, clave, objeto, async () => {
-    const { perfilDe, armarRemitente, armarHtml, urlBajaPara } = await import('../../controllers/correos.controllers.js');
+    const { perfilDe, armarRemitente, armarHtml } = await import('../../controllers/correos.controllers.js');
     const para = String(empresa.email_corporativo).split(/[;,\s]+/).filter((x) => x.includes('@'));
     const perfil = await perfilDe((await responsableDeEmpresa(empresa.id, org))?.id);
     const id = crypto.randomUUID();
-    const urlBaja = urlBajaPara(para, org);
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const nombre = primerNombre(empresa.nombre_rep);
     const cuerpo = [`Hola${nombre ? ` ${nombre}` : ''}:`, ...parrafos].map((p) => `<p>${esc(p)}</p>`).join('');
     await enviar({
-      seguimientoId: id, to: para.join(', '), from: armarRemitente(perfil), subject: asunto, urlBaja,
+      seguimientoId: id, to: para.join(', '), from: armarRemitente(perfil), subject: asunto,
       ...(perfil?.correo_respuesta ? { replyTo: perfil.correo_respuesta } : {}),
-      html: armarHtml(cuerpo, perfil?.firma_texto || 'Equipo Simple Pyme', null, urlBaja, oferta ? botonInteres(id) : ''),
+      html: armarHtml(cuerpo, perfil?.firma_texto || 'Equipo Simple Pyme', null, oferta, oferta ? botonInteres(id) : ''),
       registro: { tipo: 'automatico', organizacionId: org, empresaId: empresa.id, razonSocial: empresa.razon_social, guardarCuerpo: true },
     });
     if (oferta) await pool.query('UPDATE correo_envio SET comercial = true WHERE id = $1', [id]);

@@ -263,14 +263,14 @@ export const listarEnviados = async (req, res) => {
         if (q) {
             args.push(`%${q.replace(/[\\%_]/g, c => '\\' + c)}%`);   // «%» y «_» como texto, no comodín
             const i = args.length;
-            cond.push(`(e.destinatario ILIKE $${i} OR e.razon_social ILIKE $${i}
+            cond.push(`(e.destinatario ILIKE $${i} OR COALESCE(e.razon_social, emp.razon_social) ILIKE $${i}
                         OR e.asunto_final ILIKE $${i} OR e.cuerpo_final ILIKE $${i})`);
         }
 
         args.push(POR_PAGINA_ENVIADOS + 1, pagina * POR_PAGINA_ENVIADOS);
 
         const { rows } = await pool.query(
-            `SELECT e.id, e.destinatario, e.razon_social, e.asunto_final,
+            `SELECT e.id, e.destinatario, COALESCE(e.razon_social, emp.razon_social) AS razon_social, e.asunto_final,
                     e.estado, e.motivo, e.es_prueba, e.enviado_at, e.empresa_id,
                     e.estado_entrega, e.abierto_at, e.clic_at, e.programado_para,
                     e.campana_id, c.remitente, u.nombre AS autor,
@@ -278,6 +278,7 @@ export const listarEnviados = async (req, res) => {
                FROM correo_envio e
                LEFT JOIN correo_campana c ON c.id = e.campana_id
                LEFT JOIN usuario u ON u.id = c.enviado_por
+               LEFT JOIN empresa emp ON emp.id = e.empresa_id
               WHERE ${cond.join(' AND ')}
               ORDER BY coalesce(e.enviado_at, e.created_at) DESC NULLS LAST
               LIMIT $${args.length - 1} OFFSET $${args.length}`,
@@ -298,11 +299,14 @@ export const detalleEnviado = async (req, res) => {
     try {
         const { rows } = await pool.query(
             `SELECT e.*, c.remitente, c.firma, c.firma_imagen, u.nombre AS autor,
+                    -- Los automáticos no anotan el nombre, solo la empresa.
+                    COALESCE(e.razon_social, emp.razon_social) AS razon_social,
                     -- Las imágenes del correo están una vez, en la campaña (24-12-2026).
                     CASE WHEN e.cuerpo_final LIKE '%src="cid:imagen_%' THEN c.cuerpo END AS cuerpo_campana
                FROM correo_envio e
                LEFT JOIN correo_campana c ON c.id = e.campana_id
                LEFT JOIN usuario u ON u.id = c.enviado_por
+               LEFT JOIN empresa emp ON emp.id = e.empresa_id
               WHERE e.id = $1 AND e.organizacion_id IS NOT DISTINCT FROM $2::uuid`,
             [req.params.id, req.user?.organizacionId || null]);
         if (!rows.length) return res.status(404).json({ success: false, message: 'No se encontró ese envío.' });

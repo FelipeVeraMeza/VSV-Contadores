@@ -341,7 +341,7 @@ export async function linkDePago({ organizacionId, empresaId, anio, precioNeto, 
     // El link le llega por correo (10-12-2026). Si el correo falla, el link
     // igual quedó: se avisa y se puede mandar a mano (copiar / WhatsApp).
     const correoEnviado = deps.sinCorreo === true ? false : await mandarAlCliente({
-      ctx: { organizacionId, empresaId, anio }, correos: destinatarios, que: 'el link de pago',
+      ctx: { organizacionId, empresaId, anio }, correos: destinatarios, que: 'el link de pago', guardar: true,
       ...correoLinkPago({ anio, razonSocial: emp.razon_social, enlace, neto, alza, base, deLista: Boolean(k.precio_base), ahora }),
     });
     return {
@@ -801,14 +801,16 @@ const enlaceReunion = () => {
 /**
  * Le manda un correo al cliente y lo deja en el historial (si salió o por qué
  * no). Nunca lanza: devuelve true si salió.
+ * `guardar`: deja el texto en Enviados (24-12-2026: el del link de pago se abría
+ * vacío). Solo para los que NO llevan la clave de acceso del cliente.
  */
-async function mandarAlCliente({ ctx, correos, asunto, cuerpo, que, historial = null, tipo = 'servicio', usuario = null }) {
+async function mandarAlCliente({ ctx, correos, asunto, cuerpo, que, historial = null, tipo = 'servicio', usuario = null, guardar = false }) {
   const para = correosDe(correos.join(' '));
   try {
     if (!para.length) throw new Error('no tiene un correo válido en la ficha');
     const opciones = {
       to: para.join(', '), subject: asunto, html: cuerpo,
-      tipo: 'sistema', registro: { tipo: 'sistema', organizacionId: ctx.organizacionId || null, empresaId: ctx.empresaId },
+      tipo: 'sistema', registro: { tipo: 'sistema', organizacionId: ctx.organizacionId || null, empresaId: ctx.empresaId, guardarCuerpo: guardar },
     };
     if (envioCliente.fn) await envioCliente.fn(opciones);
     else await (await import('../../utils/mailer.js')).enviarCorreo(opciones);
@@ -1124,7 +1126,7 @@ export async function cambiarEtapa({ organizacionId, empresaId, anio, etapa, men
   if (avisar && !x.es_prueba) {
     avisado = await mandarAlCliente({
       ctx: { organizacionId, empresaId, anio }, correos: correosDe(x.email_corporativo), usuario,
-      que: `el aviso de la etapa «${e.label}»`, historial: `Aviso al cliente: etapa «${e.label}»`,
+      guardar: true, que: `el aviso de la etapa «${e.label}»`, historial: `Aviso al cliente: etapa «${e.label}»`,
       ...correoEtapa({ anio, razonSocial: x.razon_social, etapa, mensaje: nota }),
     });
   }

@@ -27,6 +27,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { autoCorreoApi } from '@/services/correosService';
 import { revisarCorreo } from '@/lib/correoReglas';
+import { PLANTILLAS_LISTAS, cuerpoConImagen } from '@/lib/plantillasListas';
 import CasosCorreoModal from '@/components/crm/modals/CasosCorreoModal';
 import { toast } from '@/components/ui/use-toast';
 import LogoUploader from '@/components/ui/LogoUploader';
@@ -481,8 +482,13 @@ const EnvioCorreos = () => {
     // ---- casos: a quién y qué decirle, de una vez (05-12-2026) ----
     const [verCasos, setVerCasos] = useState(false);
     const cerrarCasos = useCallback(() => setVerCasos(false), []);
-    const usarCaso = (c) => {
+    const usarCaso = async (c) => {
         if (c.cuerpo && conTexto(cuerpo) && !window.confirm('El caso va a reemplazar el asunto y el texto que ya escribiste. ¿Seguir?')) return;
+        let texto = c.cuerpo;
+        if (c.imagen) {
+            try { texto = await cuerpoConImagen(c); }
+            catch (e) { toast({ variant: 'destructive', title: 'No se cargó el caso', description: e.message }); return; }
+        }
         if (c.filas) {
             // Ex clientes y contactos no están en la cartera: van como una lista.
             const datos = c.filas.map(({ nombre, correo }) => ({ nombre, correo }));
@@ -494,8 +500,18 @@ const EnvioCorreos = () => {
         } else { setModo('cartera'); setSeleccion(c.ids); }
         setBusqueda(''); setPrevia(null); setVerCasos(false);
         setOp({ ...SIN_OPCIONES, comercial: c.venta !== false, botonInteresa: Boolean(c.venta) });
-        if (c.cuerpo) { setPlantillaId(null); setAsunto(c.asunto); setCuerpo(aHtmlEditor(c.cuerpo)); }
+        if (c.cuerpo) { setPlantillaId(null); setAsunto(c.asunto); setCuerpo(aHtmlEditor(texto)); }
         toast({ title: `${(c.ids || c.filas).length} destinatarios elegidos`, description: c.cuerpo ? 'Revisa el texto y la vista previa antes de enviar.' : 'Ahora escribe el correo o elige una plantilla.' });
+    };
+
+    // Las que vienen con el sistema no están en la base: no tienen id que guardar.
+    const usarPlantillaLista = async (p) => {
+        if (conTexto(cuerpo) && !window.confirm('La plantilla va a reemplazar el asunto y el texto que ya escribiste. ¿Seguir?')) return;
+        try {
+            const texto = await cuerpoConImagen(p);
+            setPlantillaId(null); setAsunto(p.asunto); setCuerpo(texto);
+            toast({ title: `Plantilla «${p.nombre}»`, description: 'Puedes editar el texto antes de enviar.' });
+        } catch (e) { toast({ variant: 'destructive', title: 'No se cargó la plantilla', description: e.message }); }
     };
 
     const usarPlantilla = (p) => {
@@ -1431,17 +1447,13 @@ const EnvioCorreos = () => {
                             Ahora ocupan una sola línea y se despliega la lista, con
                             el asunto de cada una a la vista. Pedido de la subtarea
                             PLANTILLAS: «deben visualizarse como un listado». */}
-                        {plantillas.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic border border-dashed border-[#efe8dd] rounded-lg py-2 text-center">
-                                Aún no hay plantillas. Escribe un correo y guárdalo.
-                            </p>
-                        ) : (
+                        {(
                             <div className="relative">
                                 <button onClick={() => setListaPlantillas(v => !v)}
                                     className="w-full flex items-center gap-2 bg-slate-50 border border-[#efe8dd] rounded-lg px-2.5 py-1.5 hover:border-emerald-500/60 transition-colors text-left">
                                     <LayoutTemplate size={12} className="text-slate-400 shrink-0" />
                                     <span className={`text-xs flex-1 truncate ${plantillaActual ? 'text-slate-800 font-bold' : 'text-slate-400'}`}>
-                                        {plantillaActual ? plantillaActual.nombre : `Elegir una de ${plantillas.length}…`}
+                                        {plantillaActual ? plantillaActual.nombre : `Elegir una de ${plantillas.length + PLANTILLAS_LISTAS.length}…`}
                                     </span>
                                     <ChevronDown size={12} className={`text-slate-400 shrink-0 transition-transform ${listaPlantillas ? 'rotate-180' : ''}`} />
                                 </button>
@@ -1450,6 +1462,17 @@ const EnvioCorreos = () => {
                                         {/* Capa para cerrar al hacer clic afuera. */}
                                         <div className="fixed inset-0 z-20" onClick={() => setListaPlantillas(false)} />
                                         <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-[#efe8dd] rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                                            {PLANTILLAS_LISTAS.map(p => (
+                                                <button key={p.id} type="button" data-testid={p.id}
+                                                    onClick={() => { setListaPlantillas(false); usarPlantillaLista(p); }}
+                                                    className="w-full text-left flex items-start gap-2 px-2.5 py-1.5 border-b border-[#f5f0e8] hover:bg-slate-50">
+                                                    <Users2 size={11} className="text-slate-400 mt-0.5 shrink-0" />
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block text-xs truncate text-slate-800">{p.nombre} <span className="text-slate-400">· con imagen</span></span>
+                                                        <span className="block text-xs text-slate-400 truncate">{p.asunto}</span>
+                                                    </span>
+                                                </button>
+                                            ))}
                                             {plantillas.map(p => {
                                                 const activa = plantillaId === p.id;
                                                 return (

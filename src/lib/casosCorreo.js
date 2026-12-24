@@ -1,5 +1,5 @@
 // ============================================================================
-// 50 CASOS DE CORREO · a quién va cada uno y qué le dice · 05-12-2026
+// CASOS DE CORREO · a quién va cada uno y qué le dice · 05-12-2026
 // ----------------------------------------------------------------------------
 // «Correos específicos a clientes con X plan, u ofrecer servicios a quienes no
 // los tienen». Elegir un caso marca a los clientes que calzan y carga el texto;
@@ -38,7 +38,8 @@ const sin = (servicio, extra = () => true, texto = 'Clientes') => [`${texto} sin
 const CONTA = tieneContabilidad;
 
 // ---- Los casos ----------------------------------------------------------------
-// [nombre, [a quién, regla] , asunto, párrafos, { venta }]
+// [nombre, [a quién, regla] , asunto, párrafos, { venta, imagen, alt }]
+// Con `imagen` los párrafos van tal cual (HTML) debajo de ella: lib/plantillasListas.js.
 const GRUPOS = {
   'Según su plan': [
     ['GO: ¿te sigue calzando tu plan?', plan('GO'), '¿Tu plan sigue siendo el que necesitas?', ['Hoy tienes el plan {{plan}} para {{empresa}}. Si tu empresa creció o cambió, puede que otro te sirva más.', 'Responde este correo y lo revisamos juntos en unos minutos.'], { venta: 1 }],
@@ -85,6 +86,10 @@ const GRUPOS = {
     ['Declaraciones juradas', ['Clientes con contabilidad', CONTA], 'Se acercan las declaraciones juradas', ['En marzo se informan al SII datos como sueldos, honorarios y retiros del año anterior.', 'Si pagaste honorarios o hiciste retiros que no nos informaste, responde este correo.']],
     ['Patente municipal', ['Clientes con contabilidad', CONTA], 'Revisa la patente municipal de {{empresa}}', ['La patente comercial se paga en enero y en julio.', 'Revisa si tu municipalidad ya tiene el cobro disponible. Si necesitas algún documento contable, responde este correo.']],
     ['Reunión contable', ['Clientes con contabilidad', CONTA], 'Agenda tu reunión contable', ['Queremos revisar contigo los números de {{empresa}} y resolver tus dudas.', 'Responde con un día y una hora que te acomoden.']],
+    ['Feliz Navidad', ['Todos los clientes, con la imagen de Navidad', () => true], '¡Feliz Navidad! Un saludo de Simple Pyme', [
+      '<p style="text-align:center; font-size:20px; font-weight:700; color:#178a3d">¡Felices fiestas!</p>',
+      '<p style="text-align:center; font-size:15px; color:#374151">Ha sido un gusto acompañarte este año. Que tengas una linda Navidad y un muy buen año nuevo. ¡Nos vemos pronto!</p>',
+    ], { imagen: 'navidad', alt: '¡Feliz Navidad! En Simple Pyme queremos desearte una muy Feliz Navidad. ¡Gracias por confiar en nosotros durante todo el año!' }],
     ['Saludo de fin de año', ['Todos los clientes', () => true], 'Gracias por este año, {{empresa}}', ['Gracias por confiar en Simple Pyme durante este año.', 'Te deseamos felices fiestas y un próximo año con buenos resultados.']],
   ],
   'Datos y relación': [
@@ -106,9 +111,10 @@ const GRUPOS = {
 
 export const CASOS = Object.entries(GRUPOS).flatMap(([grupo, lista]) => lista.map(([nombre, [aQuien, regla], asunto, parrafos, op = {}]) => ({
   grupo, nombre, aQuien, asunto, venta: Boolean(op.venta),
+  ...(op.imagen ? { imagen: op.imagen, alt: op.alt } : {}),
   // Texto = viene de fuera de la cartera (ex clientes o contactos).
   ...(typeof regla === 'string' ? { lista: regla } : { regla }),
-  cuerpo: [typeof regla === 'string' ? 'Hola:' : 'Hola {{nombre|equipo}}:', ...parrafos].slice(/^Hola/.test(parrafos[0]) ? 1 : 0).map((p) => `<p>${p}</p>`).join(''),
+  cuerpo: op.imagen ? parrafos.join('') : [typeof regla === 'string' ? 'Hola:' : 'Hola {{nombre|equipo}}:', ...parrafos].slice(/^Hola/.test(parrafos[0]) ? 1 : 0).map((p) => `<p>${p}</p>`).join(''),
 }))).map((c, i) => ({ id: i + 1, ...c }));
 
 /** A quién le toca un caso. `frenados` = los que calzan pero no conviene ofrecerles ahora. */

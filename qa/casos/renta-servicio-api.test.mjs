@@ -1645,6 +1645,9 @@ describe('El link de pago del correo (/pagar/:token)', () => {
 
   test('el correo y el mensaje de WhatsApp llevan nuestro link', async () => {
     assert.ok(correos.at(-1).html.includes(EP.enlacePagoRenta(k.id)));
+    // Enviados lo mostraba vacío (24-12-2026). No lleva la clave: se puede guardar.
+    assert.equal(correos.at(-1).registro.guardarCuerpo, true);
+    assert.doesNotMatch(correos.at(-1).html, /clave de acceso/i);
     const fila = (await S.filasPanel({ organizacionId: ORG, anio, visibles: null })).find((c) => c.id === id);
     assert.equal(fila.link_url, EP.enlacePagoRenta(k.id));
     assert.equal(fila.linkVigente, true);
