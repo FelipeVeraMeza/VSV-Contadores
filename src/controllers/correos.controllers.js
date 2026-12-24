@@ -2087,9 +2087,12 @@ export const enviarCampana = async (req, res) => {
                             subject: soloPrueba ? `[PRUEBA] ${d.asuntoFinal}` : d.asuntoFinal,
                             // El enlace de baja NO va en la prueba: daría de baja
                             // a la casilla interna y dejaría de recibir pruebas.
+                            // Y al pie solo va en las OFERTAS, donde la ley 19.496 (28 B)
+                            // lo exige. Un saludo o un aviso a un cliente va sin ese
+                            // texto (24-12-2026); la baja de Gmail sigue en `urlBaja`.
                             html: armarHtml(
                                 d.cuerpoFinal, firmaFinal, firmaImgFinal,
-                                soloPrueba ? null : urlBajaPara(d.correos, org),
+                                !soloPrueba && (comercial || botonInteresa) ? urlBajaPara(d.correos, org) : null,
                                 botonInteresa ? botonInteres(d.envioId) : '',
                                 d.asuntoFinal
                             ),

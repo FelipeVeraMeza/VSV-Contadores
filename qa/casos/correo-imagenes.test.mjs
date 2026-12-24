@@ -126,6 +126,17 @@ test('solo la imagen, sin texto: llega como imagen y nunca como código', async 
   assert.match(enviados[0].html, /<img src="cid:imagen_1"/); assert.ok(!/&lt;img|base64/.test(enviados[0].html));
   assert.equal(enviados[0].attachments.length, 1);
 });
+test('un saludo va sin «cancela tu suscripción»; una oferta sí lo lleva', async () => {
+  const id = await empresa('PIE SPA', 'pie@x.cl');
+  const cuerpo = `${img(JPG, ' width="600"')}<p>Felices fiestas</p>`;
+  await mandar({ empresaIds: [id], asunto: 'Saludo sin pie', cuerpo });
+  assert.equal(enviados.length, 1);
+  assert.doesNotMatch(enviados[0].html, /suscripción|Recibes este correo|\/baja/);
+  await mandar({ empresaIds: [id], asunto: 'Oferta con pie', cuerpo, comercial: true });
+  assert.equal(enviados.length, 1);
+  assert.match(enviados[0].html, /cancela tu suscripción/);
+});
+
 test('lo que no se puede enviar se dice, no se manda en blanco', async () => {
   const id = await empresa('CUATRO SPA', 'cuatro@x.cl');
   const base = { empresaIds: [id], asunto: 'Hola' };

@@ -108,7 +108,9 @@ una nueva.
 | Un adjunto no entra | Pesa más de 7 MB: comprímelo o envía un enlace |
 | Un cliente dice que no le llegó | Busca su correo en Enviados y revisa el estado |
 
-Cada correo masivo lleva al pie un enlace para dejar de recibirlos. A quien lo usa no
-se le vuelve a escribir desde este módulo.
+Los correos marcados **Es una oferta** (o con el botón «Me interesa») llevan al pie un
+enlace para dejar de recibirlos; los demás, como un saludo o un aviso, no. Gmail puede
+mostrar su propio «Cancelar suscripción» junto al remitente. A quien se da de baja no se
+le vuelve a escribir desde este módulo.
 
 Detalle técnico y pendientes: [correos-requerimientos.md](correos-requerimientos.md).
