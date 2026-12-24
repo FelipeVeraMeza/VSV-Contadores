@@ -1,7 +1,7 @@
 # Envío de correos a clientes — Requerimientos y estado real
 
-**Fecha:** 16-ago-2026 · **última revisión:** 01-sep-2026 (ver sección 9)
-**Alcance:** el módulo de envío de correos personalizados (CRM → pestaña Correo),
+**Fecha:** 16-ago-2026 · **última revisión:** 24-dic-2026
+**Alcance:** el módulo de envío de correos personalizados (Comunicaciones › Correo),
 más todo lo que lo rodea: el remitente, las plantillas, las firmas y el registro.
 
 **Cómo leer el estado:**
@@ -9,14 +9,13 @@ más todo lo que lo rodea: el remitente, las plantillas, las firmas y el registr
 | Símbolo | Significado |
 |---|---|
 | ✅ | Hecho y verificado |
-| 🟡 | Hecho en código, **sin probar en producción** |
+| 🟡 | Hecho y **en uso en producción**, sin una prueba propia de ese punto |
 | ⚠️ | Funciona a medias, o solo en ciertas condiciones |
 | ❌ | No existe |
 
-> **Advertencia sobre el estado.** Al 16-ago **nada de este módulo está desplegado
-> ni ha enviado un correo real**. Todo lo marcado 🟡 compila, la consulta corre
-> contra la base real y la vista previa se calculó con datos reales, pero **nunca
-> se apretó enviar**. No dar por bueno lo 🟡 hasta hacer una corrida de verdad.
+> **En producción.** Al 24-12-2026 se han registrado 234 envíos desde este módulo.
+> El 🟡 ya no significa «sin estrenar»: significa que ese punto se usa a diario,
+> pero nadie lo ha comprobado por separado.
 
 > **Segunda pasada (16-ago, misma jornada).** Se cerraron los agujeros más caros
 > del listado original: registro por destinatario, desuscripción, adjuntos, botón
@@ -36,6 +35,13 @@ más todo lo que lo rodea: el remitente, las plantillas, las firmas y el registr
 > Un documento que marca como pendiente algo ya hecho hace dudar de todo lo
 > demás que dice. Lo que sigue en ❌ más abajo sí se verificó que falta.
 
+> **Revisión del 24-12-2026.** Se volvió a contrastar cada punto con el código y
+> con los datos. Casi todo lo que seguía como pendiente ya existe: elegir por
+> plan o por pagos, correos sueltos, valor por defecto, programar, detener,
+> historial, rebotes y aperturas. Las secciones 1 a 5 quedaron al día; de la 7 en
+> adelante es **historia** de cómo se construyó y conserva el estado de su fecha.
+> Cómo se usa: [correos-manual.md](correos-manual.md).
+
 ---
 
 ## 0. De dónde sale este documento
@@ -54,7 +60,7 @@ Contexto técnico que condiciona todo lo demás:
   enviar desde *cualquier* dirección de ese dominio, y **solo** de ese dominio.
 - Hoy pueden enviar **tres personas**: Administrador master, Matías y Victor. Los
   tres tienen rol Administrador, que es lo que exige la ruta.
-- La cartera son **137 empresas**, de las cuales **132 tienen correo cargado**.
+- La cartera son **128 empresas activas** y **127 tienen correo** (24-12-2026).
 
 ---
 
@@ -67,13 +73,13 @@ Contexto técnico que condiciona todo lo demás:
 | RF-CO-01 | Elegir varias empresas de la cartera para un mismo envío | 🟡 | |
 | RF-CO-02 | Buscar por razón social, RUT, plan o correo | 🟡 | |
 | RF-CO-03 | Seleccionar de una vez todas las visibles según el filtro | 🟡 | |
-| RF-CO-04 | Excluir automáticamente a las que no tienen correo válido | 🟡 | Son 5 de 137 |
+| RF-CO-04 | Excluir automáticamente a las que no tienen correo válido | 🟡 | Hoy es 1 de 128 |
 | RF-CO-05 | Decir **cuántas** y **cuáles** quedaron fuera, sin esconderlo | 🟡 | Si no, uno cree que le escribió a toda la cartera |
 | RF-CO-06 | Aceptar fichas con **varios correos** separados por `;` `,` o espacio | 🟡 | Hay clientes así en la base |
-| RF-CO-07 | Filtrar por plan, estado de pago o servicio contratado | ❌ | Hoy solo por texto libre. «Escribirle a todos los del plan GO» no se puede en un paso |
-| RF-CO-08 | Guardar una lista de destinatarios para reusarla | ❌ | Cada campaña se arma de cero |
-| RF-CO-09 | Escribir a un correo suelto que no es de la cartera | ❌ | Hoy solo se elige de la lista de empresas |
-| RF-CO-10 | Escribir a **prospectos**, no solo a clientes | ❌ | La tabla `persona` existe y tiene correos |
+| RF-CO-07 | Filtrar por plan, estado de pago o servicio contratado | ✅ | «Casos de correo» elige por plan, servicio que no tiene, pagos y otras situaciones (`CasosCorreoModal.jsx`) |
+| RF-CO-08 | Guardar una lista de destinatarios para reusarla | ❌ | Cada campaña se arma de nuevo; los casos cubren los grupos más usados |
+| RF-CO-09 | Escribir a un correo suelto que no es de la cartera | ✅ | Contactos › «O escribe los correos» |
+| RF-CO-10 | Escribir a **prospectos**, no solo a clientes | ⚠️ | Hay casos para contactos que preguntaron o recibieron propuesta. Falta elegirlos uno por uno como a los clientes |
 | RF-CO-11 | Detectar que el **mismo correo** está en dos empresas distintas | ✅ | La previa avisa y lista cuáles antes de enviar |
 
 ### 1.2 Redactar
@@ -88,32 +94,30 @@ Contexto técnico que condiciona todo lo demás:
 | RF-CO-17 | **Imagen** en la firma (logo) | 🟡 | Se achica a 400px y viaja como data URI |
 | RF-CO-18 | Dar formato: negrita, cursiva, **enlaces** | ✅ | `EditorRico.jsx`, sin librerías. Lo usan Plantillas, Responder y Envío |
 | RF-CO-19 | Adjuntar archivos (PDF del informe, cartola, etc.) | ✅ | Era «el más pedido de los que faltan». Ya funciona |
-| RF-CO-20 | Guardar un borrador sin enviarlo | ❌ | Si se cierra la pestaña, se pierde lo escrito |
+| RF-CO-20 | Guardar un borrador sin enviarlo | ❌ | Se puede guardar como plantilla; no hay borrador automático |
 | RF-CO-21 | Responder-a (`reply-to`) distinto del remitente | ✅ | |
 | RF-CO-22 | Copia y copia oculta (CC / CCO) | ✅ | |
 
 ### 1.3 Datos que se reemplazan por empresa
 
-Los 8 que existen hoy. Se resuelven **en el servidor** con lo que hay en la base
-en el momento del envío.
+Son 19. Se resuelven **en el servidor** con lo que hay en la base en el momento
+del envío. La lista viva sale de `GET /correos/campos`.
 
-| Marca | Sale de | Estado de los datos |
-|---|---|---|
-| `{{empresa}}` | `empresa.razon_social` | ✅ completo |
-| `{{rut}}` | `empresa.rut_encrypted` (descifrado) | ✅ |
-| `{{plan}}` | `plan.nombre` | ⚠️ **26 empresas sin plan** → sale «FREE» |
-| `{{valor_plan}}` | `empresa.honorario_neto` | ⚠️ **34 empresas en $0** |
-| `{{representante}}` | `empresa.nombre_rep` | ⚠️ 10 en blanco (medido el 11-ago) |
-| `{{giro}}` | `empresa.giro` | ❌ **vacío en TODAS**. La marca existe pero no sirve |
-| `{{correo}}` | `empresa.email_corporativo` | ✅ |
-| `{{mes}}` | calculado | ✅ |
+| Grupo | Marcas |
+|---|---|
+| Empresa | `{{empresa}}` `{{nombre}}` `{{rut}}` `{{giro}}` `{{correo}}` `{{direccion}}` `{{comuna}}` `{{telefono}}` |
+| Plan | `{{plan}}` `{{valor_plan}}` |
+| Cobro impago | `{{factura}}` `{{monto_neto}}` `{{iva}}` `{{monto_total}}` `{{saldo}}` `{{vencimiento}}` `{{enlace_pago}}` `{{estado_cuenta}}` |
+| Fecha | `{{mes}}` |
 
-| ID | Requerimiento | Estado |
-|---|---|---|
-| RF-CO-23 | Avisar cuántas empresas recibirían un dato **en blanco o en cero** | 🟡 |
-| RF-CO-24 | Listar cuáles son, para poder corregirlas antes | 🟡 |
-| RF-CO-25 | Poder definir un **valor por defecto** por marca («si no tiene plan, decir "sin plan"») | ❌ |
-| RF-CO-26 | Más marcas: dirección, comuna, teléfono, fecha de vencimiento del cobro | ⚠️ | `{{vencimiento}}` ya existe. Faltan dirección, comuna y teléfono |
+Con planilla, además, cada columna del Excel sirve como marca.
+
+| ID | Requerimiento | Estado | Nota |
+|---|---|---|---|
+| RF-CO-23 | Avisar cuántas empresas recibirían un dato **en blanco o en cero** | ✅ | |
+| RF-CO-24 | Listar cuáles son, para poder corregirlas antes | ✅ | «Ver cuáles» |
+| RF-CO-25 | Poder definir un **valor por defecto** por marca | ✅ | `{{giro\|sin giro}}` |
+| RF-CO-26 | Más marcas: dirección, comuna, teléfono, vencimiento del cobro | ✅ | |
 
 ### 1.4 Vista previa
 
@@ -122,8 +126,8 @@ en el momento del envío.
 | RF-CO-27 | Ver el correo real de cada empresa, ya reemplazado | 🟡 | |
 | RF-CO-28 | Navegar entre destinatarios con flechas | 🟡 | Revisar 2 o 3 evita el «se envió con la marca sin reemplazar» |
 | RF-CO-29 | Ver el remitente que se va a usar | 🟡 | |
-| RF-CO-30 | La previa muestra **texto plano**, no el HTML final | ⚠️ | Lo que se ve no es exactamente lo que llega |
-| RF-CO-31 | Enviar **una prueba** a una casilla interna antes del envío real | 🟡 | Destino fijo en el código |
+| RF-CO-30 | La vista previa muestra el correo **con su formato** | ✅ | `CuerpoCorreo.jsx`. También en ancho de celular |
+| RF-CO-31 | Enviar **una prueba** a una casilla interna antes del envío real | ✅ | La dirección se escribe en «Prueba a» |
 | RF-CO-32 | Elegir a qué dirección va la prueba | ✅ | Ese correo quedó solo como valor por omisión |
 
 ### 1.5 Enviar
@@ -137,10 +141,10 @@ en el momento del envío.
 | RF-CO-37 | Retomar la barra si se vuelve a entrar a media corrida | 🟡 | |
 | RF-CO-38 | Pausa entre correos para no chocar con el límite de Resend | 🟡 | 600 ms fijos |
 | RF-CO-39 | Listar los que fallaron, con el motivo | 🟡 | |
-| RF-CO-40 | **Detener** un envío a medio camino | ❌ | Una vez que arranca, no hay botón de pánico. El facturador masivo sí lo tiene |
-| RF-CO-41 | Reintentar solo los fallidos | ❌ | Hay que rehacer la campaña entera |
-| RF-CO-42 | Programar el envío para una fecha y hora | ❌ | |
-| RF-CO-43 | Impedir mandar **la misma campaña dos veces** por error | ❌ | Nada detecta que ya se envió eso mismo hace 5 minutos |
+| RF-CO-40 | **Detener** un envío a medio camino | ✅ | Botón «Detener»: corta lo que falta. Antes de salir hay además 30 segundos para «Deshacer» |
+| RF-CO-41 | Reintentar solo los fallidos | ❌ | El registro sabe cuáles fallaron, pero hay que volver a elegirlos |
+| RF-CO-42 | Programar el envío para una fecha y hora | ✅ | «Enviar el», hasta 30 días adelante. Se cancela desde Enviados › Por campaña |
+| RF-CO-43 | Impedir mandar **la misma campaña dos veces** por error | ✅ | Huella del envío: avisa si se repite |
 
 ### 1.6 Plantillas
 
@@ -155,9 +159,9 @@ en el momento del envío.
 | RF-CO-50 | Rechazar al guardar una plantilla con marcas inventadas | 🟡 | Se corta donde se escribe una vez, no en cada uso |
 | RF-CO-51 | Contar cuántas veces se usó cada una | 🟡 | Solo suma con envíos reales, no con pruebas |
 | RF-CO-52 | Plantillas iniciales cargadas | ✅ | 4: Bienvenida, Recordatorio de pago, Recordatorio F29, Cambio de plan |
-| RF-CO-53 | Convertir una plantilla propia en compartida desde la pantalla | ❌ | El backend lo soporta; falta el botón |
+| RF-CO-53 | Convertir una plantilla propia en compartida desde la pantalla | ✅ | Casilla «Compartir con el equipo» en Plantillas |
 | RF-CO-54 | Duplicar una plantilla | ❌ | Se logra guardando con otro nombre, pero no es evidente |
-| RF-CO-55 | Ordenar o agrupar las plantillas cuando sean muchas | ❌ | Con 4 no molesta; con 30 sí |
+| RF-CO-55 | Ordenar o agrupar las plantillas cuando sean muchas | ⚠️ | Hay buscador; no hay grupos |
 
 ### 1.7 Remitente y firma por persona
 
@@ -168,7 +172,7 @@ en el momento del envío.
 | RF-CO-58 | Guardar la imagen de la firma propia | 🟡 | |
 | RF-CO-59 | Validar que el remitente sea del dominio verificado | 🟡 | Con otro dominio Resend rechaza con 403 |
 | RF-CO-60 | Avisar en pantalla si no configuró el suyo | 🟡 | |
-| RF-CO-61 | **Los 3 usuarios tienen su remitente configurado** | ❌ | Ninguno lo tiene. Sale el de la variable de entorno |
+| RF-CO-61 | **Los 3 usuarios tienen su remitente configurado** | ⚠️ | Lo tiene 1 persona. Quien no lo configura sale con la dirección por omisión |
 | RF-CO-62 | Que un administrador configure el remitente de otro | ❌ | Cada uno el suyo |
 
 ### 1.8 Registro y trazabilidad
@@ -177,13 +181,13 @@ en el momento del envío.
 
 | ID | Requerimiento | Estado | Nota |
 |---|---|---|---|
-| RF-CO-63 | Dejar registro **por destinatario** de qué se envió y cuándo | ❌ | **No existe.** Terminada la campaña, no queda rastro de a quién le llegó qué |
-| RF-CO-64 | Poder responder «¿le llegó el aviso a este cliente?» | ❌ | Hoy no se puede contestar |
-| RF-CO-65 | Ver el histórico de campañas enviadas | ❌ | |
+| RF-CO-63 | Dejar registro **por destinatario** de qué se envió y cuándo | ✅ | Tablas `correo_campana` y `correo_envio` |
+| RF-CO-64 | Poder responder «¿le llegó el aviso a este cliente?» | ✅ | Comunicaciones › Correo › Enviados, buscando al cliente. Trae constancia descargable |
+| RF-CO-65 | Ver el histórico de campañas enviadas | ✅ | Enviados › «Por campaña» |
 | RF-CO-66 | Registro en bitácora de que hubo un envío | 🟡 | Solo el resumen: quién, cuándo, asunto y cuántos. No a quiénes |
-| RF-CO-67 | Registrar **rebotes** (correo inexistente, buzón lleno) | ❌ | Resend los informa por webhook; nadie lo escucha |
-| RF-CO-68 | Registrar aperturas y clics | ❌ | Resend lo ofrece. Decidir si se quiere |
-| RF-CO-69 | Marcar en la ficha del cliente el último correo que se le mandó | ❌ | |
+| RF-CO-67 | Registrar **rebotes** (correo inexistente, buzón lleno) | ✅ | Llegan por el webhook de Resend y avisan si en un envío hay muchos |
+| RF-CO-68 | Registrar aperturas y clics | ✅ | Llegan por el webhook de Resend, según las métricas activadas en ese servicio |
+| RF-CO-69 | Marcar en la ficha del cliente el último correo que se le mandó | ❌ | Existe la consulta (`/correos/empresa/:id/envios`), falta mostrarla en la ficha |
 
 ### 1.9 Permisos
 
@@ -230,7 +234,8 @@ impide que alguien mande correos a la cartera de otro despacho pasando ids a man
 El cuerpo se escapa antes de armar el HTML. Si se aceptara HTML del navegador, un
 cliente podría recibir etiquetas crudas o algo peor.
 
-La contrapartida es RF-CO-18: no se puede poner un enlace con texto.
+El formato (negrita, enlaces, botones) entra por el editor y el servidor limpia
+el HTML antes de guardarlo (`limpiarCuerpo`).
 
 ### RNF-CO-06 · La imagen de la firma debe ser data URI — 🟡
 
@@ -243,34 +248,22 @@ nombre de la firma.
 > según configuración— **bloquean imágenes incrustadas** hasta que el destinatario
 > las acepta. No se puede resolver desde el envío. Por eso el botón de prueba.
 
-### RNF-CO-07 · El avance vive en memoria — ⚠️
+### RNF-CO-07 · Si el servidor se reinicia a media corrida — ✅
 
-`estadoCampana` es un objeto en memoria del proceso. **Si el servidor se reinicia
-a media corrida:**
+El avance en vivo está en memoria, pero cada destinatario queda en la base. Al
+arrancar, `cerrarCampanasZombi` cierra lo que quedó a medias: lo enviado se
+conserva y lo que faltaba se marca «omitido», con el motivo. **No sigue solo**:
+hay que volver a escribirles a los omitidos.
 
-- se pierde el avance y no queda registro de dónde iba
-- el candado que impide dos envíos simultáneos se suelta
+### RNF-CO-08 · Ritmo de envío — ✅
 
-Es exactamente el mismo problema que RNF-05 del facturador. Con RF-CO-63
-(registro por destinatario) se resolvería de paso: se sabría quién ya recibió.
+600 ms entre correos, y todas las llamadas a Resend hacen una sola fila
+(`resendApi.js`).
 
-### RNF-CO-08 · Ritmo de envío — ⚠️
+### RNF-CO-09 · Límite del plan de Resend — ✅
 
-600 ms fijos entre correos. Sale de que Resend limita peticiones por segundo.
-
-**No está medido contra el límite real del plan contratado.** Si el plan es más
-restrictivo, los últimos de una tanda larga van a rebotar sin que nadie lo sepa
-(porque tampoco hay registro de rebotes — RF-CO-67).
-
-### RNF-CO-09 · Límite diario del plan de Resend — ❌ SIN VERIFICAR
-
-**El riesgo operativo más concreto que queda abierto.** El plan gratuito de Resend
-ronda los **100 correos diarios**. La cartera con correo son **132**.
-
-Una campaña a toda la cartera **superaría el límite**, y los que sobren se
-rechazan. Con el estado actual eso pasaría **en silencio**.
-
-> ►► Hay que confirmar qué plan está contratado antes del primer envío masivo.
+El plan es pagado, sin tope diario. El tope mensual lo fija
+`CORREOS_LIMITE_MENSUAL` (50.000) y la pantalla muestra cuántos quedan.
 
 ### RNF-CO-10 · Un envío a la vez — 🟡
 
@@ -293,73 +286,53 @@ cuántos salieron.
 Si un correo falla, se anota y se sigue. No hay reintento. Un corte de red de 10
 segundos pierde todos los de esa ventana.
 
-### RNF-CO-14 · Tamaño del correo — ⚠️
+### RNF-CO-14 · Tamaño del correo — ✅
 
-La imagen de la firma se achica a 400px, pero **no hay tope al peso final**. Una
-firma pesada multiplicada por 130 envíos es tráfico y puede afectar la entrega.
-
----
-
-## 3. Requerimientos legales y de reputación — ❌ NINGUNO IMPLEMENTADO
-
-> **Este bloque no es opcional y hoy está completamente vacío.**
-
-| ID | Requerimiento | Por qué importa |
-|---|---|---|
-| RL-CO-01 | Enlace para **desuscribirse** en correos masivos | En Chile la Ley 19.628 y las prácticas de envío lo exigen para comunicación comercial. Gmail y Outlook **penalizan** al remitente que no lo incluye |
-| RL-CO-02 | Respetar a quien se dio de baja: no volver a escribirle | Sin RL-CO-01 no hay a quién respetar |
-| RL-CO-03 | Distinguir correo **transaccional** (una factura, un recordatorio de pago de un servicio contratado) de correo **comercial** (una promoción) | El primero no necesita baja; el segundo sí. Hoy el módulo no distingue |
-| RL-CO-04 | Registrar el consentimiento | |
-| RL-CO-05 | Atender rebotes para no seguir escribiendo a casillas muertas | Escribir repetidamente a direcciones inexistentes **daña la reputación del dominio** y termina mandando todo a spam, incluidas las facturas |
-
-> ⚠️ **Consecuencia práctica de ignorar esto:** el dominio recién verificado el
-> 14-ago no tiene reputación acumulada. Una campaña masiva sin baja, con rebotes
-> sin atender, es la forma más rápida de que `vsvconsultores.com` termine en spam
-> — y ahí caen también las facturas y los recordatorios, que sí son críticos.
+La imagen de la firma se achica a 400px. Los adjuntos suman **7 MB como máximo**
+entre todos.
 
 ---
 
-## 4. Lo que hay que hacer, en orden
+## 3. Requerimientos legales y de reputación
 
-Ordenado por *daño que evita*, no por dificultad.
-
-**Antes del primer envío masivo — bloqueante:**
-
-1. **Confirmar el plan de Resend** (RNF-CO-09). 132 contra un tope de 100 no calza.
-2. **Configurar el remitente de los tres** (RF-CO-61). Hoy todos saldrían con el
-   correo por omisión, que es lo que este trabajo vino a arreglar.
-3. **Desplegar y probar** con el botón de prueba, mirando cómo llega a Gmail.
-
-**Corto plazo — lo que va a doler la primera semana:**
-
-4. **Registro por destinatario** (RF-CO-63). Sin esto no se puede contestar «¿le
-   llegó?», que es la primera pregunta que va a aparecer.
-5. **Enlace de baja** (RL-CO-01) antes de cualquier correo no transaccional.
-6. **Adjuntar archivos** (RF-CO-19). Es el que más se va a pedir.
-7. **Botón de detener** (RF-CO-40).
-
-**Después:**
-
-8. Rebotes por webhook (RF-CO-67, RL-CO-05).
-9. Filtrar por plan y guardar listas (RF-CO-07, RF-CO-08).
-10. Enlaces con texto en el cuerpo (RF-CO-18).
-11. Escribir a prospectos (RF-CO-10).
-12. Limpiar el dato de `{{giro}}`, o sacar la marca hasta que sirva.
+| ID | Requerimiento | Estado | Cómo |
+|---|---|---|---|
+| RL-CO-01 | Enlace para **dejar de recibir** correos | ✅ | Al pie de cada correo masivo, página `/baja` |
+| RL-CO-02 | Respetar a quien se dio de baja | ✅ | Se descarta en el servidor antes de enviar |
+| RL-CO-03 | Distinguir correo de servicio y **comercial** | ⚠️ | Casilla «Es una oferta». Depende de que quien envía la marque |
+| RL-CO-04 | Registrar el consentimiento | ❌ | Se registra la baja, no la autorización |
+| RL-CO-05 | Atender rebotes | ✅ | Avisa a quien envió y pide corregir la ficha. La queja por spam da de baja sola; el rebote no bloquea la dirección, hay que corregirla |
 
 ---
 
-## 5. Deuda de datos que arrastra este módulo
+## 4. Lo que falta, en orden
 
-No son problemas del correo, pero se ven desde acá y afectan lo que reciben los
-clientes:
+1. **Conectar la casilla de entrada** (`IMAP_*` en el servidor): sin eso la
+   carpeta Recibidos está vacía.
+2. **Que cada persona configure su correo y su firma** (RF-CO-61).
+3. Volver a enviar solo a los que fallaron (RF-CO-41).
+4. Último correo en la ficha del cliente (RF-CO-69) y pantalla de bajas
+   (`GET /correos/bajas` ya existe).
+5. Elegir prospectos uno por uno (RF-CO-10) y guardar listas (RF-CO-08).
+6. Borrador automático (RF-CO-20), duplicar y agrupar plantillas (54 y 55),
+   configurar el remitente de otra persona (RF-CO-62).
+
+---
+
+## 5. Datos que afectan lo que reciben los clientes
+
+Medido el 24-12-2026 sobre 128 empresas activas.
 
 | Qué | Cuántas | Efecto en el correo |
 |---|---|---|
-| Empresas sin correo cargado | 5 de 137 | No reciben nada. Se listan, pero nadie las corrige |
-| `honorario_neto` en cero | 34 | «su plan tiene un valor de $0» |
-| Sin plan asignado | 26 | Sale «FREE» |
-| `giro` vacío | **todas** | La marca `{{giro}}` no sirve |
-| Mismo correo en 2+ empresas | sin medir | Esa persona recibe el mismo correo repetido |
+| Sin correo | 1 | No recibe nada |
+| Honorario en cero | 26 | `{{valor_plan}}` sale en $0; la pantalla lo avisa |
+| Sin plan | 3 | Conviene usar `{{plan\|sin plan}}` |
+| Sin giro | 75 | Conviene usar `{{giro\|sin giro}}` |
+| Mismo correo en 2 o más empresas | 5 correos | Esa persona recibe uno por empresa; la vista previa lo avisa |
+
+Entrega en diciembre: 928 correos entregados, 25 rebotados y 316 sin respuesta del
+proveedor.
 
 ---
 
@@ -367,7 +340,11 @@ clientes:
 
 | Pieza | Archivo |
 |---|---|
-| Pantalla | `src/components/crm/views/EnvioCorreos.jsx` |
+| Pantalla de redactar | `src/components/crm/views/EnvioCorreos.jsx` |
+| Carpetas (Enviados, Recibidos, Automático) | `src/components/comunicaciones/ClienteCorreo.jsx` |
+| Casos de correo | `src/lib/casosCorreo.js` y `src/components/crm/modals/CasosCorreoModal.jsx` |
+| Automatizaciones | `src/lib/correoReglas.js` y `src/services/correo/reglas.js` |
+| Entregas, rebotes y aperturas | `src/services/correo/eventosResend.js` |
 | Llamadas | `src/services/correosService.js` |
 | Rutas | `src/routes/correos.routes.js` |
 | Controlador | `src/controllers/correos.controllers.js` |
@@ -377,10 +354,8 @@ clientes:
 | Imagen de firma | migración `2026-08-16_firma_imagen_correo.sql` |
 | Remitente y firma por usuario | migración `2026-08-16_correo_por_usuario.sql` |
 
-La maqueta anterior (`EmailPanel.jsx`) quedó en el repositorio sin usar. Tenía una
-**bandeja de entrada**, que es un problema distinto —recibir, no enviar— y
-requiere conectarse a un buzón por IMAP o a la API de Gmail. Si algún día se
-retoma, ese archivo es el punto de partida del diseño.
+La bandeja de entrada está en `src/components/comunicaciones/BandejaEntrada.jsx` y
+lee el buzón por IMAP cuando el servidor tiene las variables `IMAP_*`.
 
 ---
 
@@ -464,13 +439,15 @@ La detección de correos repetidos encontró **5 direcciones en dos empresas cad
 una** en la cartera real. Una de ellas conecta con un problema ya conocido:
 
 ```
-j.jarakern@gmail.com  →  T-LEX SPA  |  TELEX SPA
+(un mismo correo)  →  empresa A  |  empresa B
 ```
 
 Es el mismo par que la tarea **REPRESENTANTE LEGAL EN VARIAS EMPRESAS** marcó por
 tener RUT cruzados. Vale la pena mirarlos juntos.
 
-### 7.4 Lo que sigue faltando
+### 7.4 Lo que seguía faltando el 16-ago-2026
+
+> Histórico. Lo que falta hoy está en la sección 4.
 
 | | Estado |
 |---|---|
